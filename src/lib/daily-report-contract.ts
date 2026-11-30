@@ -32,6 +32,7 @@ export const dailyReportSchema = z.object({
   remainingPnl: nullableNumber,
   curve: z.array(z.object({ t: z.number().finite(), pnl: z.number().finite() })).max(20000),
   curveStatus: z.enum(['AVAILABLE', 'UNAVAILABLE']),
+  curveCoverage: z.object({ sampled: z.number().int().positive(), eligible: z.number().int().positive() }).optional(),
   operations: z.array(z.object({
     name: z.string().trim().min(1).max(1000),
     side: z.enum(['BUY', 'SELL']),
@@ -50,8 +51,11 @@ export const dailyReportSchema = z.object({
   if (new Set(report.leaders.map((row) => row.assetId)).size !== report.leaders.length) fail()
   if (report.leaders.some((row, index) => index > 0 && row.pnl > report.leaders[index - 1].pnl)) fail()
   if (report.curveStatus === 'AVAILABLE') {
-    if (report.curve.length < 2 || report.pnl == null || Math.abs(report.curve.at(-1)!.pnl - report.pnl) > 0.02) fail()
-  } else if (report.curve.length > 0) fail()
+    if (report.curve.length < 2 || report.pnl == null) fail()
+    if (report.curveCoverage) {
+      if (!report.basis || report.curveCoverage.sampled > report.curveCoverage.eligible) fail()
+    } else if (report.curve.length >= 2 && report.pnl != null && Math.abs(report.curve.at(-1)!.pnl - report.pnl) > 0.02) fail()
+  } else if (report.curve.length > 0 || report.curveCoverage) fail()
   if (report.curve.some((point, index) => index > 0 && point.t <= report.curve[index - 1].t)) fail()
 })
 
@@ -73,6 +77,7 @@ const tradeSchema = z.object({
   price: nullableNumber,
   fee: z.number().finite(),
   pending: z.boolean(),
+  t: z.number().finite().optional(),
 })
 const reportSnapshotSchema = z.object({
   date,
@@ -93,6 +98,7 @@ const reportSnapshotSchema = z.object({
       previousClose: nullableNumber,
       unpricedEvent: z.boolean(),
       trades: z.array(tradeSchema),
+      minutes: z.array(z.object({ t: z.number().finite(), price: z.number().finite().positive() })).max(600).optional(),
     })),
     operations: z.array(tradeSchema.extend({
       type: z.enum(['BUY', 'SELL']),

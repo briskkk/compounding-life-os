@@ -159,7 +159,12 @@ test('投资日报：菜单深链在原页面选日期和口径，美股收益�
         id: 'us', name: '美股资产', currency: 'USD', us: true, fund: false, operations: [],
         sessions: date === historical ? [
           { day: '2026-11-26', startQty: 10, endQty: 10, close: 9, previousClose: 10, trades: [], unpricedEvent: false },
-          { day: historical, startQty: 10, endQty: 10, close: 11, previousClose: 9, trades: [], unpricedEvent: false },
+          { day: historical, startQty: 10, endQty: 10, close: 11, previousClose: 9, trades: [], unpricedEvent: false,
+            minutes: [
+              { t: Date.parse('2026-11-27T21:30:00+08:00'), price: 10 },
+              { t: Date.parse('2026-11-28T01:10:00+08:00'), price: 11 },
+            ],
+          },
         ] : [],
       }],
     }
@@ -174,9 +179,11 @@ test('投资日报：菜单深链在原页面选日期和口径，美股收益�
   const description = dialog.locator('.daily-report-preview .sr-only')
   await expect(description).toContainText('当日盈亏 +140.00 元')
   await expect(description).toContainText('市场交易日')
+  await expect(description).toContainText('分时估算 · 覆盖 1/1 项')
   await dialog.getByLabel('收益口径').selectOption('beijing')
   await expect(description).toContainText('当日盈亏 -70.00 元')
   await expect(description).toContainText('北京归属日')
+  await expect(description).toContainText('所选日期暂无可用分时行情')
   await expect(dialog.getByLabel('日期', { exact: true })).toHaveValue(historical)
   await dialog.getByRole('button', { name: '关闭', exact: true }).click()
   await expect(page).toHaveURL(/\/watch$/)

@@ -8,6 +8,7 @@ import { fundNavDayRange } from '@/lib/market/fund-nav'
 import { exchangeTimeToIso } from '@/lib/market/quote-time'
 import { loadEngineState } from '@/lib/queries'
 import type { FamilyCtx } from '@/lib/scoped'
+import { loadReportSnapshotMinutes } from './report-snapshot-minutes'
 
 const DAY = 86_400_000
 type Balance = { amount: number; currency: string }
@@ -117,15 +118,30 @@ export async function loadDesktopReportSnapshot(ctx: FamilyCtx, date: string) {
         day, startQty, endQty, close, previousClose: exactLive?.prevClose ?? previousClose,
         // Quantity-changing corporate actions and transfers need documented adjustment prices.
         unpricedEvent: events.some((tx) => ['TRANSFER_IN', 'TRANSFER_OUT', 'SHARE_ADJUSTMENT'].includes(tx.type)),
-        trades: trades.map(amountUsed),
+        trades: trades.map((trade) => ({ ...amountUsed(trade), t: trade.occurredAt.getTime() })),
       }]
     })
     if (operations.length > 0 || (!asset.manual && sessions.length > 0)) {
-      selectedAssets.push({ id: asset.id, name: asset.name, currency: asset.currency, us, fund: asset.cls === 'FUND', operations, sessions })
+      selectedAssets.push({ id: asset.id, symbol: asset.symbol, name: asset.name, currency: asset.currency, us, fund: asset.cls === 'FUND', operations, sessions })
     }
   }
+  const requests = selectedAssets.flatMap(({ id, symbol, fund, us, sessions }) => {
+    const days = new Set(sessions.filter((session) =>
+      session.close != null && session.previousClose != null && !session.unpricedEvent
+      // Recent minute providers expose rolling sessions; fund estimates can be older.
+      && (fund || dayStart(session.day, us).getTime() >= now.getTime() - 30 * DAY),
+    ).map((session) => session.day))
+    return days.size ? [{ id, symbol, fund, us, days }] : []
+  })
+  const minutes = await loadReportSnapshotMinutes(requests, window, now)
   return {
-    date, syncedAt: now.toISOString(), assets: selectedAssets, capital,
+    date, syncedAt: now.toISOString(), capital,
+    assets: selectedAssets.map(({ symbol, sessions, ...asset }) => ({
+      ...asset,
+      sessions: sessions.map((session) => ({
+        ...session, minutes: minutes.get(asset.id)?.get(session.day) ?? [],
+      })),
+    })),
     rates: {
       CNY: 1,
       USD: date === today ? state.currencyRates.USD : Number(rates.find((rate) => rate.pair === 'USDCNY')?.rate) || null,

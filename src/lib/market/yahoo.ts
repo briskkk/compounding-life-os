@@ -74,10 +74,10 @@ async function fetchYahooJson(url: string): Promise<YahooChartResponse> {
   }
 }
 
-export async function yahooIntraday(symbol: string): Promise<IntradaySeries> {
+export async function yahooIntraday(symbol: string, range: '1d' | '5d' = '1d'): Promise<IntradaySeries> {
   const code = toYahooSymbol(symbol)
   if (!code) throw new Error(`Yahoo 不支持：${symbol}`)
-  const json = await fetchYahooJson(`https://query1.finance.yahoo.com/v8/finance/chart/${code}?interval=1m&range=1d`)
+  const json = await fetchYahooJson(`https://query1.finance.yahoo.com/v8/finance/chart/${code}?interval=1m&range=${range}`)
   const { points, prevClose, currency } = parseYahooChart(json)
   if (points.length === 0) throw new Error(`Yahoo 无盘中数据：${symbol}`)
   return { symbol, currency, points, prevClose, source: 'YAHOO' }

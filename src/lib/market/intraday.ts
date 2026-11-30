@@ -4,6 +4,7 @@ import { parseSymbol, toTencentKlineCode, type MarketRoute } from './symbols'
 import { yahooIntraday, type IntradaySeries, type IntradayPoint } from './yahoo'
 import { tencentProvider } from './tencent'
 import { quoteSmart } from './index'
+import { dateKeyAt } from '@/lib/engine/watch-market'
 import { fundEstimateMinuteSeries } from './fund-engine'
 
 export type { IntradaySeries, IntradayPoint }
@@ -28,18 +29,26 @@ export function parseTencentMinutes(rows: string[], ymd: string): IntradayPoint[
   return out
 }
 
+type TencentMinuteDay = { date: string; data: string[] }
+
+async function tencentMinuteDays(code: string) {
+  const json = (await fetchJson(`https://web.ifzq.gtimg.cn/appstock/app/day/query?code=${code}`)) as {
+    data?: Record<string, { data?: TencentMinuteDay[]; qt?: Record<string, string[]> }>
+  }
+  return json.data?.[code]
+}
+
+function tencentDayKey(raw: string) {
+  return `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`
+}
+
 /** 腾讯原始代码分钟线（指数等不走标的代码规范的代码直取，如 sh000300） */
 export async function tencentMinuteSeries(code: string): Promise<IntradaySeries | null> {
   try {
-    const json = (await fetchJson(`https://web.ifzq.gtimg.cn/appstock/app/day/query?code=${code}`)) as {
-      data?: Record<string, { data?: { date: string; data: string[] }[]; qt?: Record<string, string[]> }>
-    }
-    const node = json.data?.[code]
+    const node = await tencentMinuteDays(code)
     const dayBlock = node?.data?.[0]
     if (!dayBlock || !dayBlock.date || !Array.isArray(dayBlock.data)) return null
-    const ymdRaw = dayBlock.date
-    const ymd = `${ymdRaw.slice(0, 4)}-${ymdRaw.slice(4, 6)}-${ymdRaw.slice(6, 8)}`
-    const points = parseTencentMinutes(dayBlock.data, ymd)
+    const points = parseTencentMinutes(dayBlock.data, tencentDayKey(dayBlock.date))
     if (points.length === 0) return null
     // qt 段第 4 字段为昨收
     const qtFields = Object.values(node?.qt ?? {})[0]
@@ -73,6 +82,31 @@ export async function intradaySeries(symbol: string, route: MarketRoute = 'AUTO'
   } catch {
     return null
   }
+}
+
+/** Only return exchange minutes that belong to the explicitly requested sessions. */
+export async function recentExchangeMinutes(symbol: string, days: ReadonlySet<string>): Promise<IntradayPoint[]> {
+  const parsed = parseSymbol(symbol, 'EXCHANGE')
+  try {
+    if (parsed.market === 'CN_A') {
+      const code = toTencentKlineCode(parsed)
+      if (!code) return []
+      const node = await tencentMinuteDays(code)
+      return (node?.data ?? []).flatMap((day) => {
+        if (!day.date || !Array.isArray(day.data)) return []
+        const key = tencentDayKey(day.date)
+        return days.has(key) ? parseTencentMinutes(day.data, key) : []
+      })
+    }
+    if (parsed.market === 'US' || parsed.market === 'HK') {
+      const series = await yahooIntraday(symbol, '5d')
+      const zone = parsed.market === 'US' ? 'America/New_York' : 'Asia/Shanghai'
+      return series.points.filter((point) => days.has(dateKeyAt(point.t, zone)))
+    }
+  } catch {
+    // Missing provider history does not prevent the daily return report.
+  }
+  return []
 }
 
 /** 批量获取（并发，逐个容错） */

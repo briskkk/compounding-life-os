@@ -120,7 +120,9 @@ export function renderInvestmentDaily(canvas: HTMLCanvasElement, report: DailyRe
   ctx.lineTo(554, 384)
   ctx.stroke()
   line(410)
-  drawCurve(ctx, report.curve, text, report.pnl)
+  const curveLabel = historicalCurveLabel(report)
+  if (curveLabel && report.curve.length >= 2) text(curveLabel, 70, 446, 22, { color: COLOR.muted })
+  drawCurve(ctx, report, text)
   text('收益 TOP 5', 70, 688, 42, { weight: 600 })
   text('持仓', 70, 744, 28)
   text('收益（元）', 778, 744, 28, { align: 'right' })
@@ -166,12 +168,20 @@ export function renderInvestmentDaily(canvas: HTMLCanvasElement, report: DailyRe
   return { width: canvas.width, height: canvas.height }
 }
 
-function drawCurve(ctx: CanvasRenderingContext2D, points: DailyReport['curve'], text: DrawText, pnl: number | null) {
+function historicalCurveLabel(report: DailyReport): string | null {
+  if (report.curveCoverage) return `分时估算 · 覆盖 ${report.curveCoverage.sampled}/${report.curveCoverage.eligible} 项 · 北京时间`
+  return report.basis ? '所选日期暂无可用分时行情' : null
+}
+
+const beijingDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' })
+
+function drawCurve(ctx: CanvasRenderingContext2D, report: DailyReport, text: DrawText) {
+  const points = report.curve
   if (points.length < 2) {
-    text('暂无分时数据', 540, 534, 28, { align: 'center', color: COLOR.muted })
+    text(historicalCurveLabel(report) ?? '暂无分时数据', 540, 534, 28, { align: 'center', color: COLOR.muted })
     return
   }
-  const box = { x: 137, y: 441, w: 873, h: 154 }
+  const box = { x: 137, y: report.curveCoverage ? 469 : 441, w: 873, h: report.curveCoverage ? 126 : 154 }
   const values = points.map((p) => p.pnl)
   const low = Math.min(0, ...values)
   const high = Math.max(0, ...values)
@@ -186,7 +196,7 @@ function drawCurve(ctx: CanvasRenderingContext2D, points: DailyReport['curve'], 
   ctx.moveTo(box.x, y(0))
   ctx.lineTo(1010, y(0))
   ctx.stroke()
-  const color = tone(pnl)
+  const color = tone(points.at(-1)!.pnl)
   ctx.beginPath()
   ctx.moveTo(x(points[0]), y(0))
   for (const point of points) ctx.lineTo(x(point), y(point.pnl))
@@ -210,14 +220,21 @@ function drawCurve(ctx: CanvasRenderingContext2D, points: DailyReport['curve'], 
     text(label, 122, y(tick) + 7, 22, { align: 'right', numeric: true, color: COLOR.muted })
   }
   const indices = [...new Set([0, Math.floor((points.length - 1) / 3), Math.floor((points.length - 1) * 2 / 3), points.length - 1])]
-  for (const i of indices) text(clock.format(points[i].t), x(points[i]), 625, 22, {
-    numeric: true, align: i === 0 ? 'left' : i === points.length - 1 ? 'right' : 'center', color: COLOR.muted,
-  })
+  const previousDay = beijingDay.format(points[0].t)
+  for (const i of indices) {
+    const stamp = points[i].t
+    const time = clock.format(stamp)
+    const clockLabel = report.curveCoverage && beijingDay.format(stamp) !== previousDay ? `次日 ${time}` : time
+    text(clockLabel, x(points[i]), 625, 22, {
+      numeric: clockLabel === time, align: i === 0 ? 'left' : i === points.length - 1 ? 'right' : 'center', color: COLOR.muted,
+    })
+  }
 }
 
 export function describeDailyReport(report: DailyReport): string {
   const pct = (value: number | null) => value == null ? '—' : `${reportAmount(value)}%`
   return ['复利生活 投资日报', report.date, `当日盈亏 ${reportAmount(report.pnl)} 元，收益率 ${pct(report.pct)}`,
+    ...(historicalCurveLabel(report) ? [historicalCurveLabel(report)] : []),
     '收益TOP5', ...report.leaders.map((r) => `${r.name} ${reportAmount(r.pnl)}元 ${pct(r.pct)}`),
     `其余持仓 ${reportAmount(report.remainingPnl)}元`, ['今日操作', reportBuySummary(report)].filter(Boolean).join(' · '),
     ...(report.operations.length ? report.operations.map((r) => `${r.side === 'BUY' ? '买入' : '卖出'} ${r.name} ${reportAmount(r.amount, false)}元`) : ['今日无操作']),

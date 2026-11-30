@@ -58,3 +58,36 @@ test('场外基金用实际成交额及净值日，买入份额舍入不被算�
   fund.sessions[0].endQty = 13
   assert.equal(calculateReport(snapshot, 'market').pnl, null)
 })
+
+test('已选场次的分钟点驱动分时曲线，缺分钟行情的资产不进入曲线', () => {
+  const snapshot = sample()
+  const us = snapshot.assets[1]
+  const timing = (hour: string) => Date.parse(`2026-11-27T${hour}:00-05:00`)
+  us.sessions[1].trades[0].t = timing('11:00')
+  us.sessions[1].minutes = [
+    { t: timing('09:30'), price: 10 },
+    { t: timing('11:00'), price: 10.5 },
+    { t: timing('13:00'), price: 11 },
+  ]
+  const computed = dailyReportSchema.parse(calculateReport(snapshot, 'market'))
+  assert.deepEqual(computed.curve.map((point) => point.pnl), [70, 101.5, 140])
+  assert.deepEqual(computed.curveCoverage, { sampled: 1, eligible: 2 })
+  assert.equal(computed.pnl, 150)
+  assert.equal(dailyReportSchema.parse(calculateReport(snapshot, 'beijing')).curveStatus, 'UNAVAILABLE')
+})
+
+test('场外基金发生份额变动时，日报收益保留且不把申购时间当盘中成交', () => {
+  const snapshot = sample()
+  const [fund] = snapshot.assets
+  fund.fund = true
+  Object.assign(fund.sessions[0], { endQty: 12, trades: [{
+    type: 'BUY', quantity: 2, amount: 22, price: 11, fee: 0, pending: false,
+    t: Date.parse('2026-11-27T10:00:00+08:00'),
+  }], minutes: [
+    { t: Date.parse('2026-11-27T09:30:00+08:00'), price: 10 },
+    { t: Date.parse('2026-11-27T11:00:00+08:00'), price: 10.5 },
+  ] })
+  const report = dailyReportSchema.parse(calculateReport(snapshot, 'market'))
+  assert.equal(report.pnl, 150)
+  assert.equal(report.curveStatus, 'UNAVAILABLE')
+})
