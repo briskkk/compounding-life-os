@@ -5,6 +5,7 @@ import { yahooIntraday, type IntradaySeries, type IntradayPoint } from './yahoo'
 import { tencentProvider } from './tencent'
 import { quoteSmart } from './index'
 import { dateKeyAt } from '@/lib/engine/watch-market'
+import { exchangeTimeToIso } from './quote-time'
 import { fundEstimateMinuteSeries } from './fund-engine'
 
 export type { IntradaySeries, IntradayPoint }
@@ -84,6 +85,39 @@ export async function intradaySeries(symbol: string, route: MarketRoute = 'AUTO'
   }
 }
 
+/** Tencent US/HK endpoints supply the latest session. Only use an exact date match. */
+async function latestTencentForeignMinutes(symbol: string, market: 'US' | 'HK', days: ReadonlySet<string>) {
+  const code = toTencentKlineCode(parseSymbol(symbol, 'EXCHANGE'))
+  if (!code || !days.size) return []
+  const endpoint = market === 'US' ? 'usMinute' : 'hkMinute'
+  const json = (await fetchJson(`https://web.ifzq.gtimg.cn/appstock/app/${endpoint}/query?code=${code}`)) as {
+    data?: Record<string, { data?: TencentMinuteDay }>
+  }
+  const block = json.data?.[code]?.data
+  if (!block?.date || !Array.isArray(block.data)) return []
+  const day = tencentDayKey(block.date)
+  if (!days.has(day)) return []
+  const open = exchangeTimeToIso(`${day}T09:30:00`, market)
+  if (!open) return []
+
+  const rows = block.data.flatMap((row) => {
+    if (typeof row !== 'string') return []
+    const [clock, rawPrice, volume] = row.trim().split(/\s+/)
+    if (!/^\d{4}$/.test(clock)) return []
+    const hour = Number(clock.slice(0, 2))
+    const minute = Number(clock.slice(2))
+    const price = Number(rawPrice)
+    const fromOpen = hour * 60 + minute - 570
+    if (hour > 23 || minute > 59 || fromOpen < 0 || !(price > 0) || !Number.isFinite(price)) return []
+    return [{ t: Date.parse(open) + fromOpen * 60_000, price, volume }]
+  })
+  // Some half-day sessions are padded with repeats through the normal close.
+  let end = rows.length
+  while (end > 1 && rows[end - 1].price === rows[end - 2].price
+      && rows[end - 1].volume === rows[end - 2].volume) end--
+  return rows.slice(0, end).map(({ t, price }) => ({ t, price }))
+}
+
 /** Only return exchange minutes that belong to the explicitly requested sessions. */
 export async function recentExchangeMinutes(symbol: string, days: ReadonlySet<string>): Promise<IntradayPoint[]> {
   const parsed = parseSymbol(symbol, 'EXCHANGE')
@@ -99,9 +133,18 @@ export async function recentExchangeMinutes(symbol: string, days: ReadonlySet<st
       })
     }
     if (parsed.market === 'US' || parsed.market === 'HK') {
-      const series = await yahooIntraday(symbol, '5d')
+      const series = await yahooIntraday(symbol, '5d').catch(() => null)
       const zone = parsed.market === 'US' ? 'America/New_York' : 'Asia/Shanghai'
-      return series.points.filter((point) => days.has(dateKeyAt(point.t, zone)))
+      const found = new Set<string>()
+      const points = (series?.points ?? []).filter((point) => {
+        const day = dateKeyAt(point.t, zone)
+        if (!days.has(day)) return false
+        found.add(day)
+        return true
+      })
+      const missing = new Set([...days].filter((day) => !found.has(day)))
+      const fallback = await latestTencentForeignMinutes(symbol, parsed.market, missing).catch(() => [])
+      return [...points, ...fallback]
     }
   } catch {
     // Missing provider history does not prevent the daily return report.

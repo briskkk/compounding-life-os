@@ -29,3 +29,19 @@ test('美股跨北京午夜仍归在美东交易日', async () => {
   expect(await recentExchangeMinutes('USQQQM', new Set(['2026-11-27']))).toEqual([{ t: target, price: 255 }])
   expect(mockFetch.mock.calls[0][0]).toContain('interval=1m&range=5d')
 })
+
+test('外盘备用源按交易所时区解析并去掉半日交易后的重复占位', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string) => {
+    if (url.includes('finance.yahoo.com')) return Response.json({ chart: { result: [] } })
+    return Response.json({ data: { 'usQQQM.OQ': { data: {
+      date: '20261127', data: ['0930 265.30 231133', '1300 268.05 3410249', '1301 268.05 3614001', '1600 268.05 3614001'],
+    } } } })
+  }))
+
+  expect(await recentExchangeMinutes('USQQQM', new Set(['2026-11-27']))).toEqual([
+    { t: Date.parse('2026-11-27T22:30:00+08:00'), price: 265.3 },
+    { t: Date.parse('2026-11-28T02:00:00+08:00'), price: 268.05 },
+    { t: Date.parse('2026-11-28T02:01:00+08:00'), price: 268.05 },
+  ])
+  expect(await recentExchangeMinutes('USQQQM', new Set(['2026-11-26']))).toEqual([])
+})

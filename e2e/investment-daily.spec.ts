@@ -161,7 +161,7 @@ test('投资日报：菜单深链在原页面选日期和口径，美股收益�
           { day: '2026-11-26', startQty: 10, endQty: 10, close: 9, previousClose: 10, trades: [], unpricedEvent: false },
           { day: historical, startQty: 10, endQty: 10, close: 11, previousClose: 9, trades: [], unpricedEvent: false,
             minutes: [
-              { t: Date.parse('2026-11-27T21:30:00+08:00'), price: 10 },
+              { t: Date.parse('2026-11-27T22:30:00+08:00'), price: 10 },
               { t: Date.parse('2026-11-28T01:10:00+08:00'), price: 11 },
             ],
           },
