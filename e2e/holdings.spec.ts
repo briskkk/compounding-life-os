@@ -73,7 +73,7 @@ test('看盘页：列头排序写入 URL、aria-sort 只标注当前列', async 
     '数量',
     '现价',
     '昨收',
-    '行情归属日',
+    '行情交易日',
     '来源',
   ])
   // 默认市值降序：URL 不带参数，但列头必须如实标注
@@ -246,7 +246,7 @@ test('看盘页：资产排序、详情跳转与当前资产流水录入', async
   await expect(page.getByRole('button', { name: '删除资产' })).toHaveCount(0)
 })
 
-test('看盘页：归属日不是北京今天时，当日盈亏显示「—」并说明归属日', async ({ page }) => {
+test('看盘页：滞后的现价报价不覆盖已取得的交易日盈亏', async ({ page }) => {
   // 模拟场外基金净值滞后（真实场景：官方净值 T+1，或行情通道失败回落持久化净值）
   // 先在页面导航前读取一次真实响应，再用静态响应拦截轮询；避免测试结束时
   // 页面销毁与路由处理器中的上游请求竞态，导致 APIResponse 被提前回收。
@@ -263,19 +263,19 @@ test('看盘页：归属日不是北京今天时，当日盈亏显示「—」�
     })
   })
   await page.goto('/watch')
+  const reportDate = await page.getByTestId('watch-trading-day').getAttribute('datetime')
+  const reportAmount = await page.getByTestId('watch-today-pnl').getAttribute('data-amount')
+  expect(reportDate).not.toBe('2026-09-14')
   await page.getByLabel('搜索标的名称或代码').fill('110022')
   const row = watchRows(page).filter({ hasText: '110022' }).first()
   await expect(row).toBeVisible()
-  await expect(page.getByRole('link', { name: /\d+ 项未计入今日盈亏/ })).toHaveAttribute('href', '#watch-valuation')
   const attribution = row.locator('td').nth(6)
   await expect(attribution.locator('time')).toHaveText('2026-09-14')
-  await expect(attribution.getByText('未计入', { exact: true })).toBeVisible()
-  await expect(row.locator('td').nth(1)).toHaveText('—')
+  await expect(attribution.getByText('盈亏按所选交易日', { exact: true })).toBeVisible()
+  await expect(row.locator('td').nth(1)).toContainText(/¥/)
+  await expect(page.getByTestId('watch-today-pnl')).toHaveAttribute('data-amount', reportAmount!)
   await expect(row.locator('td').nth(2)).toHaveText(/^¥/)
   await expect(row.locator('td').nth(5)).toHaveText(/^¥\d/)
-  await expect(row.locator('td').last()).not.toContainText(' · ')
-  await page.getByRole('button', { name: '未计入今日盈亏' }).click()
-  await expect(row).toBeVisible()
 })
 
 test('看盘页：可投资组合估值保留，历史分析由复盘承接', async ({ page }) => {

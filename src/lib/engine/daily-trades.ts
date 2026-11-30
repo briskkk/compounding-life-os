@@ -48,6 +48,7 @@ export function dailyTradeActivities(
   tradingDateFor: (symbol: string) => string | null | undefined,
   rateFor: (currency: string) => number,
   now: Date,
+  marketDay?: string,
 ): Map<string, DailyTradeActivity> {
   const result = new Map<string, DailyTradeActivity>()
   for (const tx of txs) {
@@ -55,7 +56,9 @@ export function dailyTradeActivities(
     if (!asset || !eligible(tx) || asset.manual || asset.cls === 'CASH' || asset.cls === 'REAL_ESTATE') continue
     const tradingDate = tradingDateFor(asset.symbol)
     if (!tradingDate || transactionTradingDate(tx, asset) !== tradingDate
-      || !liveQuoteAttribution({ asset, exchangeTradingDate: tradingDate, now }).included) continue
+      || (marketDay == null
+        ? !liveQuoteAttribution({ asset, exchangeTradingDate: tradingDate, now }).included
+        : marketDay !== tradingDate)) continue
     const quantity = tx.quantity ?? 0
     if ((tx.type === 'BUY' || tx.type === 'SELL') && (quantity <= 0 || tx.price == null)) continue
     const key = positionKey(tx.accountId, tx.assetId)

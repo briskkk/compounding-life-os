@@ -1,0 +1,100 @@
+import { isInvestableAsset } from '@/lib/asset-classification'
+import { prisma } from '@/lib/db'
+import type { AssetNavPoint } from '@/lib/engine/asset-performance'
+import { performanceBetween, type PerformancePoint } from '@/lib/engine/period-performance'
+import type { ValuationGap } from '@/lib/engine/valuation-status'
+import { REPORT_DAY_MS, tradingDayKey, tradingDayLedger, tradingDayStamp } from '@/lib/engine/trading-day'
+import { dateKeyAt } from '@/lib/engine/watch-market'
+import { fxRateAt, loadFxSeries } from '@/lib/market/fx'
+import { simulatedAllowed } from '@/lib/market'
+import { loadPriceSeries, priceObservationAtFn, type PriceObservation } from '@/lib/market/persist'
+import type { EngineState } from '@/lib/queries'
+import { computeWealthSeries } from '@/lib/snapshots'
+
+export async function loadTradingDayInputs(state: EngineState, now: Date) {
+  const assets = state.assets.filter(isInvestableAsset)
+  const marketAssets = assets.filter((asset) => asset.cls !== 'CASH' && !asset.manual)
+  const [prices, rates] = await Promise.all([
+    loadPriceSeries(prisma, marketAssets.map((asset) => asset.symbol), 'market'),
+    assets.some((asset) => asset.currency === 'USD' || asset.currency === 'HKD')
+      ? loadFxSeries(prisma)
+      : new Map(),
+  ])
+  const rateAt = (currency: string, date?: Date) => fxRateAt(rates, {
+    USDCNY: state.currencyRates.USD, HKDCNY: state.currencyRates.HKD,
+  }, currency, date)
+  const storedAt = priceObservationAtFn(prices)
+  const today = dateKeyAt(now)
+  const recent = tradingDayKey(tradingDayStamp(today) - 4 * REPORT_DAY_MS)
+  const updates = new Map<string, PriceObservation>()
+  for (const asset of marketAssets) {
+    const quote = state.quotes.get(asset.symbol)
+    const day = quote?.tradingDate
+    if (!quote || !day || day > today || quote.price <= 0 || !Number.isFinite(quote.price)
+      || !Number.isFinite(tradingDayStamp(day)) || quote.source.startsWith('PERSISTED:')
+      || (quote.kind === 'SIMULATED' && !simulatedAllowed())) continue
+    const official = asset.cls === 'FUND' && quote.kind === 'OFFICIAL_NAV'
+    const stored = storedAt(asset.symbol, new Date(tradingDayStamp(day)))
+    if ((!official && (day < recent || quote.freshness === 'STALE')) || stored?.valuationDate === day) continue
+    updates.set(asset.symbol, { close: quote.price, valuationDate: day, source: quote.source, live: !official })
+  }
+  function observationAt(symbol: string, date: Date) {
+    const stored = storedAt(symbol, date)
+    const update = updates.get(symbol)
+    if (update && update.valuationDate <= tradingDayKey(date.getTime())
+      && (!stored || stored.valuationDate < update.valuationDate)) return update
+    return stored
+  }
+  function navPoints(symbol: string): AssetNavPoint[] {
+    const series = prices.get(symbol)
+    const points: AssetNavPoint[] = series?.valuationDates.map((date, index) => ({
+      date, nav: series.closes[index], source: series.sources[index],
+    })) ?? []
+    const update = updates.get(symbol)
+    if (update) points.push({
+      date: update.valuationDate, nav: update.close, source: update.source, valuationStatus: update.live ? 'LIVE' : 'SETTLED',
+    })
+    return points
+  }
+  return { assets, ledger: tradingDayLedger(state.ledgerTxs, state.assets, now), rateAt, observationAt, navPoints, today }
+}
+
+export function tradingDayPortfolio(
+  { assets, ledger, rateAt, observationAt, today }: Awaited<ReturnType<typeof loadTradingDayInputs>>,
+  recentDays?: number,
+) {
+  const assetIds = new Set(assets.map((asset) => asset.id))
+  const tradeById = new Map(ledger.map((tx) => [tx.id, tx]))
+  const transactions = ledger.flatMap((tx) => {
+    if (!assetIds.has(tx.assetId)) return []
+    const parent = tx.settleOfId ? tradeById.get(tx.settleOfId) : undefined
+    // A settlement against a non-investable asset is a cash movement across this report's boundary.
+    return [parent && !assetIds.has(parent.assetId) ? { ...tx, internal: false } : tx]
+  })
+  const earliest = transactions.reduce((day, tx) => Math.min(day, tx.occurredAt.getTime()), Infinity)
+  if (!Number.isFinite(earliest)) return []
+  const start = tradingDayStamp(tradingDayKey(earliest)) - REPORT_DAY_MS
+  const end = tradingDayStamp(today)
+  const from = new Date(recentDays == null ? start : Math.max(start, end - recentDays * REPORT_DAY_MS))
+  const currencies = new Map(assets.map((asset) => [asset.symbol, asset.currency]))
+  return computeWealthSeries(transactions, assets, [], from, new Date(end),
+    (symbol, date) => {
+      const observation = observationAt(symbol, date)
+      return observation ? observation.close * rateAt(currencies.get(symbol) ?? 'CNY', date) : undefined
+    }, rateAt, observationAt, 'market',
+  ).map((point) => ({
+    date: tradingDayKey(point.date.getTime()),
+    netWorth: point.investable,
+    contributions: point.contributions,
+    valuationStatus: point.valuationStatus,
+    valuationCoverage: point.valuationCoverage,
+    latestValuationDate: point.latestValuationDate,
+    valuationGaps: JSON.parse(point.valuationDetails) as ValuationGap[],
+  }))
+}
+
+export function latestTradingDayReturn(series: PerformancePoint[]) {
+  const last = [...series].reverse().find((point) => point.latestValuationDate === point.date || point.valuationStatus === 'SETTLED')
+  if (!last) return null
+  return performanceBetween(series, last.date, last.date).curve.find((point) => point.date === last.date) ?? null
+}

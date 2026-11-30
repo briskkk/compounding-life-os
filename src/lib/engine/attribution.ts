@@ -23,8 +23,9 @@ function settledTradeIds(txs: AttributionTx[]): Set<string> {
  * 可交易黄金历史流水可能直接录入 BUY/SELL、没有现金结算腿。此时持仓价值
  * 是从组合外进入/离开，应按外部资金流处理；已有结算腿时仍是组合内换仓。
  */
-function standaloneGoldFlow(tx: AttributionTx, settled: Set<string>, rate: number): number {
-  if (tx.assetClass !== 'GOLD' || (tx.id != null && settled.has(tx.id))) return 0
+function standaloneTradeFlow(tx: AttributionTx, settled: Set<string>, rate: number, basis: 'beijing' | 'market'): number {
+  if (tx.id != null && settled.has(tx.id)) return 0
+  if (basis === 'beijing' && tx.assetClass !== 'GOLD') return 0
   const gross = (tx.amount > 0 ? tx.amount : (tx.quantity ?? 0) * (tx.price ?? 0)) * rate
   const fee = tx.fee * rate
   if (tx.type === 'BUY') return gross + fee
@@ -36,6 +37,7 @@ function standaloneGoldFlow(tx: AttributionTx, settled: Set<string>, rate: numbe
 export function dailyNetFlows(
   txs: AttributionTx[],
   rate: (currency: string, date: Date) => number = () => 1,
+  basis: 'beijing' | 'market' = 'beijing',
 ): Map<number, number> {
   const flows = new Map<number, number>()
   const settled = settledTradeIds(txs)
@@ -45,7 +47,7 @@ export function dailyNetFlows(
     let amount = 0
     if (t.type === 'DEPOSIT') amount = t.amount * r
     else if (t.type === 'WITHDRAW') amount = -t.amount * r
-    else amount = standaloneGoldFlow(t, settled, r)
+    else amount = standaloneTradeFlow(t, settled, r, basis)
     if (Math.abs(amount) >= 0.000001) {
       flows.set(dayKey(t.occurredAt), (flows.get(dayKey(t.occurredAt)) ?? 0) + amount)
     }
@@ -132,7 +134,7 @@ export function xirrFlowsFromTxs(
       const r = rate(t.currency ?? 'CNY', t.occurredAt)
       if (t.type === 'DEPOSIT') return { date: t.occurredAt, amount: -t.amount * r }
       if (t.type === 'WITHDRAW') return { date: t.occurredAt, amount: t.amount * r }
-      const flow = standaloneGoldFlow(t, settled, r)
+      const flow = standaloneTradeFlow(t, settled, r, 'beijing')
       return Math.abs(flow) >= 0.000001 ? { date: t.occurredAt, amount: -flow } : null
     })
     .filter((flow): flow is XirrFlow => flow != null)

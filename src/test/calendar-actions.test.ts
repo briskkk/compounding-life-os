@@ -5,6 +5,35 @@ vi.mock('@/lib/db', async () => {
   const { PrismaClient } = await import('@prisma/client')
   return { prisma: new PrismaClient({ datasourceUrl: `file:${path.resolve('prisma/test.db')}` }) }
 })
+
+it('查月底日格时，返回北京次日凌晨的美股成交和联动现金腿', async () => {
+  const family = await prisma.familySpace.create({ data: { name: '跨月日历' } })
+  const familyId = family.id
+  vi.mocked(getSession).mockResolvedValue({ familyId, memberId: 'viewer', memberName: '只读测试', role: 'VIEWER', userId: 'viewer' })
+  try {
+    const account = await prisma.account.create({ data: { familyId, name: '券商', type: 'BROKERAGE' } })
+    const stock = await prisma.asset.create({ data: { familyId, name: '美股', symbol: 'USAAPL', cls: 'STOCK', currency: 'USD' } })
+    const cashAsset = await prisma.asset.create({ data: { familyId, name: '美元', symbol: 'CASH-USD', cls: 'CASH', currency: 'USD' } })
+    const occurredAt = new Date('2025-02-01T02:00:00+08:00')
+    const common = { familyId, accountId: account.id, occurredAt }
+    const buy = await prisma.transaction.create({
+      data: { ...common, assetId: stock.id, type: 'BUY', amount: 100, price: 100, quantity: 1 },
+    })
+    const leg = await prisma.transaction.create({
+      data: { ...common, assetId: cashAsset.id, type: 'WITHDRAW', amount: 100, internal: true, settleOfId: buy.id },
+    })
+    const deposit = await prisma.transaction.create({
+      data: { ...common, assetId: cashAsset.id, type: 'DEPOSIT', amount: 10 },
+    })
+    const january = await getCalendarDayTransactions('2025-01-31')
+    const february = await getCalendarDayTransactions('2025-02-01')
+    expect(january.ok && january.txs.map(({ id }) => id).sort()).toEqual([buy.id, leg.id].sort())
+    expect(february.ok && february.txs.map(({ id }) => id)).toEqual([deposit.id])
+    expect(await getCalendarDayTransactions('2025-02-30')).toMatchObject({ ok: false })
+  } finally {
+    await prisma.familySpace.delete({ where: { id: familyId } })
+  }
+})
 vi.mock('@/lib/session', () => ({ getSession: vi.fn() }))
 
 import { getCalendarDayTransactions } from '@/lib/calendar-actions'

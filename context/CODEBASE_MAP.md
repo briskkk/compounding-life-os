@@ -97,6 +97,7 @@ Route Handlers：
 - `src/components/strategy-groups.tsx`、`src/lib/engine/strategy-groups.ts`、`src/lib/strategy-day-quotes.ts`：当前组合配置热力图与按北京归属日的持仓损益；晚间美股使用匹配归属日的历史收盘与账本。
 - `src/components/asset-classification-editor.tsx`、`strategy-target-editor.tsx`、`performance-scope-picker.tsx`：结构页直接分组、自定义目标编辑和分类收益筛选。
 - `src/lib/snapshots.ts`：从首笔流水完整回放财富序列；日格按北京日历日切分、快照终点取北京今天（ADR-027）；`rebuildSnapshots` 支持按 `affectedSince` 增量重建，异常超长日期显式拒绝而不静默截断。`src/lib/engine/portfolio-day.ts` 是北京归属日的唯一判定（美股 +1、实时窗口与昨收基线）。
+- `src/lib/services/trading-day-performance.ts`、`src/lib/engine/trading-day.ts`：Web 看盘与收益历史共用市场交易日读模型。对原始 PriceBar 和投影后的流水回放收益，复用交易日归属查询日历明细。
 - `src/lib/audit.ts`：审计哈希、完整性验证及同家庭串行事务；`chainScope + chainKey` 唯一约束与冲突重试防止并发分叉。
 - `src/lib/export.ts`、`src/lib/csv.ts`：CSV 出入双向格式；`ImportBatch` 负责批次指纹、幂等与对账。
 

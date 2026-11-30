@@ -1,6 +1,6 @@
 // 财富轨迹快照：按日回放账本 + 历史行情估值 + 负债余额 + 净投入，落库为 Snapshot 行
 import type { Prisma, PrismaClient } from '@prisma/client'
-import { foldTransactions, pendingFundPurchasesAt, pendingSettlementsAt, roundMoney, type LedgerTx } from './engine/ledger'
+import { foldTransactions, foldTransactionsAt, pendingFundPurchasesAt, pendingSettlementsAt, roundMoney, type LedgerTx } from './engine/ledger'
 import { valuePositions } from './engine/valuation'
 import { totalLiabilities, type LiabilityEntryInput } from './engine/liabilities'
 import { cumulativeContributions, dailyNetFlows } from './engine/attribution'
@@ -11,6 +11,7 @@ import { isPortfolioAssetClass } from './asset-classification'
 import type { ValuationGap, ValuationStatus } from './engine/valuation-status'
 import { fundConfirmationDate, isQdiiFund } from './engine/fund-order'
 import { dateKeyAt } from './engine/watch-market'
+import { tradingDayCutoff, tradingMarketClosed } from './engine/trading-day'
 
 const DAY = 86400000
 const MAX_SUPPORTED_DAYS = 36525
@@ -50,9 +51,11 @@ export function computeWealthSeries(
   priceAt: PriceAtFn,
   currencyRate: (currency: string, date?: Date) => number = () => 1,
   observationAt?: PriceObservationAtFn,
+  basis: 'beijing' | 'market' = 'beijing',
 ): WealthPoint[] {
+  const market = basis === 'market'
   const assetMap = new Map(assets.map((a) => [a.id, a]))
-  const flows = dailyNetFlows(txs.filter((tx) => isPortfolioAssetClass(tx.assetClass)), currencyRate)
+  const flows = dailyNetFlows(txs.filter((tx) => isPortfolioAssetClass(tx.assetClass)), currencyRate, basis)
   const endMs = dayStartMs(to)
   const requestedStartMs = dayStartMs(from)
   if (requestedStartMs > endMs) return []
@@ -70,12 +73,26 @@ export function computeWealthSeries(
   const contributions = cumulativeContributions(dates, flows).map((amount) => amount + contributionCarry)
   const returnEventDays = new Set(
     txs
-      .filter((tx) => !tx.voidedAt && ['DIVIDEND', 'INTEREST', 'FEE'].includes(tx.type))
+      .filter((tx) => !tx.voidedAt && (['DIVIDEND', 'INTEREST', 'FEE'].includes(tx.type)
+        || (market && tx.type === 'VALUATION' && tx.assetClass === 'GOLD')))
       .map((tx) => Math.floor(tx.occurredAt.getTime() / DAY)),
   )
+  const tradedAssetsByDay = new Map<number, Set<string>>()
+  if (market) {
+    for (const tx of txs) {
+      if (!['BUY', 'SELL'].includes(tx.type) || tx.navSource === 'PENDING') continue
+      const day = Math.floor(tx.occurredAt.getTime() / DAY)
+      const ids = tradedAssetsByDay.get(day) ?? new Set<string>()
+      ids.add(tx.assetId)
+      tradedAssetsByDay.set(day, ids)
+    }
+  }
+  const money = market ? roundMoney : Math.round
 
   return dates.map((date, i) => {
-    const positions = foldTransactions(txs, date)
+    const valuationDate = date.toISOString().slice(0, 10)
+    const cutoff = market ? tradingDayCutoff(valuationDate) : date
+    const positions = market ? foldTransactionsAt(txs, cutoff) : foldTransactions(txs, date)
     const valued = valuePositions(positions, assetMap, (symbol) => priceAt(symbol, date), currencyRate, date)
     let assetsTotal = 0
     let investable = 0
@@ -84,37 +101,39 @@ export function computeWealthSeries(
       investable += v.investable
     }
     // 在途资产：赎回未到账 + 只已知金额、净值份额待确认的申购（ADR-012 / ADR-019）
+    const pendingPurchases = pendingFundPurchasesAt(txs, cutoff, market)
     const inTransit = roundMoney(
-      pendingSettlementsAt(txs, date).reduce((s, p) => s + p.amount * currencyRate(p.currency, date), 0)
-      + pendingFundPurchasesAt(txs, date).reduce((s, p) => s + p.amount * currencyRate(p.currency, date), 0),
+      pendingSettlementsAt(txs, cutoff, market).reduce((s, p) => s + p.amount * currencyRate(p.currency, date), 0)
+      + pendingPurchases.reduce((s, p) => s + p.amount * currencyRate(p.currency, date), 0),
     )
     assetsTotal += inTransit
     investable += inTransit
     const liab = totalLiabilities(liabilityEntries, date)
-    const valuationDate = date.toISOString().slice(0, 10)
-    const byAsset = new Map<string, { symbol: string; name: string; value: number; observation?: PriceObservation }>()
-    for (const position of valued) {
-      if (
-        position.asset.cls === 'CASH'
-        || position.asset.cls === 'REAL_ESTATE'
-        || position.asset.manual
-        || !isPortfolioAssetClass(position.asset.cls)
-        || Math.abs(position.investable) < 0.005
-      ) continue
-      const current = byAsset.get(position.assetId) ?? {
-        symbol: position.asset.symbol,
-        name: position.asset.name,
+    const currentDay = Math.floor(date.getTime() / DAY)
+    const byAsset = new Map<string, { asset: AssetInfo; value: number; observation?: PriceObservation }>()
+    function addAsset(asset: AssetInfo, value: number) {
+      if (asset.cls === 'CASH' || asset.cls === 'REAL_ESTATE' || asset.manual || !isPortfolioAssetClass(asset.cls)) return
+      const current = byAsset.get(asset.id) ?? {
+        asset,
         value: 0,
-        observation: observationAt?.(position.asset.symbol, date),
+        observation: observationAt?.(asset.symbol, date),
       }
-      current.value += position.investable
-      byAsset.set(position.assetId, current)
+      current.value += value
+      byAsset.set(asset.id, current)
+    }
+    for (const position of valued) {
+      if (Math.abs(position.investable) >= 0.005) addAsset(position.asset, position.investable)
+    }
+    for (const id of tradedAssetsByDay.get(currentDay) ?? []) {
+      const asset = assetMap.get(id)
+      if (asset && !byAsset.has(id)) addAsset(asset, 0)
     }
     let freshValue = 0
     let pricedValue = 0
     let freshAssetCount = 0
     const gaps: ValuationGap[] = []
     let pendingGapCount = 0
+    let usedLive = false
     let latestValuationDate: string | null = null
     const weekend = date.getUTCDay() === 0 || date.getUTCDay() === 6
     for (const item of byAsset.values()) {
@@ -125,41 +144,52 @@ export function computeWealthSeries(
       if (priceDate === valuationDate) {
         freshValue += absoluteValue
         freshAssetCount += 1
+        usedLive ||= item.observation?.live === true
       } else {
-        const confirmedClosed = item.observation?.nextValuationDate != null
-          && item.observation.nextValuationDate > valuationDate
+        const confirmedClosed = market
+          ? tradingMarketClosed(item.asset, valuationDate)
+          : weekend || (item.observation?.nextValuationDate != null && item.observation.nextValuationDate > valuationDate)
         const reason: ValuationGap['reason'] = !item.observation
           ? 'NO_PRICE'
-          : confirmedClosed || weekend
+          : confirmedClosed
             ? 'MARKET_CLOSED'
             : 'PENDING'
         if (reason !== 'MARKET_CLOSED') pendingGapCount += 1
         gaps.push({
-          symbol: item.symbol,
-          name: item.name,
+          symbol: item.asset.symbol,
+          name: item.asset.name,
           valuationDate: priceDate,
           valueCny: Math.round(item.value),
           reason,
         })
       }
     }
-    const currentDay = Math.floor(date.getTime() / DAY)
+    if (market) {
+      for (const purchase of pendingPurchases) {
+        const asset = assetMap.get(purchase.assetId)
+        if (!asset || dateKeyAt(purchase.navDate) > valuationDate) continue
+        pendingGapCount += 1
+        if (!gaps.some((gap) => gap.symbol === asset.symbol && gap.reason !== 'MARKET_CLOSED')) {
+          gaps.push({ symbol: asset.symbol, name: asset.name, valuationDate: null, valueCny: money(purchase.amount), reason: 'PENDING' })
+        }
+      }
+    }
     const hasExternalFlow = Math.abs(flows.get(currentDay) ?? 0) >= 0.005
     const hasReturnEvent = returnEventDays.has(currentDay)
     let valuationStatus: ValuationStatus
     if (!observationAt) valuationStatus = 'LEGACY'
-    else if (pricedValue < 0.005) valuationStatus = hasReturnEvent ? 'SETTLED' : hasExternalFlow ? 'FLOW_ONLY' : weekend ? 'CLOSED' : 'NO_UPDATE'
-    else if (freshAssetCount === 0) valuationStatus = hasReturnEvent ? 'PARTIAL' : hasExternalFlow ? 'FLOW_ONLY' : pendingGapCount === 0 || weekend ? 'CLOSED' : 'NO_UPDATE'
+    else if ((market ? byAsset.size === 0 : pricedValue < 0.005) && pendingGapCount === 0) valuationStatus = hasReturnEvent ? 'SETTLED' : hasExternalFlow ? 'FLOW_ONLY' : weekend ? 'CLOSED' : 'NO_UPDATE'
+    else if (freshAssetCount === 0) valuationStatus = hasReturnEvent ? 'PARTIAL' : hasExternalFlow ? 'FLOW_ONLY' : pendingGapCount === 0 || (!market && weekend) ? 'CLOSED' : 'NO_UPDATE'
     else if (pendingGapCount > 0) valuationStatus = 'PARTIAL'
-    else valuationStatus = 'SETTLED'
+    else valuationStatus = usedLive ? 'LIVE' : 'SETTLED'
     const valuationCoverage = pricedValue > 0 ? freshValue / pricedValue : null
     return {
       date,
-      assets: Math.round(assetsTotal),
-      liabilities: Math.round(liab),
-      netWorth: Math.round(assetsTotal - liab),
-      investable: Math.round(investable),
-      contributions: Math.round(contributions[i]),
+      assets: money(assetsTotal),
+      liabilities: money(liab),
+      netWorth: money(assetsTotal - liab),
+      investable: money(investable),
+      contributions: money(contributions[i]),
       valuationStatus,
       valuationCoverage,
       freshValue: Math.round(freshValue),

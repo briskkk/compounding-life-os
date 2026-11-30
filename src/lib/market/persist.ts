@@ -184,6 +184,7 @@ export interface PriceObservation {
   valuationDate: string
   source: string
   nextValuationDate?: string | null
+  live?: boolean
 }
 
 /**
@@ -237,9 +238,10 @@ export async function loadLatestPersistedQuotes(
  * A 股 / 港股 / 基金净值不变。PriceBar 本身仍保存真实交易所交易日，
  * 数据健康与跨源核验不经过本函数。
  */
-export async function loadPriceSeries(db: PrismaClient, symbols: string[]): Promise<Map<string, PriceSeries>> {
+export async function loadPriceSeries(db: PrismaClient, symbols: string[], basis: 'beijing' | 'market' = 'beijing'): Promise<Map<string, PriceSeries>> {
+  if (symbols.length === 0) return new Map()
   const rows = await db.priceBar.findMany({
-    where: { symbol: { in: symbols } },
+    where: { symbol: { in: symbols }, ...(basis === 'market' && !simulatedAllowed() && { source: { not: 'SIMULATED' } }) },
     orderBy: { date: 'asc' },
     select: { symbol: true, date: true, close: true, source: true },
   })
@@ -251,10 +253,10 @@ export async function loadPriceSeries(db: PrismaClient, symbols: string[]): Prom
       s = { times: [], closes: [], valuationDates: [], sources: [] }
       map.set(r.symbol, s)
     }
-    if (!offsetBySymbol.has(r.symbol)) offsetBySymbol.set(r.symbol, portfolioDayOffset({ symbol: r.symbol }))
-    const offset = offsetBySymbol.get(r.symbol)!
+    if (basis === 'beijing' && !offsetBySymbol.has(r.symbol)) offsetBySymbol.set(r.symbol, portfolioDayOffset({ symbol: r.symbol }))
+    const offset = offsetBySymbol.get(r.symbol) ?? 0
     const exchangeDateKey = dateKeyAt(r.date)
-    s.times.push(r.date.getTime() + offset * DAY)
+    s.times.push(basis === 'market' ? Date.parse(`${exchangeDateKey}T00:00:00Z`) : r.date.getTime() + offset * DAY)
     s.closes.push(Number(r.close))
     s.valuationDates.push(offset === 0 ? exchangeDateKey : attributionDateKey({ symbol: r.symbol }, exchangeDateKey)!)
     s.sources.push(r.source)

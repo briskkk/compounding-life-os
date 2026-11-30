@@ -86,7 +86,7 @@ test('手机看盘：当日盈亏列表、筛选及常用导航', async ({ page 
   await expect(holdings.locator('li')).toHaveCount(1)
   await expect(holdings.getByRole('link', { name: '贵州茅台', exact: true })).toBeVisible()
   await holdings.locator('summary').click()
-  await expect(holdings.getByText('行情归属日', { exact: true })).toBeVisible()
+  await expect(holdings.getByText('行情交易日', { exact: true })).toBeVisible()
   const navigation = page.getByRole('navigation', { name: '手机常用导航', exact: true })
   await navigation.getByRole('link', { name: '资产', exact: true }).click()
   await expect(page).toHaveURL(/\/positions$/)

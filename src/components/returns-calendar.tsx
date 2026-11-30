@@ -17,7 +17,6 @@ import type { PerformanceCurvePoint, PerformancePoint } from '@/lib/engine/perio
 import type { LoadedBenchmark } from '@/lib/engine/benchmark'
 import {
   allYearTotals,
-  applyLiveDayReturn,
   benchmarkMonthReturn,
   benchmarkYearReturn,
   buildMonthGrid,
@@ -26,7 +25,6 @@ import {
   observedReturnMonths,
   shiftMonthKey,
   yearMonthTotals,
-  type LiveDayReturn,
   type PeriodTotal,
 } from '@/lib/engine/returns-calendar'
 import { C } from '@/lib/colors'
@@ -103,18 +101,18 @@ export function ReturnsCalendar({
   series,
   benchmark,
   todayKey,
-  liveDayReturn,
+  activeTradingDay,
   initialMonth,
   assetIds,
 }: {
   series: PerformancePoint[]
   benchmark: LoadedBenchmark | null
   todayKey: string
-  liveDayReturn: LiveDayReturn | null
+  activeTradingDay?: string
   initialMonth?: string
   assetIds?: string[]
 }) {
-  const latestMonth = monthKeyOf(series.at(-1)?.date ?? todayKey)
+  const latestMonth = monthKeyOf(activeTradingDay ?? series.at(-1)?.date ?? todayKey)
   const earliestMonth = monthKeyOf(series[0]?.date ?? todayKey)
   const currentMonth = monthKeyOf(todayKey)
   const currentYear = Number(todayKey.slice(0, 4))
@@ -135,8 +133,8 @@ export function ReturnsCalendar({
   // ---- 日收益：当月逐日曲线 ----
   const weeks = useMemo(() => buildMonthGrid(monthKey), [monthKey])
   const daily = useMemo(
-    () => applyLiveDayReturn(monthDailyPoints(series, monthKey), liveDayReturn),
-    [liveDayReturn, monthKey, series],
+    () => monthDailyPoints(series, monthKey),
+    [monthKey, series],
   )
   const benchmarkReturn = useMemo(
     () => (benchmark ? benchmarkMonthReturn(benchmark.points, monthKey) : null),
@@ -300,7 +298,7 @@ export function ReturnsCalendar({
                 point == null && 'returns-cal-empty',
                 value != null && value !== 0 && (value > 0 ? 'returns-cal-up' : 'returns-cal-down'),
                 unsettled && 'returns-cal-unsettled',
-                day.date === todayKey && 'returns-cal-today',
+                day.date === activeTradingDay && 'returns-cal-today',
               )
               const dateLabel = <span className="returns-cal-date num">{Number(day.date.slice(8, 10))}</span>
               const amountLabel = value != null && (
@@ -318,8 +316,9 @@ export function ReturnsCalendar({
                   key={day.date}
                   type="button"
                   className={cls}
-                  data-testid={day.date === todayKey ? 'returns-calendar-today' : undefined}
-                  data-amount={day.date === todayKey && point.dailyAmount != null ? point.dailyAmount.toFixed(2) : undefined}
+                  data-testid={day.date === activeTradingDay ? 'returns-calendar-today' : undefined}
+                  data-date={day.date}
+                  data-amount={point.dailyAmount?.toFixed(2)}
                   aria-label={`${day.date}，${value == null ? '无收益观察' : mode === 'AMOUNT' ? fmtCNY(value, { sign: true }) : signedPct(value)}，${valuationStatusText(point)}`}
                   title={unsettled ? valuationStatusTitle(point) : undefined}
                   onClick={() => setDetail({ date: day.date, point })}

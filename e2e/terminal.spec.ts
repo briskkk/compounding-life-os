@@ -266,23 +266,17 @@ test('收益历史：支持预设周期、自定义日期、曲线与收益日�
   await expect(dayDialog.locator('.returns-day-txs li, .returns-day-note').first()).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(dayDialog).toBeHidden()
-  // 休市日明细：逐资产清单折叠为一行摘要（取本月已过的最近周六；月初还没有周六时回落上月）
-  const now = new Date()
-  const saturday = new Date(now)
-  // 今天由实时估算覆盖，休市断言应取已结束的周六。
-  saturday.setDate(now.getDate() - (((now.getDay() + 1) % 7) || 7))
-  if (saturday.getMonth() !== now.getMonth()) {
-    await calendar.getByRole('button', { name: '上一月' }).click()
-  }
-  await calendar
-    .locator('button.returns-cal-cell')
-    .filter({ has: page.locator('.returns-cal-date', { hasText: new RegExp(`^${saturday.getDate()}$`) }) })
-    .click()
+  // 固定已结算的历史周六，避开其他规格新录的待确认基金和当前时区。
+  await page.goto('/review/returns?month=2025-03#history-calendar')
+  await expandHistorySection(page, '收益日历')
+  await calendar.locator('button[data-date="2025-03-08"]').click()
   await expect(dayDialog).toBeVisible()
   await expect(dayDialog.getByText(/休市：全部资产沿用/)).toBeVisible()
   await expect(dayDialog.locator('.returns-day-gaps li')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(dayDialog).toBeHidden()
+  await page.goto('/review/returns')
+  await expandHistorySection(page, '收益日历')
   // 月收益：年网格 12 格、年份导航（钳制在有收益观察的年份）、点击月份跳回日收益对应月份
   await calendar.getByRole('button', { name: '月收益', exact: true }).click()
   await expect(calendar.locator('.returns-cal-year-grid .returns-cal-month-cell')).toHaveCount(12)
@@ -322,8 +316,9 @@ test('收益历史：支持预设周期、自定义日期、曲线与收益日�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
 
-test('收益历史：今日收益与看盘今日盈亏共用实时昨收口径', async ({ page }) => {
+test('收益历史：最近交易日与看盘使用同一天的组合收益', async ({ page }) => {
   await page.goto('/watch')
+  const watchDay = await page.getByTestId('watch-trading-day').getAttribute('datetime')
   const watchAmountText = await page.getByTestId('watch-today-pnl').getAttribute('data-amount')
   expect(watchAmountText).not.toBeNull()
 
@@ -331,14 +326,14 @@ test('收益历史：今日收益与看盘今日盈亏共用实时昨收口径',
   await expandHistorySection(page, '收益日历')
   const today = page.getByTestId('returns-calendar-today')
   await expect(today).toBeVisible()
+  await expect(today).toHaveAttribute('data-date', watchDay!)
   const calendarAmountText = await today.getAttribute('data-amount')
   expect(calendarAmountText).not.toBeNull()
   expect(Number(calendarAmountText)).toBeCloseTo(Number(watchAmountText), 2)
 
   await today.click()
   const dialog = page.locator('.returns-day-dialog')
-  await expect(dialog.getByText(/实时估算/)).toBeVisible()
-  await expect(dialog.getByText(/部分估值/)).toHaveCount(0)
+  await expect(dialog.getByText(/实时估算|部分估值|已结算/).first()).toBeVisible()
 })
 
 test('收益历史：基准指数可选（沪深300/上证指数/创业板指/科创50）', async ({ page }) => {

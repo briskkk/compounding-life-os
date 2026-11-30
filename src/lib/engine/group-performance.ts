@@ -16,15 +16,17 @@ export function combineAssetPerformanceSeries(
       .filter((item): item is { cls: AssetClass; point: AssetPerformancePoint } => item.point != null)
     const netWorth = points.reduce((sum, item) => sum + item.point.netWorth, 0)
     const contributions = points.reduce((sum, item) => sum + item.point.contributions, 0)
-    const active = points.filter((item) => Math.abs(item.point.netWorth) > 0.005)
+    const active = points.filter((item) => Math.abs(item.point.netWorth) > 0.005 || item.point.valuationCoverage === 1)
     const market = active.filter((item) => item.cls !== 'CASH')
     const priced = market.filter((item) => item.point.valuationCoverage === 1)
     const marketValue = market.reduce((sum, item) => sum + Math.abs(item.point.netWorth), 0)
     const pricedValue = priced.reduce((sum, item) => sum + Math.abs(item.point.netWorth), 0)
     const observations = active.filter((item) => item.point.valuationStatus === 'SETTLED' || item.point.valuationStatus === 'LIVE')
+    const live = observations.some((item) => item.point.valuationStatus === 'LIVE')
+    const complete = market.every((item) => item.point.valuationCoverage === 1 || item.point.valuationStatus === 'CLOSED')
     const valuationStatus = market.length > 0
-      ? priced.length === market.length ? 'SETTLED' : observations.length > 0 ? 'PARTIAL' : market.every((item) => item.point.valuationStatus === 'CLOSED') ? 'CLOSED' : 'NO_UPDATE'
-      : observations.length > 0 ? 'SETTLED' : active.some((item) => item.point.valuationStatus === 'FLOW_ONLY') ? 'FLOW_ONLY' : 'NO_UPDATE'
+      ? observations.length > 0 ? complete ? live ? 'LIVE' : 'SETTLED' : 'PARTIAL' : market.every((item) => item.point.valuationStatus === 'CLOSED') ? 'CLOSED' : 'NO_UPDATE'
+      : observations.length > 0 ? live ? 'LIVE' : 'SETTLED' : active.some((item) => item.point.valuationStatus === 'FLOW_ONLY') ? 'FLOW_ONLY' : 'NO_UPDATE'
     const latestValuationDate = points.reduce<string | null>((latest, item) => {
       const value = item.point.latestValuationDate
       return value && (!latest || value > latest) ? value : latest

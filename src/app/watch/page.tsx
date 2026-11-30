@@ -10,10 +10,13 @@ import { cnyRateFor } from '@/lib/market/fx'
 import { SetupScreen } from '@/components/ui'
 import { WatchClient, type WatchHolding, type StaticRow } from '@/components/watch-client'
 import { mergePositionsByAsset } from '@/lib/engine/merge'
-import { dailyTradeActivities, hasDailyPositionActivity, isCurrentDailyTrade, transactionTradingDate, type DailyTradeActivity } from '@/lib/engine/daily-trades'
-import { positionKey } from '@/lib/engine/ledger'
+import { dailyTradeActivities, type DailyTradeActivity } from '@/lib/engine/daily-trades'
+import { foldTransactionsAt, positionKey } from '@/lib/engine/ledger'
 import { parseWatchClassFilter, parseWatchSort } from '@/lib/engine/watch-filter'
 import { isPortfolioAssetClass } from '@/lib/asset-classification'
+import { dateKeyAt } from '@/lib/engine/watch-market'
+import { REPORT_DAY_MS, tradingDayCutoff, tradingDayStamp } from '@/lib/engine/trading-day'
+import { latestTradingDayReturn, loadTradingDayInputs, tradingDayPortfolio } from '@/lib/services/trading-day-performance'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,54 +33,69 @@ export default async function WatchPage({
   ])
   const rates = { USDCNY: state.currencyRates.USD, HKDCNY: state.currencyRates.HKD }
   const now = new Date()
-  const strategyQuotes = await loadStrategyDayQuotes(state, now)
+  const [strategyQuotes, tradingInputs] = await Promise.all([loadStrategyDayQuotes(state, now), loadTradingDayInputs(state, now)])
   const strategyDay = prepareStrategyDay(state, new Map(assets.map((asset) => [asset.id, asset.strategyGroup])), strategyQuotes, now)
-  const mergedPositions = mergePositionsByAsset(state.valued.filter((position) => isPortfolioAssetClass(position.asset.cls)))
-  // 报价冷启动可能仍是上一交易日。预先带上当前窗口内各场交易调整，供客户端新报价按日匹配。
+  const recentReport = latestTradingDayReturn(tradingDayPortfolio(tradingInputs, 14))
+  const report = recentReport?.dailyAmount != null ? recentReport : latestTradingDayReturn(tradingDayPortfolio(tradingInputs))
+  const reportDay = report?.date
+  const reportDate = reportDay ? new Date(tradingDayStamp(reportDay)) : null
+  const reportIds = new Set(tradingInputs.ledger.filter((tx) => tx.id != null).map((tx) => tx.id))
   const assetsById = new Map(state.assets.map((asset) => [asset.id, asset]))
-  const tradeDates = new Set(state.ledgerTxs.flatMap((tx) => {
-    const asset = assetsById.get(tx.assetId)
-    return asset && isCurrentDailyTrade(tx, asset, now) ? [transactionTradingDate(tx, asset)] : []
-  }))
-  const activitiesByAsset = new Map<string, DailyTradeActivity[]>()
-  for (const date of tradeDates) {
-    const byPosition = dailyTradeActivities(state.ledgerTxs, assetsById, () => date,
-      (currency) => state.currencyRates[currency as keyof typeof state.currencyRates] ?? 1, now)
-    for (const position of state.valued) {
-      const activity = byPosition.get(positionKey(position.accountId, position.assetId))
+  const reportPositions = reportDay ? foldTransactionsAt(tradingInputs.ledger, tradingDayCutoff(reportDay)) : []
+  const reportQuantities = new Map<string, number>()
+  for (const { assetId, quantity } of reportPositions) {
+    reportQuantities.set(assetId, (reportQuantities.get(assetId) ?? 0) + quantity)
+  }
+  const activitiesByAsset = new Map<string, DailyTradeActivity>()
+  if (reportDay && reportDate) {
+    const daily = state.ledgerTxs.filter((tx) => tx.id != null && reportIds.has(tx.id))
+    const byPosition = dailyTradeActivities(daily, assetsById, () => reportDay,
+      (currency) => tradingInputs.rateAt(currency, reportDate), now, reportDay)
+    for (const tx of daily) {
+      const key = positionKey(tx.accountId, tx.assetId)
+      const activity = byPosition.get(key)
       if (!activity) continue
-      const activities = activitiesByAsset.get(position.assetId) ?? []
-      const existing = activities.find((item) => item.tradingDate === date)
-      if (existing) {
-        existing.quantityDelta += activity.quantityDelta
-        existing.cashFlowCny += activity.cashFlowCny
-        existing.trades = [...(existing.trades ?? []), ...(activity.trades ?? [])]
-      } else activities.push({ ...activity, trades: [...(activity.trades ?? [])] })
-      activitiesByAsset.set(position.assetId, activities)
+      byPosition.delete(key)
+      const total = activitiesByAsset.get(tx.assetId) ?? { tradingDate: reportDay, quantityDelta: 0, cashFlowCny: 0, trades: [] }
+      total.quantityDelta += activity.quantityDelta
+      total.cashFlowCny += activity.cashFlowCny
+      total.trades?.push(...(activity.trades ?? []))
+      activitiesByAsset.set(tx.assetId, total)
     }
   }
 
-  // 行情类持仓（股票/ETF/基金/黄金）——参与曲线与实时估值表
-  const marketPositions = mergedPositions.filter(
-    (v) => (hasDailyPositionActivity(v) || activitiesByAsset.has(v.assetId)) && !v.asset.manual && v.asset.cls !== 'CASH' && v.asset.cls !== 'REAL_ESTATE',
-  )
-  const holdings: WatchHolding[] = marketPositions.map((v) => {
-    const quote = state.quotes.get(v.asset.symbol)
+  const mergedPositions = mergePositionsByAsset(state.valued.filter((position) => isPortfolioAssetClass(position.asset.cls)))
+  const mergedById = new Map(mergedPositions.map((position) => [position.assetId, position]))
+  const holdings: WatchHolding[] = tradingInputs.assets.flatMap((asset) => {
+    const v = mergedById.get(asset.id)
+    const qty = v?.quantity ?? 0
+    const reportQty = reportQuantities.get(asset.id) ?? 0
+    const dailyActivity = activitiesByAsset.get(asset.id)
+    if (asset.manual || asset.cls === 'CASH' || (Math.abs(qty) <= 1e-9 && Math.abs(reportQty) <= 1e-9 && !dailyActivity)) return []
+    const quote = state.quotes.get(asset.symbol)
+    const observation = reportDate ? tradingInputs.observationAt(asset.symbol, reportDate) : undefined
+    // Exact reporting day only. The next morning's quotes cannot rewrite yesterday's mark.
+    const onDay = observation?.valuationDate === reportDay ? observation : undefined
+    const preceding = reportDate && tradingInputs.observationAt(asset.symbol, new Date(reportDate.getTime() - REPORT_DAY_MS))
     return {
-      assetId: v.assetId,
-      symbol: v.asset.symbol,
-      name: v.asset.name,
-      cls: v.asset.cls,
-      currency: v.asset.currency,
-      qty: v.quantity,
-      dailyActivities: activitiesByAsset.get(v.assetId),
-      rateToCny: cnyRateFor(v.asset.symbol, rates),
+      assetId: asset.id,
+      symbol: asset.symbol,
+      name: asset.name,
+      cls: asset.cls,
+      currency: asset.currency,
+      qty,
+      dailyActivity,
+      reportQty,
+      reportPrice: onDay?.close ?? null,
+      reportPrevious: preceding?.close ?? (onDay?.live && quote?.tradingDate === reportDay ? quote?.prevClose ?? null : null),
+      reportRate: tradingInputs.rateAt(asset.currency, reportDate ?? undefined),
+      rateToCny: cnyRateFor(asset.symbol, rates),
       prevClose: quote?.prevClose ?? null,
       price: quote?.price ?? null,
       tradingDate: quote?.tradingDate ?? null,
       source: quote?.source ?? null,
-      fallbackValueCny: v.value,
-      priceSource: v.priceSource,
+      fallbackValueCny: v?.value ?? 0,
+      priceSource: v?.priceSource ?? 'COST',
     }
   })
 
@@ -113,6 +131,8 @@ export default async function WatchPage({
   return (
     <WatchClient
       holdings={holdings}
+      report={report}
+      loadedDay={dateKeyAt(now)}
       strategyDay={strategyDay}
       staticValueCny={staticValueCny}
       staticInvestableValueCny={staticInvestableValueCny}

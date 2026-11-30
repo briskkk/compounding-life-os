@@ -5,7 +5,6 @@ import {
   performanceBetween,
   performancePresetRange,
   performancePresetOf,
-  upsertPerformancePoint,
   type PerformancePoint,
   type PerformancePreset,
 } from '@/lib/engine/period-performance'
@@ -17,7 +16,6 @@ import { btnCls, inputCls } from './fields'
 import { PortfolioMoneyChart, PortfolioPctChart } from './charts'
 import { ReturnsCalendar } from './returns-calendar'
 import { HashOpenDetails } from './hash-open-details'
-import type { LiveDayReturn } from '@/lib/engine/returns-calendar'
 import { reviewRange } from '@/lib/engine/review'
 import { valuationStatusText } from './valuation-status-text'
 
@@ -45,8 +43,7 @@ function signedPct(value: number): string {
 
 export function PortfolioHistory({
   series,
-  livePoint,
-  liveDayReturn,
+  activeTradingDay,
   benchmarks = [],
   initialPreset,
   initialMonth,
@@ -54,8 +51,7 @@ export function PortfolioHistory({
   assetIds,
 }: {
   series: PerformancePoint[]
-  livePoint: PerformancePoint | null
-  liveDayReturn: LiveDayReturn | null
+  activeTradingDay?: string
   benchmarks?: LoadedBenchmark[]
   initialPreset?: string
   initialMonth?: string
@@ -64,10 +60,9 @@ export function PortfolioHistory({
 }) {
   const now = new Date()
   const todayKey = dateKeyAt(now)
-  const liveSeries = useMemo(() => upsertPerformancePoint(series, livePoint), [livePoint, series])
-
-  const earliestDate = liveSeries[0]?.date ?? todayKey
-  const initialCustomRange = initialMonth ? reviewRange('THIS_MONTH', now, initialMonth) : performancePresetRange('LAST_30_DAYS', now, earliestDate)
+  const reportingNow = activeTradingDay ? new Date(`${activeTradingDay}T12:00:00+08:00`) : now
+  const earliestDate = series[0]?.date ?? todayKey
+  const initialCustomRange = initialMonth ? reviewRange('THIS_MONTH', now, initialMonth) : performancePresetRange('LAST_30_DAYS', reportingNow, earliestDate)
   // 用户偏好：默认收益区间（设置页可配置；非法值回落到 THIS_MONTH）
   const initialPresetKey = performancePresetOf(initialPreset) ?? 'THIS_MONTH'
   const [preset, setPreset] = useState<PerformancePreset>(initialPresetKey)
@@ -81,10 +76,10 @@ export function PortfolioHistory({
 
   const range = customRange
     ? { label: '自定义', ...customRange }
-    : selectedMonth ? reviewRange('THIS_MONTH', now, selectedMonth) : performancePresetRange(preset, now, earliestDate)
+    : selectedMonth ? reviewRange('THIS_MONTH', now, selectedMonth) : performancePresetRange(preset, reportingNow, earliestDate)
   const performance = useMemo(
-    () => performanceBetween(liveSeries, range.startDate, range.endDate, range.label),
-    [liveSeries, range.endDate, range.label, range.startDate],
+    () => performanceBetween(series, range.startDate, range.endDate, range.label),
+    [series, range.endDate, range.label, range.startDate],
   )
 
   function selectPreset(next: PerformancePreset) {
@@ -101,7 +96,7 @@ export function PortfolioHistory({
       setError('开始日期不能晚于结束日期，请调整后重试。')
       return
     }
-    const next = performanceBetween(liveSeries, draftStart, draftEnd, '自定义')
+    const next = performanceBetween(series, draftStart, draftEnd, '自定义')
     if (next.endDate == null) {
       setError('该日期范围内没有历史快照，请选择有记录的日期。')
       return
@@ -139,7 +134,7 @@ export function PortfolioHistory({
       <header className="portfolio-history-header">
         <div>
           <h2 id="portfolio-history-title">{scopeLabel ? `${scopeLabel} · 历史收益` : '组合历史收益'}</h2>
-          <p>{scopeLabel ? '历史收益按当前分组和持仓成员重算。' : '可投资组合的收益、曲线和日历。'}</p>
+          <p>{scopeLabel ? '按市场交易日及当前分组成员统计' : '按市场交易日统计'}</p>
         </div>
         {hasHistory && (
           <div className="portfolio-history-period num" aria-live="polite">
@@ -397,17 +392,17 @@ export function PortfolioHistory({
           >
             <ReturnsCalendar
               key={`${scopeLabel ?? 'all'}:${selectedMonth ?? 'latest'}`}
-              series={liveSeries}
+              series={series}
               benchmark={activeBenchmark}
               todayKey={todayKey}
-              liveDayReturn={liveDayReturn}
+              activeTradingDay={activeTradingDay}
               initialMonth={selectedMonth ?? undefined}
               assetIds={assetIds}
             />
           </HashOpenDetails>
 
           <p className="history-method-note">
-            今天有实时报价时，收益日历与顶部“今日涨跌”共用实时昨收口径；历史日期按相邻有效估值快照计算收益，并扣除期间存入与取出。休市、无新估值和仅资金流日期保留余额记录，但收益显示为“—”，不进入波动率与夏普样本。部分估值为临时结果，待基金或 QDII 官方净值补齐后回填。期初基准为 {performance.basisDate ?? '—'} 估值快照。
+            交易日盈亏为资产变动扣除净投入。收盘价或基金净值未齐时显示估值状态。期初估值日为 {performance.basisDate ?? '—'}。
             资金加权收益率按修正迪茨法（Modified Dietz）逐日链式计算，当日出入金按日中点（权重 0.5）计入分母，反映资金投入时点的影响；时间加权收益率则剔除出入金影响，衡量组合本身表现。
             最大回撤为区间内净值峰值到谷底的最大跌幅；波动率按日收益样本标准差 × √252 年化；夏普比率的无风险利率按 {`${(RISK_FREE_ANNUAL * 100).toFixed(0)}%`} 假设。
           </p>

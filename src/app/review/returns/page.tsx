@@ -29,7 +29,6 @@ export default async function ReviewReturnsPage({
   if (!data) redirect('/login')
   const scopeLabel = strategyScopeName(data.scope.key)
   const scoped = scopeLabel ? data : null
-  const watchData = scoped ? null : data.watch
   const now = new Date()
   const requestedPeriod = performancePresetOf(params.period)
   const requestedMonth = reviewMonthOf(params.month)
@@ -38,15 +37,7 @@ export default async function ReviewReturnsPage({
   const defaultRange = parsePreferences(preferences?.preferences ?? null).defaultRange ?? undefined
   const initialPreset = initialMonth ? 'THIS_MONTH' : requestedPeriod ?? defaultRange
 
-  const series = scoped?.series ?? watchData!.series.map((point) => ({
-    date: point.date,
-    netWorth: point.investable,
-    contributions: point.contributions,
-    valuationStatus: point.valuationStatus,
-    valuationCoverage: point.valuationCoverage,
-    latestValuationDate: point.latestValuationDate,
-    valuationGaps: point.valuationGaps,
-  }))
+  const series = data.series
 
   // 基准向前多取 10 天，保证区间首日落在非交易日时仍有可用收盘价。
   const benchmarks = series.length > 0
@@ -63,16 +54,7 @@ export default async function ReviewReturnsPage({
       <PortfolioHistory
         key={`${initialPreset ?? 'default'}:${initialMonth ?? 'current'}`}
         series={series}
-        livePoint={watchData ? {
-          date: watchData.livePoint.date,
-          netWorth: watchData.livePoint.investable,
-          contributions: watchData.livePoint.contributions,
-          valuationStatus: watchData.livePoint.valuationStatus,
-          valuationCoverage: watchData.livePoint.valuationCoverage,
-          latestValuationDate: watchData.livePoint.latestValuationDate,
-          valuationGaps: watchData.livePoint.valuationGaps,
-        } : null}
-        liveDayReturn={scoped?.liveDayReturn ?? watchData?.liveDayReturn ?? null}
+        activeTradingDay={data.activeTradingDay}
         benchmarks={benchmarks}
         initialPreset={initialPreset}
         initialMonth={initialMonth}

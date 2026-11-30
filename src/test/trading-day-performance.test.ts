@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest'
+import { monthDailyPoints, yearMonthTotals } from '@/lib/engine/returns-calendar'
+import { tradingDayKey, tradingDayLedger } from '@/lib/engine/trading-day'
+import type { AssetInfo } from '@/lib/engine/types'
+import type { LedgerTx } from '@/lib/engine/ledger'
+import { computeWealthSeries, type PriceObservationAtFn } from '@/lib/snapshots'
+
+const cash: AssetInfo = { id: 'cash', name: '现金', symbol: 'CASH-CNY', cls: 'CASH', manual: false, currency: 'CNY' }
+const us: AssetInfo = { id: 'us', name: '美股', symbol: 'USAAPL', cls: 'STOCK', manual: false, currency: 'USD' }
+const cn: AssetInfo = { id: 'cn', name: 'A 股', symbol: '600519', cls: 'STOCK', manual: false, currency: 'CNY' }
+const fund: AssetInfo = { id: 'fund', name: '基金', symbol: '110022', cls: 'FUND', manual: false, currency: 'CNY' }
+const now = new Date('2025-02-04T12:00:00+08:00')
+
+function tx(asset: AssetInfo, id: string, type: LedgerTx['type'], occurredAt: string, amount: number, options: Partial<LedgerTx> = {}): LedgerTx {
+  return {
+    id, accountId: 'account', assetId: asset.id, assetClass: asset.cls, currency: asset.currency,
+    type, occurredAt: new Date(occurredAt), amount, quantity: null, price: null, fee: 0, ...options,
+  }
+}
+
+describe('市场交易日收益', () => {
+  it('美国月底周五的凌晨成交、现金腿和收盘一起归在一月，周六入金留在二月', () => {
+    const fridayBuy = '2025-02-01T02:00:00+08:00'
+    const transactions = [
+      tx(cash, 'funding', 'DEPOSIT', '2025-01-30T10:00:00+08:00', 1000),
+      tx(us, 'us-open', 'BUY', '2025-01-30T23:00:00+08:00', 200, { quantity: 2, price: 100 }),
+      tx(cash, 'us-open-cash', 'WITHDRAW', '2025-01-30T23:00:00+08:00', 200, { settleOfId: 'us-open', internal: true }),
+      tx(cn, 'cn-open', 'BUY', '2025-01-30T10:30:00+08:00', 100, { quantity: 1, price: 100 }),
+      tx(cash, 'cn-open-cash', 'WITHDRAW', '2025-01-30T10:30:00+08:00', 100, { settleOfId: 'cn-open', internal: true }),
+      tx(us, 'us-buy', 'BUY', fridayBuy, 108, { quantity: 1, price: 108, fee: 2 }),
+      tx(cash, 'us-buy-cash', 'WITHDRAW', fridayBuy, 110, { settleOfId: 'us-buy', internal: true }),
+      tx(cash, 'saturday-funding', 'DEPOSIT', '2025-02-01T08:00:00+08:00', 70),
+    ]
+    const ledger = tradingDayLedger(transactions, [cash, us, cn], now)
+    const observation: PriceObservationAtFn = (symbol, date) => {
+      const day = tradingDayKey(date.getTime())
+      if (symbol === cn.symbol) return { close: 100, valuationDate: '2025-01-27', source: 'FIXTURE' }
+      if (symbol !== us.symbol || day < '2025-01-30') return undefined
+      return day < '2025-01-31'
+        ? { close: 100, valuationDate: '2025-01-30', source: 'FIXTURE' }
+        : { close: 110, valuationDate: '2025-01-31', source: 'FIXTURE' }
+    }
+    const series = computeWealthSeries(ledger, [cash, us, cn], [], new Date('2025-01-29'), new Date('2025-02-01'),
+      (symbol, date) => observation(symbol, date)?.close, () => 1, observation, 'market')
+      .map((point) => ({ ...point, date: tradingDayKey(point.date.getTime()), netWorth: point.investable }))
+    expect(series.find(({ date }) => date === '2025-01-31')).toMatchObject({ netWorth: 1020, contributions: 1000, valuationStatus: 'SETTLED' })
+    expect(series.find(({ date }) => date === '2025-02-01')).toMatchObject({ netWorth: 1090, contributions: 1070, valuationStatus: 'FLOW_ONLY' })
+    expect(monthDailyPoints(series, '2025-01').get('2025-01-31')?.dailyAmount).toBe(20)
+    expect(monthDailyPoints(series, '2025-02').get('2025-02-01')?.dailyAmount).toBeNull()
+    expect(yearMonthTotals(series, 2025)[0]).toMatchObject({ total: 20, hasAmount: true })
+    expect(transactions.find(({ id }) => id === 'us-buy')?.occurredAt.toISOString()).toBe('2025-01-31T18:00:00.000Z')
+  })
+
+  it('保持美股同场买卖原始顺序，基金按净值归属但赎回现金按到账日归属', () => {
+    const transactions = [
+      tx(us, 'sell', 'SELL', '2025-02-01T02:00:00+08:00', 100),
+      tx(us, 'buy', 'BUY', '2025-01-31T23:00:00+08:00', 90),
+      tx(fund, 'fund-sell', 'SELL', '2025-01-24T18:00:00+08:00', 100, { navDate: new Date('2025-01-27T00:00:00+08:00') }),
+      tx(cash, 'receivable', 'DEPOSIT', '2025-02-06T10:00:00+08:00', 100, { settleOfId: 'fund-sell', internal: true }),
+      tx(fund, 'pending', 'BUY', '2025-01-24T18:00:00+08:00', 100, { navSource: 'PENDING', navDate: new Date('2025-01-27T00:00:00+08:00') }),
+    ]
+    const ledger = tradingDayLedger(transactions, [cash, us, fund], now)
+    const dates = new Map(ledger.map((trade) => [trade.id, tradingDayKey(trade.occurredAt.getTime())]))
+    expect(dates).toEqual(new Map([
+      ['buy', '2025-01-31'], ['sell', '2025-01-31'], ['fund-sell', '2025-01-27'],
+      ['pending', '2025-01-24'], ['receivable', '2025-02-06'],
+    ]))
+    expect(ledger.find(({ id }) => id === 'sell')!.occurredAt.getTime())
+      .toBeGreaterThan(ledger.find(({ id }) => id === 'buy')!.occurredAt.getTime())
+  })
+
+  it('没有美国工作日收盘证据时保留缺口，即使后续日期已有行情', () => {
+    const ledger = tradingDayLedger([
+      tx(us, 'held', 'BUY', '2025-01-30T23:00:00+08:00', 100, { quantity: 1, price: 100 }),
+    ], [us], now)
+    const observation: PriceObservationAtFn = () => ({
+      close: 100, valuationDate: '2025-01-30', nextValuationDate: '2025-02-03', source: 'FIXTURE',
+    })
+    const [point] = computeWealthSeries(ledger, [us], [], new Date('2025-01-31'), new Date('2025-01-31'),
+      () => 100, () => 1, observation, 'market')
+    expect(point.valuationStatus).toBe('NO_UPDATE')
+    expect(JSON.parse(point.valuationDetails)).toMatchObject([{ symbol: us.symbol, reason: 'PENDING' }])
+  })
+})

@@ -1,7 +1,8 @@
-import { foldTransactions, pendingFundPurchasesAt, type LedgerTx } from './ledger'
+import { foldTransactions, foldTransactionsAt, pendingFundPurchasesAt, type LedgerTx } from './ledger'
 import { dateKeyAt } from './watch-market'
 import type { AssetInfo } from './types'
 import type { ValuationGap, ValuationStatus } from './valuation-status'
+import { tradingDayCutoff, tradingDayKey, tradingMarketClosed } from './trading-day'
 
 const DAY = 86400000
 const MAX_SUPPORTED_DAYS = 36525
@@ -97,20 +98,24 @@ export function buildAssetPerformanceSeries({
   prices,
   to = new Date(),
   currencyRate = 1,
+  basis = 'beijing',
 }: {
   asset: AssetInfo
   transactions: LedgerTx[]
   prices: AssetNavPoint[]
   to?: Date
   currencyRate?: AssetCurrencyRate
+  basis?: 'beijing' | 'market'
 }): AssetPerformancePoint[] {
+  const market = basis === 'market'
+  const txDay = (date: Date) => market ? tradingDayKey(date.getTime()) : dateKeyAt(date)
   const txs = transactions
     .filter((tx) => tx.assetId === asset.id && !tx.voidedAt)
     .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime())
   if (txs.length === 0) return []
 
   const endKey = dateKeyAt(to)
-  const earliestKey = dateKeyAt(txs[0].occurredAt)
+  const earliestKey = txDay(txs[0].occurredAt)
   const startKey = shiftDateKey(earliestKey, -1)
   const totalDays = Math.round((utcDate(endKey).getTime() - utcDate(startKey).getTime()) / DAY) + 1
   if (totalDays <= 0) return []
@@ -123,7 +128,7 @@ export function buildAssetPerformanceSeries({
     .sort((a, b) => a.date.localeCompare(b.date))
   const transactionsByDate = new Map<string, LedgerTx[]>()
   for (const tx of txs) {
-    const key = dateKeyAt(tx.occurredAt)
+    const key = txDay(tx.occurredAt)
     const sameDay = transactionsByDate.get(key) ?? []
     sameDay.push(tx)
     transactionsByDate.set(key, sameDay)
@@ -146,9 +151,10 @@ export function buildAssetPerformanceSeries({
     // 持仓只会在流水日变化。无流水日复用上一日的账本折叠结果，
     // 但价格、汇率和估值状态仍逐日计算，不改变收益观测口径。
     if (index === 0 || dailyTxs.length > 0) {
-      positions = foldTransactions(txs, replayDate)
+      const cutoff = market ? tradingDayCutoff(date) : replayDate
+      positions = market ? foldTransactionsAt(txs, cutoff) : foldTransactions(txs, cutoff)
       pendingFundAmount = asset.cls === 'FUND'
-        ? pendingFundPurchasesAt(txs, replayDate).reduce((sum, purchase) => sum + purchase.amount, 0)
+        ? pendingFundPurchasesAt(txs, cutoff, market).reduce((sum, purchase) => sum + purchase.amount, 0)
         : 0
     }
     while (priceIndex < sortedPrices.length && sortedPrices[priceIndex].date <= date) {
@@ -206,7 +212,7 @@ export function buildAssetPerformanceSeries({
     const weekend = utcDate(date).getUTCDay() === 0 || utcDate(date).getUTCDay() === 6
     const nextMarketDate = sortedPrices[priceIndex]?.date ?? null
     const hasFreshPrice = lastMarketDate === date
-    const confirmedClosed = nextMarketDate != null && nextMarketDate > date
+    const confirmedClosed = market ? tradingMarketClosed(asset, date) : weekend || (nextMarketDate != null && nextMarketDate > date)
     const latestManualValuation = positions.reduce<Date | null>(
       (latest, position) => position.lastValuationAt && (!latest || position.lastValuationAt > latest)
         ? position.lastValuationAt
@@ -222,7 +228,7 @@ export function buildAssetPerformanceSeries({
       valuationStatus = 'PARTIAL'
     } else if (hasAssetFlow) {
       valuationStatus = 'FLOW_ONLY'
-    } else if (weekend || confirmedClosed) {
+    } else if (confirmedClosed) {
       valuationStatus = 'CLOSED'
     } else {
       valuationStatus = 'NO_UPDATE'
@@ -244,7 +250,7 @@ export function buildAssetPerformanceSeries({
       quantity,
       nav,
       valuationStatus,
-      valuationCoverage: hasFreshPrice ? 1 : 0,
+      valuationCoverage: hasFreshPrice && (!market || Math.abs(netWorth) > 0.005 || hasAssetFlow || hasReturnEvent) ? 1 : 0,
       latestValuationDate: asset.manual && latestManualValuation
         ? dateKeyAt(latestManualValuation)
         : lastMarketDate,
