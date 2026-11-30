@@ -24,10 +24,12 @@
   }
   .terminal-main .overview-page-header h1 { margin: 0; }
   .terminal-main .overview-page-header > :last-child { margin: 0; }
-  .terminal-main .overview-balance-card { min-height: 0; gap: 16px; padding: 16px; }
+  .terminal-main .overview-balance-card { min-height: 0; gap: 16px; padding: 16px; min-width: 0; }
+  .terminal-main .overview-balance-primary > strong { font-size: 22px; }
   .overview-balance-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .overview-balance-metrics > div { min-width: 0; }
   .overview-balance-metrics > div:last-child { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 8px; }
-  .overview-balance-metrics strong { white-space: nowrap; }
+  .overview-balance-metrics strong { font-size: 13px; max-width: 100%; }
   .terminal-main .asset-summary-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .terminal-main .asset-summary-grid > div {
     display: grid;
