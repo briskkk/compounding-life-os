@@ -15,6 +15,7 @@ import { holdingAriaSort } from '@/lib/engine/holding-sort'
 import { PositionSortHeader } from '@/components/position-sort-header'
 import { isInvestableAsset, isPortfolioAssetClass } from '@/lib/asset-classification'
 import { PositionTableScroll } from '@/components/position-table-scroll'
+import { MobilePositionList } from '@/components/mobile-position-list'
 import { HashOpenDetails } from '@/components/hash-open-details'
 import { AssetDomainNav } from '@/components/asset-domain-nav'
 import { AssetClassificationEditor, type ClassificationRow } from '@/components/asset-classification-editor'
@@ -162,6 +163,13 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
             <Empty action={{ href: '/transactions#new-entry', label: '录入流水' }}>暂无持仓 — 先录入流水</Empty>
           ) : (
             <>
+              <MobilePositionList
+                rows={rows}
+                sort={activeSort}
+                accountNames={accountName}
+                accountsByAsset={accountsByAsset}
+                marketSources={new Map([...state.quotes].map(([symbol, quote]) => [symbol, quote.source]))}
+              />
               <PositionTableScroll
                 assets={manualAssets.map((a) => {
                   const pos = state.valued.find((v) => v.assetId === a.id)

@@ -36,6 +36,7 @@ last_verified: 2026-11-30
 - `src/components/holding-filter-bar.tsx`、`src/lib/engine/watch-filter.ts`：看盘实时估值表的搜索 / 大类 / 未计入筛选条与筛选取值解析（解析必须是纯模块，`'use client'` 导出无法被服务端组件调用）。
 - `src/components/sort-header.tsx`、`src/components/position-sort-header.tsx`、`src/lib/engine/holding-sort.ts`：看盘与持仓共用的列头排序控件；排序键、升降序切换、`aria-sort` 与无障碍文案的唯一来源都在引擎里（持仓页按 URL 服务端排序，看盘页客户端排序）。
 - `src/components/position-table-scroll.tsx`：持仓宽表的溢出检测、左右按钮和固定资产列，复用 `table-scroll.tsx` 并与 `valuation-toggle.tsx` 共用工具栏；金额、排序与表格行仍由服务端装配。
+- `src/components/mobile-position-list.tsx`、`src/app/mobile-workspace.css`：640px 以下持仓同源列表、看盘实时列表及分组表重排、手机常用导航与收益周期/日历适配；核心金额完整，日格约数保留精确详情，正式手机验收范围见 ADR-051。
 - `src/lib/engine/intraday.ts`：`buildIntradayCurves` 返回组合曲线与逐标的当日盈亏序列（看盘行 ↔ 曲线联动），`buildPortfolioCurve` 是它的薄包装。
 - `src/components/terminal-icon.tsx`：壳层和主导航共用的线性 SVG 图标集。
 - `src/app/globals.css`、`src/app/themes.css`、`src/app/compound-workspace.css`：Compound Life 中性工作台、主题与共享控件；`layout.tsx` 导入本地托管的 Inter Variable 与 Noto Sans SC Variable 字体；财务方向、估值和告警继续使用各自的语义色。视觉约定见 [design.md](../design.md)。

@@ -545,7 +545,52 @@ export function WatchClient({
         right={<span className="text-right text-xs text-ink-dim">可投资组合 <b className="num">{fmtCNY(liveInvestableValue)}</b></span>}
       >
         <HoldingFilterBar value={filterValue} classCounts={classCounts} matched={shownRows.length} total={allRows.length} onChange={applyFilter} />
-        <TableScroll label="看盘持仓实时估值表（点列头排序，点行在曲线上叠加该标的）">
+        <div className="mobile-holdings" aria-label="手机实时估值">
+          <div className="mobile-holding-sort" role="group" aria-label="看盘排序">
+            <SortHeader label="当日盈亏" sortKey="dayPnl" sort={sort} onClick={() => applySortKey('dayPnl')} />
+            <SortHeader label="市值" sortKey="value" sort={sort} onClick={() => applySortKey('value')} />
+            <SortHeader label="名称" sortKey="name" sort={sort} onClick={() => applySort('name-asc')} />
+          </div>
+          {displayRows.length === 0 && <p className="mobile-holding-empty">未找到匹配标的</p>}
+          <ul className="mobile-holding-list">
+            {tableRows.map((r) => (
+              <li key={r.assetId ?? r.symbol} className={cx('mobile-holding-item', r.kind === 'market' && activeSymbol === r.symbol && 'watch-row-active')}>
+                <div className="mobile-holding-heading">
+                  {r.assetId ? <Link href={`/positions/${r.assetId}`}>{r.name}</Link> : <strong>{r.name}</strong>}
+                  <small className="num">{r.symbol}</small>
+                </div>
+                <dl className="mobile-holding-metrics">
+                  <div><dt>市值（人民币）</dt><dd className="num">{fmtCNY(r.valueCny)}</dd></div>
+                  <div><dt>当日盈亏</dt><dd className={cx('num', r.kind !== 'market' || r.dayPnlCny == null ? 'text-ink-faint' : r.dayPnlCny >= 0 ? 'text-up' : 'text-down')}>
+                    {r.kind === 'market' && r.dayPnlCny != null ? fmtCNY(r.dayPnlCny, { sign: true }) : '—'}
+                  </dd></div>
+                </dl>
+                {r.kind === 'market' ? (
+                  <>
+                    <div className="mobile-holding-meta">
+                      {r.dayPnlPct != null && <span className={r.dayPnlPct >= 0 ? 'text-up' : 'text-down'}>{fmtPct(r.dayPnlPct, { sign: true })}</span>}
+                      {r.source ? <MarketSourceTag source={r.source} confidencePct={r.confidencePct} /> : <PositionSourceTag priceSource={r.priceSource} />}
+                    </div>
+                    {r.pnlNote && <p className="mobile-holding-note">{r.pnlNote}</p>}
+                    <details className="mobile-holding-details">
+                      <summary>行情明细</summary>
+                      <dl>
+                        <div><dt>数量</dt><dd className="num">{fmtQty(r.qty)}</dd></div>
+                        <div><dt>现价（{r.currency}）</dt><dd className="num">{r.price == null ? '—' : fmtMoney(r.price, r.currency)}</dd></div>
+                        <div><dt>昨收（{r.currency}）</dt><dd className="num">{r.prevClose == null ? '—' : fmtMoney(r.prevClose, r.currency)}</dd></div>
+                        <div><dt>行情归属日</dt><dd className="num">{r.attributionDate ?? '—'}</dd></div>
+                      </dl>
+                    </details>
+                    {canCompareIntraday && <button type="button" className="mobile-chart-toggle" aria-pressed={selectedSymbol === r.symbol} onClick={() => setSelectedSymbol((current) => current === r.symbol ? null : r.symbol)}>
+                      {selectedSymbol === r.symbol ? '取消分时叠加' : '叠加分时曲线'}
+                    </button>}
+                  </>
+                ) : <div className="mobile-holding-note">{r.note}<div>{r.sourceLabel ?? <PositionSourceTag priceSource={r.priceSource} />}</div></div>}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <TableScroll className="watch-desktop-table" label="看盘持仓实时估值表（点列头排序，点行在曲线上叠加该标的）">
           <table className="watch-valuation-table" data-testid="watch-valuation-table">
             <caption className="sr-only">实时估值明细</caption>
             <thead>

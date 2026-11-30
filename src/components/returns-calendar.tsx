@@ -31,7 +31,7 @@ import {
 } from '@/lib/engine/returns-calendar'
 import { C } from '@/lib/colors'
 import { cx, fmtCNY } from '@/lib/format'
-import { valuationStatusTitle } from './valuation-status-text'
+import { valuationStatusText, valuationStatusTitle } from './valuation-status-text'
 import { ReturnsYearGrid, ReturnsYearList } from './returns-calendar-scopes'
 import { ReturnsDayDialog, type DayDetail } from './returns-day-dialog'
 
@@ -47,6 +47,17 @@ const SCOPES: { value: Scope; label: string }[] = [
 
 function signedPct(value: number): string {
   return `${value > 0 ? '+' : ''}${(value * 100).toFixed(2)}%`
+}
+
+// 只用于手机月历的窄日格；完整金额仍由弹窗和无障碍名称提供。
+function compactDayAmount(value: number): string {
+  const absolute = Math.abs(value)
+  const sign = value > 0 ? '+' : value < 0 ? '-' : ''
+  if (absolute > 0 && absolute < 1) return `${sign}<1`
+  const unit = absolute >= 1e8 ? 1e8 : absolute >= 1e4 ? 1e4 : 1
+  const suffix = unit === 1e8 ? '亿' : unit === 1e4 ? '万' : ''
+  const digits = unit > 1 && absolute / unit < 100 ? 1 : 0
+  return `${sign}${(absolute / unit).toFixed(digits).replace(/\.0$/, '')}${suffix}`
 }
 
 /** 页脚合计：分桶结果求和；任何桶都没有收益观察时记 null */
@@ -268,6 +279,7 @@ export function ReturnsCalendar({
 
       {scope === 'DAY' && dayView === 'CAL' && (
         <>
+          <p className="mobile-calendar-note mobile-only">{mode === 'AMOUNT' ? '日格为人民币约数，点日期查看完整金额' : '点日期查看完整收益与估值状态'}</p>
           <div className="returns-cal-weekdays" aria-hidden="true">
             {WEEKDAYS.map((day) => <span key={day}>{day}</span>)}
           </div>
@@ -292,9 +304,10 @@ export function ReturnsCalendar({
               )
               const dateLabel = <span className="returns-cal-date num">{Number(day.date.slice(8, 10))}</span>
               const amountLabel = value != null && (
-                <span className="returns-cal-amount">
-                  {mode === 'AMOUNT' ? fmtCNY(value, { sign: true }) : signedPct(value)}
-                </span>
+                <>
+                  <span className="returns-cal-amount calendar-exact">{mode === 'AMOUNT' ? fmtCNY(value, { sign: true }) : signedPct(value)}</span>
+                  <span className="returns-cal-compact calendar-compact" aria-hidden="true">{mode === 'AMOUNT' ? compactDayAmount(value) : signedPct(value)}</span>
+                </>
               )
               // 无快照的日期保持惰性；有数据的日期可点开当日明细
               if (point == null) {
@@ -307,6 +320,7 @@ export function ReturnsCalendar({
                   className={cls}
                   data-testid={day.date === todayKey ? 'returns-calendar-today' : undefined}
                   data-amount={day.date === todayKey && point.dailyAmount != null ? point.dailyAmount.toFixed(2) : undefined}
+                  aria-label={`${day.date}，${value == null ? '无收益观察' : mode === 'AMOUNT' ? fmtCNY(value, { sign: true }) : signedPct(value)}，${valuationStatusText(point)}`}
                   title={unsettled ? valuationStatusTitle(point) : undefined}
                   onClick={() => setDetail({ date: day.date, point })}
                 >

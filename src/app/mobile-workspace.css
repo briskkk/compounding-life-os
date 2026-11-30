@@ -1,0 +1,152 @@
+/* 手机浏览与截图：复用桌面数据和语义，仅在窄屏重排信息。 */
+.mobile-only,
+.mobile-holdings,
+.mobile-primary-nav,
+.calendar-compact { display: none; }
+.mobile-primary-nav[hidden] { display: none; }
+
+@media (max-width: 640px) {
+  html { scroll-padding-top: 80px; scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+  .mobile-only { display: block; }
+  .terminal-main {
+    width: calc(100% - 24px);
+    padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  }
+  .terminal-main > .page-shell { gap: 14px; padding-top: 14px; }
+  .terminal-main :is(.page-title, .overview-page-header h1) { font-size: 22px; }
+  .terminal-main .page-header { align-items: flex-start; text-align: left; }
+  .terminal-main .overview-page-header {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    text-align: left;
+  }
+  .terminal-main .overview-page-header h1 { margin: 0; }
+  .terminal-main .overview-page-header > :last-child { margin: 0; }
+  .terminal-main .overview-balance-card { min-height: 0; gap: 16px; padding: 16px; }
+  .overview-balance-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .overview-balance-metrics > div:last-child { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 8px; }
+  .overview-balance-metrics strong { white-space: nowrap; }
+  .terminal-main .asset-summary-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .terminal-main .asset-summary-grid > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 4px 8px;
+    min-height: 0;
+    padding: 12px 0;
+    border: 0;
+    border-bottom: 1px solid var(--color-line);
+  }
+  .terminal-main .asset-summary-grid strong { margin: 0; font-size: 18px; white-space: nowrap; overflow-wrap: normal; }
+  .terminal-main .asset-summary-grid p { grid-column: 1 / -1; margin: 0; }
+  .terminal-main .asset-filter-bar { gap: 6px; }
+  .terminal-main .asset-filter-bar a { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 10px; }
+  .terminal-main .workflow-domain-nav { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  .terminal-main .workflow-domain-nav a { flex: 0 0 auto; min-height: 44px; display: inline-flex; align-items: center; }
+  .terminal-topbar { gap: 4px; padding-inline: 8px; }
+  .terminal-topbar :is(.terminal-icon-button, .terminal-search-trigger, .terminal-profile) { min-width: 44px; min-height: 44px; }
+  .terminal-top-actions { gap: 2px; }
+  .terminal-breadcrumb { font-size: 12px; }
+  .terminal-main .section-panel { padding-inline: 12px; }
+  .terminal-main .section-panel > header { flex-wrap: wrap; gap: 8px; padding-bottom: 12px; }
+  .terminal-main .section-panel > header :is(a, button) { min-height: 44px; }
+  .terminal-main .watch-workbench-result { flex-wrap: wrap; }
+  .terminal-main .watch-workbench-result strong { font-size: 28px; white-space: nowrap; }
+  .watch-panel-heading { flex-wrap: wrap; gap: 6px; }
+  .watch-chart-evidence { line-height: 1.6; }
+  .watch-chart-selection { flex-wrap: wrap; }
+  .watch-chart-selection button { min-height: 44px; }
+  .watch-chart-panel { padding-inline: 12px; }
+  .watch-filter-chip, .watch-filter-search { min-height: 44px; }
+  [aria-label='看盘标的筛选'] { padding-inline: 0; }
+  [aria-label='看盘标的筛选'] button { min-height: 44px; }
+  .watch-table-foot, .watch-table-foot > div { flex-wrap: wrap; gap: 8px; }
+  .watch-table-foot :is(button, a) { display: inline-flex; align-items: center; min-height: 44px; }
+
+  /* 原桌面表保留；手机只暴露一个可操作的数据列表。 */
+  .positions-shell .position-table-scroll,
+  .positions-shell .position-table-controls,
+  .watch-desktop-table { display: none; }
+  .mobile-holdings { display: block; min-width: 0; }
+  .mobile-holding-sort { display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--color-line); }
+  .mobile-holding-sort .table-sort-header { min-height: 44px; padding: 8px; font-size: 13px; }
+  .mobile-holding-list { list-style: none; padding: 0; margin: 0; }
+  .mobile-holding-item { min-width: 0; padding: 14px 0; border-bottom: 1px solid var(--color-line); }
+  .mobile-holding-heading { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+  .mobile-holding-heading :is(a, strong) { font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+  .mobile-holding-heading a { display: inline-flex; align-items: center; min-height: 44px; }
+  .mobile-holding-heading small { color: var(--color-ink-faint); font-size: 12px; }
+  .mobile-holding-metrics { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+  .mobile-holding-metrics > div { flex: 1 1 130px; min-width: min-content; }
+  .mobile-holding-metrics dt { color: var(--color-ink-dim); font-size: 12px; }
+  .mobile-holding-metrics dd { margin: 4px 0 0; font-size: 15px; font-weight: 500; white-space: nowrap; }
+  .mobile-holding-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; color: var(--color-ink-dim); font-size: 12px; }
+  .mobile-holding-meta b { font-weight: 400; }
+  .mobile-holding-details summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--color-info); font-size: 13px; }
+  .mobile-holding-details summary::after { content: '⌄'; margin-left: 8px; }
+  .mobile-holding-details[open] summary::after { transform: rotate(180deg); }
+  .mobile-holding-details dl { margin: 0; padding: 10px; background: var(--color-panel2); border-radius: var(--radius-sm); }
+  .mobile-holding-details dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding-block: 5px; font-size: 13px; }
+  .mobile-holding-details dt { color: var(--color-ink-dim); }
+  .mobile-holding-details dd { margin: 0; overflow-wrap: anywhere; }
+  .mobile-holding-details small { display: block; color: var(--color-ink-faint); font-size: 12px; }
+  .mobile-holding-note, .mobile-holding-empty { color: var(--color-ink-dim); font-size: 12px; line-height: 1.6; padding-block: 8px; }
+  .mobile-chart-toggle { min-height: 44px; padding: 8px 12px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); color: var(--color-info); font-size: 13px; }
+  .mobile-chart-toggle[aria-pressed='true'] { background: var(--color-panel2); border-color: var(--color-info); }
+
+  .history-desktop-period,
+  .history-benchmark-controls { display: none; }
+  .history-mobile-period label, .history-mobile-benchmark label { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 13px; color: var(--color-ink-dim); }
+  .history-mobile-period select, .history-mobile-benchmark select { min-height: 44px; max-width: 70%; padding: 8px 12px; background: var(--color-panel); border: 1px solid var(--color-line); border-radius: var(--radius-sm); color: var(--color-ink); font-size: 16px; }
+  .portfolio-history-header { gap: 8px; }
+  .portfolio-history-header h2 { font-size: 22px; }
+  .portfolio-history-header p { font-size: 13px; }
+  .portfolio-history-period { font-size: 12px; }
+  .history-metrics { display: flex; flex-wrap: wrap; margin-top: 16px; }
+  .history-metrics > div { flex: 1 1 145px; min-width: min-content; padding: 12px; }
+  .history-metrics strong { white-space: nowrap; overflow-wrap: normal; font-size: 18px; }
+  .returns-cal-head, .returns-cal-tools { gap: 6px; }
+  .returns-cal-toggle .history-range-button { min-height: 44px; padding-inline: 10px; }
+  .returns-cal-nav button, .returns-day-dialog-close { min-width: 44px; min-height: 44px; }
+  .mobile-calendar-note { margin-top: 12px; font-size: 12px; color: var(--color-ink-dim); }
+  .returns-cal-grid .calendar-exact { display: none; }
+  .calendar-compact { display: block; max-width: 100%; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; text-align: right; }
+  .returns-cal-cell { min-height: 64px; padding: 4px 1px; }
+  .returns-cal-up .calendar-compact { color: var(--color-up); }
+  .returns-cal-down .calendar-compact { color: var(--color-down); }
+  .returns-cal-weekdays, .returns-cal-grid { gap: 2px; }
+  .returns-day-dialog { max-height: calc(100dvh - 32px); overflow-y: auto; }
+  .returns-day-metrics { grid-template-columns: minmax(0, 1fr); }
+
+  .mobile-primary-nav {
+    display: block;
+    position: fixed;
+    z-index: 35;
+    inset: auto 0 0;
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--color-line);
+    background: var(--color-panel);
+  }
+  .mobile-primary-nav .terminal-nav-group { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 0; margin: 0; }
+  .mobile-primary-nav .terminal-nav-item,
+  .terminal-frame.is-collapsed .mobile-primary-nav .terminal-nav-item { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-height: 52px; margin: 0; padding: 5px 4px; font-size: 12px; }
+  .mobile-primary-nav .terminal-nav-item svg { width: 18px; height: 18px; }
+
+  /* 分组汇总与贡献直接重排原表，不引入第二份数据。 */
+  .terminal-main .strategy-table-scroll { max-height: none; overflow: visible; border: 0; }
+  .terminal-main .strategy-table { display: block; }
+  .terminal-main .strategy-table thead, .terminal-main .strategy-table tbody { display: block; position: static; }
+  .strategy-table thead tr { display: flex; gap: 12px; }
+  .strategy-table thead th { display: none; padding: 0; box-shadow: none; }
+  .strategy-table:not(.strategy-holdings) thead th:nth-child(2),
+  .strategy-table:not(.strategy-holdings) thead th:nth-child(4) { display: block; }
+  .strategy-table thead button { min-height: 44px; padding-inline: 8px; }
+  .strategy-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; padding-block: 12px; border-bottom: 1px solid var(--color-line); }
+  .strategy-table tbody th { grid-column: 1 / -1; }
+  .strategy-table tbody th :is(button, a) { display: inline-flex; align-items: center; min-height: 44px; }
+  .terminal-main .strategy-table tbody :is(th, td) { width: auto; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .strategy-table td::before { content: attr(data-label); display: block; margin-bottom: 3px; color: var(--color-ink-dim); font-size: 12px; font-weight: 400; }
+  .strategy-actions > :is(a, button) { display: inline-flex; align-items: center; min-height: 44px; }
+}

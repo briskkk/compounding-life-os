@@ -148,7 +148,25 @@ export function PortfolioHistory({
         )}
       </header>
 
-      <div className="history-range-controls" role="group" aria-label="收益查询周期">
+      <div className="history-mobile-period mobile-only">
+        <label>
+          <span>收益周期</span>
+          <select aria-label="选择收益周期" value={customOpen || customRange ? 'CUSTOM' : selectedMonth ? 'MONTH' : preset} onChange={(event) => {
+            if (event.target.value === 'CUSTOM') setCustomOpen(true)
+            else if (event.target.value === 'MONTH') {
+              setCustomOpen(false)
+              setCustomRange(null)
+              setError(null)
+            }
+            else selectPreset(event.target.value as PerformancePreset)
+          }}>
+            {PRESETS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            {selectedMonth && <option value="MONTH">{selectedMonth}</option>}
+            <option value="CUSTOM">自定义</option>
+          </select>
+        </label>
+      </div>
+      <div className="history-range-controls history-desktop-period" role="group" aria-label="收益查询周期">
         {PRESETS.map((item) => (
           <button
             key={item.value}
@@ -206,7 +224,14 @@ export function PortfolioHistory({
       )}
 
       {benchmarks.length > 0 && (
-        <div className="history-range-controls" role="group" aria-label="基准指数">
+        <div className="history-mobile-benchmark mobile-only">
+          <label><span>对比基准</span><select aria-label="选择对比基准" value={activeBenchmark?.symbol ?? ''} onChange={(event) => setBenchmarkSymbol(event.target.value)}>
+            {benchmarks.map((item) => <option key={item.symbol} value={item.symbol}>{item.label}</option>)}
+          </select></label>
+        </div>
+      )}
+      {benchmarks.length > 0 && (
+        <div className="history-range-controls history-benchmark-controls" role="group" aria-label="基准指数">
           <span className="self-center text-[13px] text-ink-faint">对比基准</span>
           {benchmarks.map((item) => (
             <button

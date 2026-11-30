@@ -35,7 +35,7 @@ export function navMatchScore(pathname: string, link: (typeof NAV_GROUPS)[number
   }))
 }
 
-export function Nav() {
+export function Nav({ mobile = false, hidden = false }: { mobile?: boolean; hidden?: boolean }) {
   const pathname = usePathname()
   const activeHref = NAV_GROUPS
     .flatMap((group) => group.links)
@@ -43,11 +43,11 @@ export function Nav() {
     .filter((item) => item.score >= 0)
     .sort((a, b) => b.score - a.score)[0]?.href
   return (
-    <nav className="terminal-nav" aria-label="主导航">
+    <nav hidden={hidden} className={mobile ? 'mobile-primary-nav' : 'terminal-nav'} aria-label={mobile ? '手机常用导航' : '主导航'}>
       {NAV_GROUPS.map((group) => (
         <section key={group.label} className="terminal-nav-group" aria-label={group.label}>
-          <p>{group.label}</p>
-          {group.links.map((link) => {
+          {!mobile && <p>{group.label}</p>}
+          {group.links.filter((link) => !mobile || ['/', '/positions', '/watch', '/review'].includes(link.href)).map((link) => {
             const active = link.href === activeHref
             return (
               <Link

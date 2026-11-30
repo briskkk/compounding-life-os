@@ -346,6 +346,8 @@ export function AppShell({
         </main>
       </div>
 
+      <Nav mobile hidden={mobileOpen || searchOpen} />
+
       {searchOpen && (
         <div className="terminal-command" role="dialog" aria-modal="true" aria-label="页面搜索" onKeyDown={keepFocusInside} onMouseDown={(event) => { if (event.target === event.currentTarget) setSearchOpen(false) }}>
           <div ref={commandBox} className="terminal-command-box">
