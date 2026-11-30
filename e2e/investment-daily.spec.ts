@@ -17,11 +17,16 @@ test('投资日报：入口、真实会话数据与只读导图契约', async ({
   if (report.pnl != null) expect(report.leaders.reduce((sum: number, row: { pnl: number }) => sum + row.pnl, 0) + report.remainingPnl).toBeCloseTo(report.pnl, 2)
   expect(JSON.stringify(report)).not.toMatch(/accountId|costBasis|netWorth|quantity/)
   await page.goto('/watch')
-  await page.getByRole('navigation', { name: '投资视图' }).getByRole('link', { name: '投资日报' }).click()
-  await expect(page).toHaveURL(/\/watch\/daily$/)
-  await expect(page.getByRole('heading', { name: '投资日报', exact: true })).toBeVisible()
   await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '投资', exact: true })).toHaveAttribute('aria-current', 'page')
+  const entry = page.getByRole('button', { name: '投资日报', exact: true })
+  await entry.click()
+  await expect(page).toHaveURL(/\/watch$/)
+  await expect(page.getByRole('dialog', { name: '投资日报' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '投资日报', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '保存 PNG' })).toBeEnabled()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: '投资日报' })).toBeHidden()
+  await expect(entry).toBeFocused()
 })
 
 test('投资日报：保存1080×1440 PNG，复制同一快照，图片无操作时间', async ({ page }, testInfo) => {
@@ -78,8 +83,11 @@ test('投资日报：长名称和多笔操作增加图高，保留最后一笔',
     await page.setViewportSize({ width, height: 900 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1)
   }
+  await page.getByRole('dialog', { name: '投资日报' }).getByRole('button', { name: '关闭', exact: true }).click()
   await page.getByRole('button', { name: '切换到深色主题' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.getByRole('button', { name: '投资日报', exact: true }).click()
+  await expect(page.getByRole('button', { name: '保存 PNG' })).toBeEnabled()
   expect(await page.locator('canvas').evaluate((canvas) => Array.from((canvas as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, 1, 1).data))).toEqual([250, 250, 248, 255])
 })
 
@@ -101,7 +109,7 @@ test('投资日报：读取失败清除旧快照，重试恢复；空行情不�
   await page.route('**/api/desktop/daily-report', (route) => route.fulfill({ status: 500, json: { ok: false } }))
   await page.getByRole('button', { name: '刷新', exact: true }).click()
   await expect(page.getByRole('region', { name: '投资日报预览' }).getByRole('alert')).toContainText('日报读取失败')
-  await expect(page.locator('canvas')).toBeHidden()
+  await expect(page.locator('.daily-report-preview canvas')).toBeHidden()
   await expect(page.getByRole('button', { name: '保存 PNG' })).toBeDisabled()
   await page.unroute('**/api/desktop/daily-report')
   await mockReport(page, report)
@@ -118,7 +126,7 @@ test('投资日报：导出前发现家庭已变化，清除旧图并阻止下�
   page.on('download', () => { downloaded = true })
   await page.getByRole('button', { name: '保存 PNG' }).click()
   await expect(page.getByRole('region', { name: '投资日报预览' }).getByRole('alert')).toContainText('登录或家庭已变化')
-  await expect(page.locator('canvas')).toBeHidden()
+  await expect(page.locator('.daily-report-preview canvas')).toBeHidden()
   await expect(page.getByRole('button', { name: '复制图片' })).toBeDisabled()
   expect(downloaded).toBe(false)
 })
@@ -138,4 +146,39 @@ test('投资日报：VIEWER可以预览和导出，不需要写入权限', async
     await expect(page.getByRole('button', { name: '保存 PNG' })).toBeEnabled()
     await expect(page.getByRole('link', { name: /录入流水/ })).toHaveCount(0)
   } finally { await context.close() }
+})
+
+test('投资日报：菜单深链在原页面选日期和口径，美股收益随归属切换', async ({ page }) => {
+  const scope = await mockReport(page)
+  const historical = '2026-11-27'
+  await page.route('**/api/desktop/daily-report-snapshot?*', (route) => {
+    const date = new URL(route.request().url()).searchParams.get('date')
+    const snapshot = {
+      date, syncedAt: '2026-11-30T08:00:00Z', rates: { USD: 7 }, capital: [],
+      assets: [{
+        id: 'us', name: '美股资产', currency: 'USD', us: true, fund: false, operations: [],
+        sessions: date === historical ? [
+          { day: '2026-11-26', startQty: 10, endQty: 10, close: 9, previousClose: 10, trades: [], unpricedEvent: false },
+          { day: historical, startQty: 10, endQty: 10, close: 11, previousClose: 9, trades: [], unpricedEvent: false },
+        ] : [],
+      }],
+    }
+    return route.fulfill({ json: { ok: true, scope, snapshot } })
+  })
+
+  await page.goto('/watch?report=1')
+  const dialog = page.getByRole('dialog', { name: '投资日报' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByLabel('收益口径').selectOption('market')
+  await dialog.getByLabel('日期', { exact: true }).fill(historical)
+  const description = dialog.locator('.daily-report-preview .sr-only')
+  await expect(description).toContainText('当日盈亏 +140.00 元')
+  await expect(description).toContainText('市场交易日')
+  await dialog.getByLabel('收益口径').selectOption('beijing')
+  await expect(description).toContainText('当日盈亏 -70.00 元')
+  await expect(description).toContainText('北京归属日')
+  await expect(dialog.getByLabel('日期', { exact: true })).toHaveValue(historical)
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(page).toHaveURL(/\/watch$/)
+  await expect(page.getByRole('heading', { name: '组合当日盈亏' })).toBeVisible()
 })

@@ -2,6 +2,8 @@
 
 // 看盘客户端：30s 轮询分时数据与报价，合成当日组合收益曲线 + 实时估值表
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { DailyReportScope } from '@/lib/daily-report-contract'
+import { WatchDailyReport } from './watch-daily-report'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { buildIntradayCurves, type CurveHolding } from '@/lib/engine/intraday'
@@ -97,6 +99,7 @@ const SORT_HEADERS: { key: HoldingSortKey; label: string }[] = [
 ]
 
 export function WatchClient({
+  reportScope,
   holdings,
   staticValueCny,
   staticInvestableValueCny,
@@ -110,6 +113,7 @@ export function WatchClient({
   benchmark,
   historyHasGap,
 }: {
+  reportScope: DailyReportScope | null
   holdings: WatchHolding[]
   staticValueCny: number
   staticInvestableValueCny: number
@@ -521,7 +525,10 @@ export function WatchClient({
         <div className="watch-chart-panel">
           <div className="watch-panel-heading">
             <h2 id="watch-today-title">组合当日盈亏</h2>
-            <span>北京归属日 <time dateTime={todayKey}>{todayKey}</time></span>
+            <div className="watch-report-heading-actions">
+              <span>北京归属日 <time dateTime={todayKey}>{todayKey}</time></span>
+              {reportScope && <WatchDailyReport scope={reportScope} today={todayKey} />}
+            </div>
           </div>
           <div className="watch-workbench-result">
             <strong className={cx('num', pnlTone)} data-testid="watch-today-pnl" data-amount={totalPnl.toFixed(2)}>

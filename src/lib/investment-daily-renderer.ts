@@ -22,6 +22,9 @@ export function reportBuySummary(report: DailyReport): string {
 export function reportValuationLabel(report: DailyReport): string {
   const labels = { LIVE: '实时', ESTIMATED: '估算', SETTLED: '官方净值', PARTIAL: '估值不完整', UNAVAILABLE: '暂无当日收益' }
   const pieces: string[] = [labels[report.valuation.status]]
+  if (report.basis) pieces.unshift(report.basis === 'market' ? '市场交易日' : '北京归属日')
+  if (report.uncovered) pieces.push(`${report.uncovered} 项缺少收益依据`)
+  if (report.unknownOperations) pieces.push('部分操作缺少金额或汇率')
   if (report.valuation.status === 'PARTIAL' && report.valuation.coveragePct != null) {
     pieces.push(`行情覆盖 ${report.valuation.coveragePct.toFixed(1)}%`)
   }

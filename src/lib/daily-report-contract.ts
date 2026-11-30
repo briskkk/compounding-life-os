@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 const nullableNumber = z.number().finite().nullable()
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const reportBasisSchema = z.enum(['market', 'beijing'])
 
 export const dailyReportScopeSchema = z.object({
   userId: z.string().min(1),
@@ -10,6 +11,9 @@ export const dailyReportScopeSchema = z.object({
 
 export const dailyReportSchema = z.object({
   date,
+  basis: reportBasisSchema.optional(),
+  uncovered: z.number().int().nonnegative().optional(),
+  unknownOperations: z.number().int().nonnegative().optional(),
   pnl: nullableNumber,
   pct: nullableNumber,
   valuation: z.object({
@@ -59,3 +63,48 @@ export const dailyReportResponseSchema = z.object({
 
 export type DailyReport = z.infer<typeof dailyReportSchema>
 export type DailyReportScope = z.infer<typeof dailyReportScopeSchema>
+
+export type ReportBasis = z.infer<typeof reportBasisSchema>
+
+const tradeSchema = z.object({
+  type: z.enum(['BUY', 'SELL', 'DIVIDEND', 'INTEREST', 'FEE']),
+  amount: z.number().finite(),
+  quantity: nullableNumber,
+  price: nullableNumber,
+  fee: z.number().finite(),
+  pending: z.boolean(),
+})
+const reportSnapshotSchema = z.object({
+  date,
+  syncedAt: z.string().datetime({ offset: true }),
+  rates: z.record(nullableNumber),
+  capital: z.array(z.object({ amount: z.number().finite(), currency: z.string() })),
+  assets: z.array(z.object({
+    id: z.string().min(1),
+    name: z.string().trim().min(1).max(1000),
+    currency: z.string(),
+    us: z.boolean(),
+    fund: z.boolean(),
+    sessions: z.array(z.object({
+      day: date,
+      startQty: z.number().finite(),
+      endQty: z.number().finite(),
+      close: nullableNumber,
+      previousClose: nullableNumber,
+      unpricedEvent: z.boolean(),
+      trades: z.array(tradeSchema),
+    })),
+    operations: z.array(tradeSchema.extend({
+      type: z.enum(['BUY', 'SELL']),
+      t: z.number().finite(),
+      beijingDay: date,
+      exchangeDay: date,
+    })),
+  })),
+})
+export const dailyReportSnapshotResponseSchema = z.object({
+  ok: z.literal(true),
+  scope: dailyReportScopeSchema,
+  snapshot: reportSnapshotSchema,
+})
+export type ReportSnapshot = z.infer<typeof reportSnapshotSchema>

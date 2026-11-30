@@ -1,7 +1,11 @@
 'use client'
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { dailyReportResponseSchema, dailyReportScopeSchema, type DailyReport, type DailyReportScope } from '@/lib/daily-report-contract'
+import {
+  dailyReportResponseSchema, dailyReportSchema, dailyReportScopeSchema, dailyReportSnapshotResponseSchema,
+  type DailyReport, type DailyReportScope, type ReportBasis,
+} from '@/lib/daily-report-contract'
+import { calculateReport } from '@/lib/investment-daily-calculation'
 import { DailyReportRenderError, describeDailyReport, renderInvestmentDaily } from '@/lib/investment-daily-renderer'
 import { btnCls, btnGhostCls } from './fields'
 
@@ -9,7 +13,7 @@ class ReportError extends Error {}
 type Phase = 'loading' | 'ready' | 'error' | 'invalid'
 interface Snapshot { revision: number; report: DailyReport }
 
-export function InvestmentDailyReport({ scope }: { scope: DailyReportScope }) {
+export function InvestmentDailyReport({ scope, today }: { scope: DailyReportScope; today: string }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const revision = useRef(0)
   const mounted = useRef(false)
@@ -19,6 +23,8 @@ export function InvestmentDailyReport({ scope }: { scope: DailyReportScope }) {
   const [phase, setPhase] = useState<Phase>('loading')
   const [report, setReport] = useState<DailyReport | null>(null)
   const [busy, setBusy] = useState(false)
+  const [basis, setBasis] = useState<ReportBasis | 'live'>('live')
+  const [date, setDate] = useState(today)
   const [message, setMessage] = useState<{ text: string; error: boolean }>({ text: '正在生成投资日报…', error: false })
 
   const clear = useCallback(() => {
@@ -54,30 +60,44 @@ export function InvestmentDailyReport({ scope }: { scope: DailyReportScope }) {
     setBusy(true)
     setMessage({ text: '正在生成投资日报…', error: false })
     try {
-      const response = await fetch('/api/desktop/daily-report', { cache: 'no-store', signal: controller.signal })
+      const endpoint = basis === 'live' ? '/api/desktop/daily-report'
+        : `/api/desktop/daily-report-snapshot?${new URLSearchParams({ date })}`
+      const response = await fetch(endpoint, { cache: 'no-store', signal: controller.signal })
       if (!mounted.current || revision.current !== id) return
       if (response.status === 401) {
         invalidate()
         return
       }
       if (!response.ok) throw new ReportError('日报读取失败，请刷新重试')
-      const data = dailyReportResponseSchema.safeParse(await response.json())
+      const payload: unknown = await response.json()
       if (!mounted.current || revision.current !== id) return
-      if (!data.success) throw new ReportError('日报数据暂不完整，请刷新重试')
-      if (!sameScope(data.data.scope)) {
+      const parsed = basis === 'live'
+        ? dailyReportResponseSchema.safeParse(payload)
+        : dailyReportSnapshotResponseSchema.safeParse(payload)
+      if (!parsed.success) throw new ReportError('日报数据暂不完整，请刷新重试')
+      if (!sameScope(parsed.data.scope)) {
         invalidate()
         return
       }
-      const text = describeDailyReport(data.data.report)
+      let next: DailyReport
+      if ('report' in parsed.data) {
+        next = parsed.data.report
+      } else {
+        if (basis === 'live' || parsed.data.snapshot.date !== date) throw new ReportError('快照日期与所选日期不一致')
+        const calculated = dailyReportSchema.safeParse(calculateReport(parsed.data.snapshot, basis))
+        if (!calculated.success) throw new ReportError('日报数据暂不完整，请刷新重试')
+        next = calculated.data
+      }
+      const text = describeDailyReport(next)
       await Promise.all([
         document.fonts.load('400 28px "Noto Serif SC Variable"', text),
         document.fonts.load('600 64px "Noto Serif SC Variable"', '复利生活投资日报收益今日操作'),
         document.fonts.ready,
       ])
       if (!mounted.current || revision.current !== id || !canvas.current) return
-      renderInvestmentDaily(canvas.current, data.data.report)
-      snapshot.current = { revision: id, report: data.data.report }
-      setReport(data.data.report)
+      renderInvestmentDaily(canvas.current, next)
+      snapshot.current = { revision: id, report: next }
+      setReport(next)
       setPhase('ready')
       setMessage({ text: '', error: false })
     } catch (error) {
@@ -88,7 +108,7 @@ export function InvestmentDailyReport({ scope }: { scope: DailyReportScope }) {
     } finally {
       if (mounted.current && revision.current === id) setBusy(false)
     }
-  }, [clear, invalidate, sameScope])
+  }, [basis, clear, date, invalidate, sameScope])
 
   const verifyScope = useCallback(async (id: number) => {
     // 轻量接口只核对会话和家庭；导出不重新拉行情，也不把两份快照混在一起。
@@ -164,7 +184,7 @@ export function InvestmentDailyReport({ scope }: { scope: DailyReportScope }) {
         link.click()
         setTimeout(() => URL.revokeObjectURL(url), 5000)
       }
-      if (mounted.current && snapshot.current === current) setMessage({ text: copy ? '图片已复制' : 'PNG 已保存', error: false })
+      if (mounted.current && snapshot.current === current) setMessage({ text: copy ? '图片已复制' : '已发起 PNG 下载', error: false })
     } catch (error) {
       if (mounted.current && snapshot.current === current) setMessage({
         text: error instanceof ReportError ? error.message : copy ? '浏览器未允许复制图片，可保存 PNG' : '图片保存失败，请重试',
@@ -188,6 +208,26 @@ export function InvestmentDailyReport({ scope }: { scope: DailyReportScope }) {
           <button type="button" className={btnGhostCls} disabled={busy || phase !== 'ready'} onClick={() => void exportImage(true)}>复制图片</button>
           <button type="button" className={btnCls} disabled={busy || phase !== 'ready'} onClick={() => void exportImage(false)}>保存 PNG</button>
         </div>
+      </div>
+      <div className="daily-report-filters">
+        <label>
+          收益口径
+          <select value={basis} onChange={(event) => {
+            const value = event.currentTarget.value
+            if (value === 'live' || value === 'market' || value === 'beijing') setBasis(value)
+          }}>
+            <option value="live">实时</option>
+            <option value="market">市场交易日</option>
+            <option value="beijing">北京归属日</option>
+          </select>
+        </label>
+        {basis !== 'live' && <label>
+          日期
+          <input type="date" required value={date} max={today} onChange={(event) => {
+            const input = event.currentTarget
+            if (input.value && input.validity.valid) setDate(input.value)
+          }} />
+        </label>}
       </div>
       {message.text && <p className={message.error ? 'daily-report-message is-error' : 'daily-report-message'} role={message.error ? 'alert' : 'status'}>{message.text}</p>}
       <div className="daily-report-preview" hidden={phase !== 'ready'}>

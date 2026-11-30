@@ -1,5 +1,8 @@
 // 看盘：当日组合收益曲线（分钟级）+ 实时估值摘要 + 近 30 日表现快照
 import { getWatchData, loadBenchmarkSeries } from '@/lib/queries'
+import { getSession } from '@/lib/session'
+import '@fontsource-variable/noto-serif-sc'
+import './daily-report.css'
 import { cnyRateFor } from '@/lib/market/fx'
 import { SetupScreen } from '@/components/ui'
 import { WatchClient, type WatchHolding, type StaticRow } from '@/components/watch-client'
@@ -18,7 +21,9 @@ export default async function WatchPage({
 }: {
   searchParams: Promise<{ sort?: string; q?: string; cls?: string; excl?: string }>
 }) {
-  const [watchData, sp] = await Promise.all([getWatchData(), searchParams])
+  const [ctx, sp] = await Promise.all([getSession(), searchParams])
+  if (!ctx) return <SetupScreen />
+  const watchData = await getWatchData(ctx)
   if (!watchData) return <SetupScreen />
 
   const state = watchData.state
@@ -127,6 +132,7 @@ export default async function WatchPage({
 
   return (
     <WatchClient
+      reportScope={ctx.userId ? { userId: ctx.userId, familyId: ctx.familyId } : null}
       holdings={holdings}
       staticValueCny={staticValueCny}
       staticInvestableValueCny={staticInvestableValueCny}
