@@ -5,7 +5,7 @@ import { prisma } from './db'
 import { scopedDb, type FamilyCtx } from './scoped'
 import { getSession } from './session'
 import { fxRateAtFactory } from './market/fx'
-import { loadPriceSeries } from './market/persist'
+import { loadAssetPriceSeries, loadPriceSeries } from './market/persist'
 import { dateKeyAt } from './engine/watch-market'
 import { buildAssetPerformanceSeries, type AssetNavPoint } from './engine/asset-performance'
 import type { AssetClass } from './engine/types'
@@ -166,15 +166,13 @@ export async function getInvestmentHistoryPageData(
   const allAssets = await db.asset.findMany({ orderBy: { createdAt: 'asc' } })
   const rawAssets = allAssets.filter((asset) => isInvestableAsset({ cls: asset.cls as AssetClass, manual: asset.manual }))
   const assetIds = new Set(rawAssets.map((asset) => asset.id))
-  const pricedSymbols = rawAssets.filter((asset) => asset.cls !== 'CASH').map((asset) => asset.symbol)
-
   const [txRows, priceMap, rateAt] = await Promise.all([
     db.transaction.findMany({
       where: { assetId: { in: [...assetIds] } },
       include: { asset: true },
       orderBy: { occurredAt: 'asc' },
     }),
-    loadPriceSeries(prisma, pricedSymbols),
+    loadAssetPriceSeries(prisma, rawAssets),
     fxRateAtFactory(prisma, rawAssets.map((asset) => asset.currency)),
   ])
 

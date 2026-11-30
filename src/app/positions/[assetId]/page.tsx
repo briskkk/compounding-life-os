@@ -14,6 +14,9 @@ import { historySmart } from '@/lib/market'
 import { persistBars } from '@/lib/market/persist'
 import { dailyCloses, PROVIDER_LABEL } from '@/lib/market/simulated'
 import { parseSymbol } from '@/lib/market/symbols'
+import { assetTracksGoldBenchmark, goldUsesMarketQuote, SGE_BENCHMARK_SYMBOL } from '@/lib/market/gold'
+import { assessGoldGrams } from '@/lib/engine/gold-quantity'
+import { GoldQuantityForm } from '@/components/gold-quantity-form'
 import { parseTags } from '@/lib/engine/groups'
 import { fundEstimate, calibrateFund } from '@/lib/market/fund-engine'
 import { CONFIDENCE_MIN, shouldUseOfficialNav } from '@/lib/market/eastmoney-fund'
@@ -86,13 +89,16 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ as
     combined.unrealizedPct = combined.costCny > 0 ? combined.unrealized / combined.costCny : null
   }
 
-  // 实时行情（人民币口径）
-  const isMarket = !asset.manual && asset.cls !== 'CASH' && asset.cls !== 'REAL_ESTATE'
+  // 实时行情（人民币口径）。有克数的可交易黄金按上金所 Au99.99，不因历史 manual 标记停在手工总市值。
+  const isMarket = goldUsesMarketQuote(asset, combined?.quantity ?? 0)
+    || (!asset.manual && asset.cls !== 'CASH' && asset.cls !== 'REAL_ESTATE' && asset.cls !== 'GOLD')
   const quote = isMarket ? (state.quotes.get(asset.symbol) ?? null) : null
+  const historySymbol = assetTracksGoldBenchmark(asset) ? SGE_BENCHMARK_SYMBOL : asset.symbol
+  const goldGrams = asset.cls === 'GOLD' ? assessGoldGrams(state.ledgerTxs, asset.id) : null
 
   // 价格走势（统一人民币口径）：
   // 真实市场标的 —— 实时链路拉取并自愈落库，失败再读 PriceBar 中的真实源数据；绝不展示模拟序列
-  // 非真实标的（AU9999 等）—— 确定性模拟序列是其设计内数据源
+  // 非交易所代码 —— 只有显式模拟链才使用确定性模拟序列
   let chartData: { date: string; close: number }[] = []
   let ohlcData: { date: string; open: number; close: number; high: number; low: number }[] = []
   let historyPrices: AssetNavPoint[] = []
@@ -107,8 +113,8 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ as
       earliest ? earliest.getTime() - 86400000 : Number.POSITIVE_INFINITY,
     ))
     const to = new Date()
-    if (parseSymbol(asset.symbol).market !== 'OTHER') {
-      const live = await historySmart(asset.symbol, from, to, { route: asset.cls === 'FUND' ? 'FUND' : 'EXCHANGE' })
+    if (parseSymbol(historySymbol).market !== 'OTHER') {
+      const live = await historySmart(historySymbol, from, to, { route: asset.cls === 'FUND' ? 'FUND' : 'EXCHANGE' })
       if (live.source !== PROVIDER_LABEL && live.bars.length > 0) {
         chartSource = live.source
         historyPrices = live.bars.map((bar) => toAssetNavPoint(bar.date, bar.close, live.source, undefined, attributionOffset))
@@ -125,10 +131,10 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ as
         } else {
           chartData = visibleBars.map((b) => ({ date: dateKeyAt(b.date), close: Math.round(b.close * 10000) / 10000 }))
         }
-        await persistBars(prisma, asset.symbol, live.bars, live.source) // 自愈落库，后续快照使用真实历史
+        await persistBars(prisma, historySymbol, live.bars, live.source) // 自愈落库，后续快照使用真实历史
       } else {
         const stored = await prisma.priceBar.findMany({
-          where: { symbol: asset.symbol, source: { not: PROVIDER_LABEL }, date: { gte: from } },
+          where: { symbol: historySymbol, source: { not: PROVIDER_LABEL }, date: { gte: from } },
           orderBy: { date: 'asc' },
         })
         if (stored.length > 0) {
@@ -312,6 +318,13 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ as
                 <PositionSourceTag priceSource="MANUAL" />
               )}
               {quote && <span>数据时点 {fmtDateTime(quote.asOf)}</span>}
+              {goldGrams && !goldGrams.reliable && (
+                <GoldQuantityForm
+                  assetId={asset.id}
+                  suggestionGrams={goldGrams.suggestion?.grams ?? null}
+                  canWrite={ctx.role !== 'VIEWER'}
+                />
+              )}
               {quote && asset.currency !== 'CNY' && <span>≈ {fmtCNY(quote.priceCny)}</span>}
             </div>
           </div>

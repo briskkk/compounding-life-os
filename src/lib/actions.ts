@@ -24,6 +24,7 @@ import {
   assetClassificationBatchSchema,
   assetInputSchema,
   assetUpdateSchema,
+  goldQuantitySchema,
   cashPlanInputSchema,
   corporateActionInputSchema,
   goalInputSchema,
@@ -60,7 +61,8 @@ import { scheduledDatesInMonth } from './engine/investment-plan'
 import { projectFireGoal } from './engine/projection'
 import type { ClassWeights } from './engine/covariance'
 import { fundSettlementDate, isQdiiFund } from './engine/fund-order'
-import { type LedgerTx } from './engine/ledger'
+import { foldTransactions, type LedgerTx } from './engine/ledger'
+import { assessGoldGrams } from './engine/gold-quantity'
 import type { AssetInfo, AssetStyle } from './engine/types'
 import { compareProviderQuotes } from './market'
 import { activeAssetIdsFromLedger, buildMarketRefreshPlan, type RefreshSlot } from './market/refresh-plan'
@@ -1482,6 +1484,92 @@ export async function updateAsset(id: string, input: unknown): Promise<ActionRes
     revalidatePath('/watch')
     revalidatePath('/review/groups')
     revalidatePath('/review/returns')
+    revalidatePath('/review')
+    revalidatePath('/')
+    return { ok: true }
+  } catch (e) {
+    return fail(e)
+  }
+}
+
+/** 为只有手工总市值的黄金补记克数。不改已有买卖，也不把金价换算成数量。 */
+export async function correctGoldQuantity(input: unknown): Promise<ActionResult> {
+  try {
+    const ctx = await requireWrite()
+    const data = goldQuantitySchema.parse(input)
+    const affectedSince = await auditedTransaction(prisma, ctx.familyId, async (txDb) => {
+      const asset = await txDb.asset.findFirst({ where: { id: data.assetId, familyId: ctx.familyId } })
+      if (!asset) throw new Error('资产不存在或不属于当前家庭')
+      if (asset.cls !== 'GOLD') throw new Error('只有黄金可以补记克数')
+      const rows = await txDb.transaction.findMany({
+        where: { familyId: ctx.familyId, assetId: asset.id },
+        orderBy: { occurredAt: 'asc' },
+      })
+      const ledger: LedgerTx[] = rows.map((row) => ({
+        id: row.id,
+        accountId: row.accountId,
+        assetId: row.assetId,
+        type: row.type,
+        quantity: row.quantity == null ? null : Number(row.quantity),
+        price: row.price == null ? null : Number(row.price),
+        amount: Number(row.amount),
+        fee: Number(row.fee),
+        occurredAt: row.occurredAt,
+        assetClass: 'GOLD',
+        voidedAt: row.voidedAt,
+      }))
+      const assessment = assessGoldGrams(ledger, asset.id)
+      if (assessment.reliable) throw new Error('账本已有克数，不会改写持仓')
+      const quantity = foldTransactions(ledger).reduce((sum, position) => sum + position.quantity, 0)
+      if (Math.abs(quantity) > 1e-6) throw new Error('账本已有克数，不会改写持仓')
+      const accountId = rows.at(-1)?.accountId
+      if (!accountId) throw new Error('没有可记入的账户')
+      const occurredAt = new Date()
+      await txDb.transaction.create({
+        data: {
+          familyId: ctx.familyId,
+          accountId,
+          assetId: asset.id,
+          type: 'SHARE_ADJUSTMENT',
+          quantity: data.grams,
+          price: null,
+          amount: 0,
+          fee: 0,
+          occurredAt,
+          note: '克数更正',
+        },
+      })
+      const suggestion = assessment.suggestion
+      const costBasis = foldTransactions(ledger).reduce((sum, position) => sum + position.costBasis, 0)
+      if (
+        data.applyBuyCost
+        && suggestion
+        && Math.abs(suggestion.grams - data.grams) <= 0.01
+        && suggestion.costAmount > 0
+        && Math.abs(costBasis) <= 0.01
+      ) {
+        await txDb.transaction.create({
+          data: {
+            familyId: ctx.familyId,
+            accountId,
+            assetId: asset.id,
+            type: 'COST_ADJUSTMENT',
+            quantity: null,
+            price: null,
+            amount: suggestion.costAmount,
+            fee: 0,
+            occurredAt,
+            note: '按买入金额补记成本',
+          },
+        })
+      }
+      await audit(ctx, 'CREATE', 'Transaction', asset.id, `黄金克数更正 ${data.grams} 克`, txDb)
+      return occurredAt
+    })
+    await refresh(ctx, affectedSince)
+    revalidatePath(`/positions/${data.assetId}`)
+    revalidatePath('/positions')
+    revalidatePath('/watch')
     revalidatePath('/review')
     revalidatePath('/')
     return { ok: true }

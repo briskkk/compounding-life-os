@@ -1,6 +1,6 @@
 import type { QuoteFreshness } from './provider'
 
-type ExchangeMarket = 'CN_A' | 'HK' | 'US' | 'FUND' | 'INDEX' | 'OTHER'
+type ExchangeMarket = 'CN_A' | 'HK' | 'US' | 'FUND' | 'INDEX' | 'SGE' | 'OTHER'
 
 function localParts(raw: string): { year: number; month: number; day: number; hour: number; minute: number; second: number } | null {
   const normalized = raw.replaceAll('/', '-')
@@ -46,7 +46,7 @@ function zonedLocalToIso(
 }
 
 function marketTimeZone(market: ExchangeMarket): string | null {
-  if (market === 'CN_A' || market === 'HK' || market === 'INDEX') return 'Asia/Shanghai'
+  if (market === 'CN_A' || market === 'HK' || market === 'INDEX' || market === 'SGE') return 'Asia/Shanghai'
   if (market === 'US') return 'America/New_York'
   return null
 }
@@ -88,9 +88,18 @@ export function marketQuoteFreshness(
   const morning = minutes >= 9 * 60 + 30 && minutes < 11 * 60 + 30
   const afternoonEnd = market === 'CN_A' || market === 'INDEX' ? 15 * 60 : 16 * 60
   const afternoon = minutes >= 13 * 60 && minutes < afternoonEnd
-  const tradingHours = weekday && (market === 'US'
-    ? minutes >= 9 * 60 + 30 && minutes < 16 * 60
-    : morning || afternoon)
+  // 上金所 Au99.99：日盘 9:00–11:30、13:30–15:30；夜盘 20:00 至次日 02:30。
+  const sgeDay = weekday && (
+    (minutes >= 9 * 60 && minutes < 11 * 60 + 30)
+    || (minutes >= 13 * 60 + 30 && minutes < 15 * 60 + 30)
+  )
+  const sgeEvening = parts.weekday !== 'Sat' && minutes >= 20 * 60
+  const sgeAfterMidnight = minutes < 2 * 60 + 30 && parts.weekday !== 'Sun'
+  const tradingHours = market === 'SGE'
+    ? sgeDay || sgeEvening || sgeAfterMidnight
+    : weekday && (market === 'US'
+      ? minutes >= 9 * 60 + 30 && minutes < 16 * 60
+      : morning || afternoon)
 
   if (!tradingHours) return 'CLOSED'
   if (tradingDate !== today) return 'STALE'

@@ -2,6 +2,7 @@
 import type { Position } from './ledger'
 import type { AssetInfo, PriceSource } from './types'
 import { isInvestableAsset } from '../asset-classification'
+import { goldUsesMarketQuote } from '../market/gold'
 import type { DailyTradeActivity } from './daily-trades'
 
 export interface ValuedPosition extends Position {
@@ -38,8 +39,13 @@ export function valuePosition(
     priceSource = 'FACE'
     value = pos.quantity * price
     investable = value
-  } else if (asset.cls === 'REAL_ESTATE' || asset.manual) {
-    // 手动估值资产：最近估值优先，缺省回落到成本
+  } else if (
+    asset.cls === 'REAL_ESTATE'
+    || (asset.cls === 'GOLD' && !goldUsesMarketQuote(asset, pos.quantity))
+    || (asset.manual && !goldUsesMarketQuote(asset, pos.quantity))
+  ) {
+    // 手动估值资产：最近估值优先，缺省回落到成本。
+    // 没有可靠克数的黄金继续用手工总市值，不用金价反推数量。
     priceSource = pos.manualValue != null ? 'MANUAL' : 'COST'
     value = pos.manualValue ?? pos.costBasis * currencyRate(asset.currency, asOfDate)
     // 手动估值只决定价格来源；可交易黄金仍属于可投资资产。
@@ -47,15 +53,23 @@ export function valuePosition(
     price = pos.quantity > 0 ? value / pos.quantity : null
   } else {
     const mkt = priceOf(asset.symbol) // 行情价已在查询层折算为人民币
-    price = mkt ?? (pos.quantity > 0 ? pos.costBasis / pos.quantity : null)
-    priceSource = mkt != null ? 'MARKET' : 'COST'
-    if (mkt != null) {
-      value = pos.quantity * mkt
+    // 黄金有克数但实时价和已落库真实行情都缺失时，沿用最近手工估值，不编造价格。
+    if (goldUsesMarketQuote(asset, pos.quantity) && mkt == null && pos.manualValue != null) {
+      priceSource = 'MANUAL'
+      value = pos.manualValue
       investable = isInvestableAsset(asset) ? value : 0
+      price = pos.quantity > 0 ? value / pos.quantity : null
     } else {
-      // 无行情回落：以成本×汇率计值，保持人民币口径一致
-      value = pos.costBasis * currencyRate(asset.currency, asOfDate)
-      investable = isInvestableAsset(asset) ? value : 0
+      price = mkt ?? (pos.quantity > 0 ? pos.costBasis / pos.quantity : null)
+      priceSource = mkt != null ? 'MARKET' : 'COST'
+      if (mkt != null) {
+        value = pos.quantity * mkt
+        investable = isInvestableAsset(asset) ? value : 0
+      } else {
+        // 无行情回落：以成本×汇率计值，保持人民币口径一致
+        value = pos.costBasis * currencyRate(asset.currency, asOfDate)
+        investable = isInvestableAsset(asset) ? value : 0
+      }
     }
   }
 

@@ -35,8 +35,17 @@ describe('多市场代码解析', () => {
 
   it('非标代码 → OTHER（回落模拟源）', () => {
     expect(parseSymbol('HUAWEI-ESOP').market).toBe('OTHER')
-    expect(parseSymbol('AU9999').market).toBe('OTHER')
     expect(parseSymbol('CASH-CNY').market).toBe('OTHER')
+    expect(parseSymbol('JEWELRY').market).toBe('OTHER')
+  })
+
+  it('上金所 Au99.99 归入 SGE，别名共用 AU9999', () => {
+    expect(parseSymbol('AU9999')).toEqual({ market: 'SGE', code: 'AU9999' })
+    expect(parseSymbol('au99.99')).toEqual({ market: 'SGE', code: 'AU9999' })
+    expect(parseSymbol('AU999')).toEqual({ market: 'SGE', code: 'AU9999' })
+    expect(toSinaCode(parseSymbol('AU9999'))).toBe('gds_AU9999')
+    expect(toTencentCode(parseSymbol('AU9999'))).toBeNull()
+    expect(secidFor('AU9999')).toBe('118.AU9999')
   })
 
   it('指数代码（交易所前缀 + 6 位数字）→ INDEX，不回落模拟源', () => {
@@ -61,7 +70,6 @@ describe('多市场代码解析', () => {
     expect(toSinaCode(parseSymbol('600519'))).toBe('sh600519')
     expect(toSinaCode(parseSymbol('HK00700'))).toBe('rt_hk00700')
     expect(toSinaCode(parseSymbol('USAAPL'))).toBe('gb_aapl')
-    expect(toTencentCode(parseSymbol('AU9999'))).toBeNull()
     expect(toSinaCode(parseSymbol('CASH-CNY'))).toBeNull()
   })
 })
@@ -90,6 +98,9 @@ describe('行情源优先级链', () => {
     expect(providerLabelsFor('161128', 'HISTORY', 'EXCHANGE', spec)).toEqual(['TENCENT', 'EASTMONEY-KLINE', 'SINA'])
     expect(providerLabelsFor('161128', 'QUOTE', 'FUND', spec)).toEqual(['EASTMONEY-FUND'])
     expect(providerLabelsFor('sh000300', 'HISTORY', 'AUTO', spec)).toEqual(['TENCENT', 'EASTMONEY-KLINE', 'SINA'])
+    expect(providerLabelsFor('AU9999', 'QUOTE', 'AUTO', spec)).toEqual(['EASTMONEY-KLINE', 'SINA'])
+    expect(providerLabelsFor('AU9999', 'HISTORY', 'AUTO', spec)).toEqual(['EASTMONEY-KLINE'])
+    expect(providerLabelsFor('AU9999', 'QUOTE', 'AUTO', spec)).not.toContain('SIMULATED')
   })
 
   it('显式场内路由真正传入报价适配器并保留原资产代码', async () => {
@@ -155,12 +166,48 @@ describe('模拟数据底线：生产环境宁可缺省，绝不伪造', () => {
     expect(simulatedAllowed()).toBe(true)
   })
 
-  it('真实链下非标代码报价直接失败，不给模拟价（不发起网络请求）', async () => {
-    process.env.MARKET_PROVIDER = 'tencent' // 腾讯源对 AU9999 在编码阶段即抛错，无网络调用
+  it('真实链下黄金报价失败时不回落模拟价', async () => {
+    process.env.MARKET_PROVIDER = 'tencent'
     await expect(quoteSmart('AU9999')).rejects.toThrow('全部行情源均不可用')
     const { bars, source } = await historySmart('AU9999', new Date('2026-01-01'), new Date('2026-02-01'))
     expect(bars).toEqual([])
     expect(source).toBe('NONE')
+  })
+
+  it('东财黄金报价失败后可用新浪 Au99.99，仍不使用模拟源', async () => {
+    process.env.MARKET_PROVIDER = 'eastmoney-kline,sina'
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes('eastmoney.com')) return new Response('nope', { status: 502 })
+      if (url.includes('hq.sinajs.cn')) {
+        return new Response('var hq_str_gds_AU9999="779.99,0,779.99,783.97,786.00,773.00,22:57:29,784.93,782.50,6914,94.00,1.00,2026-11-30,沪金99";')
+      }
+      throw new Error(`unexpected ${url}`)
+    })
+    try {
+      const quote = await quoteSmart('AU9999')
+      expect(quote.source).toBe('SINA')
+      expect(quote.kind).toBe('MARKET')
+      expect(quote.price).toBe(779.99)
+      expect(quote.prevClose).toBe(784.93)
+      expect(quote.source).not.toBe('SIMULATED')
+    } finally {
+      fetchMock.mockRestore()
+    }
+  })
+
+  it('黄金行情源全部失败时明确失败，不编造价格', async () => {
+    process.env.MARKET_PROVIDER = 'eastmoney-kline,sina'
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('down', { status: 503 }))
+    try {
+      await expect(quoteSmart('AU999')).rejects.toThrow('全部行情源均不可用')
+      const history = await historySmart('AU9999', new Date('2026-11-01'), new Date('2026-11-30'))
+      expect(history.status).toBe('FAILED')
+      expect(history.source).toBe('NONE')
+      expect(history.bars).toEqual([])
+    } finally {
+      fetchMock.mockRestore()
+    }
   })
 
   it('显式模拟模式下非标代码才回落模拟价', async () => {

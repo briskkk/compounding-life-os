@@ -9,6 +9,7 @@ import { cx, fmtCNY, fmtDate, fmtDateTime, fmtPct } from '@/lib/format'
 import { HealthRepairActions } from '@/components/health-repair-actions'
 import { ConfirmFundSettlementButton } from '@/components/confirm-fund-settlement-button'
 import { GovernanceNav } from '@/components/governance-nav'
+import { goldUsesMarketQuote } from '@/lib/market/gold'
 
 export const dynamic = 'force-dynamic'
 
@@ -60,10 +61,10 @@ export default async function DataHealthPage() {
 
   const missingQuotes = state.valued.filter((position) => (
     Math.abs(position.quantity) > 1e-9
-    && !position.asset.manual
     && position.asset.cls !== 'CASH'
     && position.asset.cls !== 'REAL_ESTATE'
     && position.priceSource === 'COST'
+    && (!position.asset.manual || goldUsesMarketQuote(position.asset, position.quantity))
   ))
   if (missingQuotes.length > 0) {
     issues.push({
@@ -83,6 +84,7 @@ export default async function DataHealthPage() {
     position.value > 0
     && (position.asset.manual || position.asset.cls === 'REAL_ESTATE')
     && position.priceSource === 'COST'
+    && !goldUsesMarketQuote(position.asset, position.quantity)
   ))
   if (missingManualValuations.length > 0) {
     issues.push({

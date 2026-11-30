@@ -3,7 +3,7 @@ import { scopedDb, type FamilyCtx } from './scoped'
 import { getSession } from './session'
 import { getWatchData, loadBenchmarkSeries } from './queries'
 import { fxRateAtFactory } from './market/fx'
-import { loadPriceSeries } from './market/persist'
+import { loadAssetPriceSeries, loadPriceSeries } from './market/persist'
 import { alignBenchmark, BENCHMARK_INDICES, DEFAULT_BENCHMARK_SYMBOL } from './engine/benchmark'
 import { buildAssetPerformanceSeries, type AssetNavPoint } from './engine/asset-performance'
 import { performanceBetween, type PerformanceRange } from './engine/period-performance'
@@ -187,11 +187,10 @@ export async function getReviewPageData(options: {
   const reviewAssets = rawAssets.filter((asset) => isInvestableAsset(asset) && relevantAssetIds.has(asset.id))
   const assetIds = new Set(reviewAssets.map((asset) => asset.id))
   const transactions = watch.state.ledgerTxs.filter((tx) => assetIds.has(tx.assetId))
-  const symbols = reviewAssets.filter((asset) => asset.cls !== 'CASH').map((asset) => asset.symbol)
   const benchmarkStart = new Date(`${range.startDate}T00:00:00Z`)
   benchmarkStart.setUTCDate(benchmarkStart.getUTCDate() - 10)
   const [priceMap, rateAt, benchmarkPoints, savedReview] = await Promise.all([
-    loadPriceSeries(prisma, symbols),
+    loadAssetPriceSeries(prisma, reviewAssets),
     fxRateAtFactory(prisma, reviewAssets.map((asset) => asset.currency)),
     loadBenchmarkSeries(
       benchmarkSymbol,

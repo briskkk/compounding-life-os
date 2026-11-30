@@ -5,7 +5,7 @@ import { valuePositions } from './engine/valuation'
 import { totalLiabilities, type LiabilityEntryInput } from './engine/liabilities'
 import { cumulativeContributions, dailyNetFlows } from './engine/attribution'
 import type { AssetInfo, TxInput } from './engine/types'
-import { loadPriceSeries, priceAtFn, priceObservationAtFn, type PriceObservation } from './market/persist'
+import { loadAssetPriceSeries, priceAtFn, priceObservationAtFn, type PriceObservation } from './market/persist'
 import { cnyRateFor, fxRateAtFactory } from './market/fx'
 import { isPortfolioAssetClass } from './asset-classification'
 import type { ValuationGap, ValuationStatus } from './engine/valuation-status'
@@ -111,8 +111,9 @@ export function computeWealthSeries(
     const liab = totalLiabilities(liabilityEntries, date)
     const currentDay = Math.floor(date.getTime() / DAY)
     const byAsset = new Map<string, { asset: AssetInfo; value: number; observation?: PriceObservation }>()
-    function addAsset(asset: AssetInfo, value: number) {
-      if (asset.cls === 'CASH' || asset.cls === 'REAL_ESTATE' || asset.manual || !isPortfolioAssetClass(asset.cls)) return
+    function addAsset(asset: AssetInfo, value: number, priceSource?: string) {
+      if (asset.cls === 'CASH' || asset.cls === 'REAL_ESTATE' || !isPortfolioAssetClass(asset.cls)) return
+      if (priceSource !== 'MARKET' && (asset.manual || asset.cls === 'GOLD')) return
       const current = byAsset.get(asset.id) ?? {
         asset,
         value: 0,
@@ -122,7 +123,7 @@ export function computeWealthSeries(
       byAsset.set(asset.id, current)
     }
     for (const position of valued) {
-      if (Math.abs(position.investable) >= 0.005) addAsset(position.asset, position.investable)
+      if (Math.abs(position.investable) >= 0.005) addAsset(position.asset, position.investable, position.priceSource)
     }
     for (const id of tradedAssetsByDay.get(currentDay) ?? []) {
       const asset = assetMap.get(id)
@@ -318,8 +319,7 @@ export async function rebuildSnapshots(
 
   // 价格函数：PriceBar 落库历史优先，缺失由财富引擎标记估值缺口。
   // 汇率函数：纯人民币组合不访问汇率源；外币组合按 RateBar 历史折算，缺失时回落最近真实汇率。
-  const symbols = assetsRaw.filter((a) => !a.manual && a.cls !== 'CASH' && a.cls !== 'REAL_ESTATE').map((a) => a.symbol)
-  const priceMap = await loadPriceSeries(db, symbols)
+  const priceMap = await loadAssetPriceSeries(db, assets)
   const basePriceAt = priceAtFn(priceMap)
   const observationAt = priceObservationAtFn(priceMap)
   const rateAt = await fxRateAtFactory(db, assets.map((asset) => asset.currency))

@@ -3,8 +3,11 @@
 //   场外基金：110022、16xxxx（11/16 开头 6 位数字）
 //   港股：HK00700    美股：USAAPL（可选 .X 后缀，如 USBRK.B）
 //   指数：sh000300、sz399006（交易所前缀 + 6 位数字）——真实行情标的，绝不回落模拟源
-//   其他（AU9999、CASH-CNY…）：真实源不覆盖，自动回落模拟源
-export type Market = 'CN_A' | 'HK' | 'US' | 'FUND' | 'INDEX' | 'OTHER'
+//   上金所 Au99.99：AU9999 / AU99.99 / AU999，人民币元/克，走真实黄金行情
+//   其他（CASH-CNY、首饰代码…）：真实源不覆盖；只有显式模拟链才允许模拟价
+import { isSgeGoldSymbol, SGE_BENCHMARK_SYMBOL } from './gold'
+
+export type Market = 'CN_A' | 'HK' | 'US' | 'FUND' | 'INDEX' | 'SGE' | 'OTHER'
 export type MarketRoute = 'AUTO' | 'EXCHANGE' | 'FUND'
 
 export interface ParsedSymbol {
@@ -14,6 +17,7 @@ export interface ParsedSymbol {
 
 export function parseSymbol(symbol: string, route: MarketRoute = 'AUTO'): ParsedSymbol {
   const s = symbol.toUpperCase().trim()
+  if (isSgeGoldSymbol(s)) return { market: 'SGE', code: SGE_BENCHMARK_SYMBOL }
   if (/^HK\d{4,5}$/.test(s)) return { market: 'HK', code: s.slice(2) }
   if (/^US[A-Z]{1,6}(\.[A-Z])?$/.test(s)) return { market: 'US', code: s.slice(2) }
   if (/^\d{6}$/.test(s)) {
@@ -61,5 +65,6 @@ export function toSinaCode(p: ParsedSymbol): string | null {
   if (p.market === 'INDEX') return p.code
   if (p.market === 'HK') return `rt_hk${p.code}`
   if (p.market === 'US') return `gb_${p.code.split('.')[0].toLowerCase()}`
+  if (p.market === 'SGE') return 'gds_AU9999'
   return null
 }

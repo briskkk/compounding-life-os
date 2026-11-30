@@ -13,7 +13,7 @@ export function observeLivePortfolio(
     state.valued.filter((position) => isPortfolioAssetClass(position.asset.cls)),
   ).filter(hasDailyPositionActivity)
   const market = positions
-    .filter((position) => !position.asset.manual && position.asset.cls !== 'CASH' && position.asset.cls !== 'REAL_ESTATE')
+    .filter((position) => position.asset.cls !== 'CASH' && position.asset.cls !== 'REAL_ESTATE' && (position.priceSource === 'MARKET' || !position.asset.manual))
     .map((position) => {
       const quote = state.quotes.get(position.asset.symbol)
       const valuation = dailyQuoteValuation({
@@ -31,7 +31,7 @@ export function observeLivePortfolio(
       return { asset: position.asset, quote, ...valuation }
     })
   const staticInvestable = positions
-    .filter((position) => position.asset.manual || position.asset.cls === 'CASH' || position.asset.cls === 'REAL_ESTATE')
+    .filter((position) => position.asset.cls === 'CASH' || position.asset.cls === 'REAL_ESTATE' || (position.asset.manual && position.priceSource !== 'MARKET'))
     .reduce((sum, position) => sum + position.investable, 0) + state.inTransit
   const marketValue = market.reduce((sum, item) => sum + Math.abs(item.currentValueCny), 0)
   const coveredValue = market.reduce(

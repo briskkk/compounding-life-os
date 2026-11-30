@@ -1,12 +1,20 @@
 // 东财 K 线源（A 股/ETF/指数日 K，OHLC 完整）：
 // 腾讯 fqkline 端点在某些网络环境会被 WAF 拦截，东财 push2 日 K 作为兜底，
 // 保证股票/ETF 详情页始终能渲染 K 线（而非回落场外净值折线）。
-import type { Bar, MarketDataProvider } from './provider'
+import type { Bar, MarketDataProvider, QuoteData } from './provider'
 import { parseSymbol, exchangePrefix, type MarketRoute } from './symbols'
+import { marketQuoteFreshness } from './quote-time'
+import { dateKeyAt } from '@/lib/engine/watch-market'
 
-/** A 股/指数 → 东财 secid（沪=1，深=0）；非 CN_A/INDEX 返回 null */
+const GOLD_QUOTE_HOSTS = [
+  'https://push2delay.eastmoney.com/api/qt/stock/get',
+  'https://push2his.eastmoney.com/api/qt/stock/get',
+]
+
+/** A 股/指数 → 东财 secid（沪=1，深=0）；上金所 Au99.99 为 118.AU9999 */
 export function secidFor(symbol: string, route: MarketRoute = 'AUTO'): string | null {
   const parsed = parseSymbol(symbol, route)
+  if (parsed.market === 'SGE') return '118.AU9999'
   if (parsed.market === 'CN_A') {
     const pre = exchangePrefix(parsed.code)
     if (!pre) return null
@@ -48,10 +56,61 @@ async function fetchKline(symbol: string, from: Date, to: Date, route: MarketRou
   return bars
 }
 
+interface EastmoneyGoldPayload {
+  data?: { f43?: number; f60?: number; f86?: number } | null
+}
+
+/** 东财 Au99.99 报价：f43 最新价、f60 昨收，单位元/克。f86 为行情时间的 Unix 秒。 */
+export function parseEastmoneyGoldQuote(
+  payload: EastmoneyGoldPayload,
+  symbol: string,
+  receivedAt: Date,
+): QuoteData {
+  const price = Number(payload.data?.f43)
+  const prevClose = Number(payload.data?.f60)
+  const stamp = Number(payload.data?.f86)
+  if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(prevClose) || prevClose <= 0) {
+    throw new Error(`东财黄金报价解析失败：${symbol}`)
+  }
+  const asOf = Number.isFinite(stamp) && stamp > 1_000_000_000 ? new Date(stamp * 1000) : receivedAt
+  const tradingDate = dateKeyAt(asOf)
+  return {
+    symbol,
+    price,
+    prevClose,
+    changePct: price / prevClose - 1,
+    asOf: asOf.toISOString(),
+    receivedAt: receivedAt.toISOString(),
+    tradingDate,
+    source: 'EASTMONEY-KLINE',
+    kind: 'MARKET',
+    freshness: marketQuoteFreshness('SGE', asOf.toISOString(), tradingDate, receivedAt),
+  }
+}
+
+async function fetchGoldQuote(symbol: string): Promise<QuoteData> {
+  const receivedAt = new Date()
+  const secid = secidFor(symbol)
+  if (!secid) throw new Error(`东财黄金报价不支持：${symbol}`)
+  let lastError: Error | null = null
+  for (const host of GOLD_QUOTE_HOSTS) {
+    try {
+      const url = `${host}?secid=${secid}&fltt=2&fields=f43,f58,f60,f86`
+      const res = await fetch(url, { signal: AbortSignal.timeout(8000), cache: 'no-store' })
+      if (!res.ok) throw new Error(`东财黄金报价响应异常 ${res.status}`)
+      return parseEastmoneyGoldQuote((await res.json()) as EastmoneyGoldPayload, symbol, receivedAt)
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error))
+    }
+  }
+  throw lastError ?? new Error(`东财黄金报价失败：${symbol}`)
+}
+
 export const eastmoneyKlineProvider: MarketDataProvider = {
   label: 'EASTMONEY-KLINE',
-  async quote() {
-    throw new Error('东财 K 线源不提供实时报价')
+  async quote(symbol: string, route: MarketRoute = 'AUTO') {
+    if (parseSymbol(symbol, route).market !== 'SGE') throw new Error(`东财 K 线源不提供实时报价：${symbol}`)
+    return fetchGoldQuote(symbol)
   },
   history: fetchKline,
 }

@@ -54,9 +54,13 @@ function routedMarket(symbol: string, route: MarketRoute): Market {
 function providerSupports(label: string, operation: MarketOperation, market: Market): boolean {
   if (label === PROVIDER_LABEL) return true
   if (label === 'TENCENT') return ['CN_A', 'HK', 'US', 'INDEX'].includes(market)
-  if (label === 'EASTMONEY-KLINE') return operation === 'HISTORY' && ['CN_A', 'INDEX'].includes(market)
+  if (label === 'EASTMONEY-KLINE') {
+    if (market === 'SGE') return true
+    return operation === 'HISTORY' && ['CN_A', 'INDEX'].includes(market)
+  }
   if (label === 'EASTMONEY-FUND') return market === 'FUND'
   if (label === 'SINA') {
+    if (market === 'SGE') return operation === 'QUOTE'
     if (operation === 'QUOTE') return ['CN_A', 'HK', 'US', 'INDEX'].includes(market)
     return ['CN_A', 'INDEX'].includes(market)
   }
@@ -119,7 +123,8 @@ export function providerChain(spec?: string): MarketDataProvider[] {
 
 /**
  * 模拟源是否被显式启用（链中含 simulated）。
- * 非标代码（AU9999 等）的确定性模拟价格只在此时允许回落——真实链路下宁可缺省，绝不给假数据。
+ * 非标代码的确定性模拟价格只在此时允许回落——真实链路下宁可缺省，绝不给假数据。
+ * 上金所黄金不是 OTHER，真实链失败时不会改走模拟源。
  */
 export function simulatedAllowed(): boolean {
   return providerChain().includes(simulatedProvider)

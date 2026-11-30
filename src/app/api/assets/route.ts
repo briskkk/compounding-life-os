@@ -120,10 +120,10 @@ export async function GET(req: NextRequest) {
     state.valued.filter((v) => isPortfolioAssetClass(v.asset.cls)),
   ).filter(hasDailyPositionActivity)
   const staticValueCny = mergedPositions
-    .filter((v) => v.asset.manual || v.asset.cls === 'CASH' || v.asset.cls === 'REAL_ESTATE')
+    .filter((v) => v.asset.cls === 'CASH' || v.asset.cls === 'REAL_ESTATE' || (v.asset.manual && v.priceSource !== 'MARKET'))
     .reduce((sum, v) => sum + v.value, 0)
   const marketItems = mergedPositions
-    .filter((v) => !v.asset.manual && v.asset.cls !== 'CASH' && v.asset.cls !== 'REAL_ESTATE')
+    .filter((v) => v.asset.cls !== 'CASH' && v.asset.cls !== 'REAL_ESTATE' && (v.priceSource === 'MARKET' || !v.asset.manual))
     .map((v) => {
       const quote = quoteBySymbol.get(v.asset.symbol)
       return dailyQuoteValuation({

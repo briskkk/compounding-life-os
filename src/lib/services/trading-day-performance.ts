@@ -7,15 +7,16 @@ import { REPORT_DAY_MS, tradingDayKey, tradingDayLedger, tradingDayStamp } from 
 import { dateKeyAt } from '@/lib/engine/watch-market'
 import { fxRateAt, loadFxSeries } from '@/lib/market/fx'
 import { simulatedAllowed } from '@/lib/market'
-import { loadPriceSeries, priceObservationAtFn, type PriceObservation } from '@/lib/market/persist'
+import { loadAssetPriceSeries, priceObservationAtFn, type PriceObservation } from '@/lib/market/persist'
+import { assetTracksGoldBenchmark } from '@/lib/market/gold'
 import type { EngineState } from '@/lib/queries'
 import { computeWealthSeries } from '@/lib/snapshots'
 
 export async function loadTradingDayInputs(state: EngineState, now: Date) {
   const assets = state.assets.filter(isInvestableAsset)
-  const marketAssets = assets.filter((asset) => asset.cls !== 'CASH' && !asset.manual)
+  const marketAssets = assets.filter((asset) => asset.cls !== 'CASH' && (!asset.manual || assetTracksGoldBenchmark(asset)))
   const [prices, rates] = await Promise.all([
-    loadPriceSeries(prisma, marketAssets.map((asset) => asset.symbol), 'market'),
+    loadAssetPriceSeries(prisma, marketAssets, 'market'),
     assets.some((asset) => asset.currency === 'USD' || asset.currency === 'HKD')
       ? loadFxSeries(prisma)
       : new Map(),

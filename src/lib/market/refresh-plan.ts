@@ -2,6 +2,7 @@ import type { AssetInfo } from '../engine/types'
 import { foldTransactions, type LedgerTx } from '../engine/ledger'
 import { BENCHMARK_INDICES } from '../engine/benchmark'
 import { marketGroupOf } from '../engine/market-group'
+import { assetTracksGoldBenchmark, marketPriceSymbol } from './gold'
 
 export type RefreshSlot = 'manual' | 'us-close' | 'cn-close' | 'fund-nav' | 'full'
 
@@ -33,9 +34,9 @@ export function buildMarketRefreshPlan(
   slot: RefreshSlot,
 ): MarketRefreshPlan {
   const eligible = assets.filter((asset) => (
-    !asset.manual
-    && asset.cls !== 'CASH'
+    asset.cls !== 'CASH'
     && asset.cls !== 'REAL_ESTATE'
+    && (!asset.manual || assetTracksGoldBenchmark(asset))
     && (slot === 'full' || activeAssetIds.has(asset.id))
   ))
   const selected = eligible.filter((asset) => {
@@ -47,7 +48,7 @@ export function buildMarketRefreshPlan(
   const fundSymbols = [...new Set(selected.filter((asset) => asset.cls === 'FUND').map((asset) => asset.symbol))]
   const includeDomesticBenchmarks = slot === 'manual' || slot === 'cn-close' || slot === 'full'
   const marketSymbols = [...new Set([
-    ...selected.filter((asset) => asset.cls !== 'FUND').map((asset) => asset.symbol),
+    ...selected.filter((asset) => asset.cls !== 'FUND').map((asset) => marketPriceSymbol(asset)),
     ...(includeDomesticBenchmarks ? BENCHMARK_INDICES.map((index) => index.symbol) : []),
   ])]
   return {

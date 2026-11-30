@@ -29,6 +29,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   SINA: '新浪',
   YAHOO: 'Yahoo',
   'EASTMONEY-FUND': '东方财富',
+  'EASTMONEY-KLINE': '东方财富',
   'EASTMONEY-ESTIMATE': '东方财富',
   'FUND-ENGINE': '内部模型',
   SIMULATED: '模拟器',

@@ -32,9 +32,10 @@ import { attributionDateKey } from './engine/portfolio-day'
 import { buildSavingsOverview, type SavingsOverview } from './engine/savings'
 import type { QuoteData } from './market/provider'
 import { isInvestableAsset, isPortfolioAssetClass } from './asset-classification'
+import { assetTracksGoldBenchmark, marketPriceSymbol } from './market/gold'
 import { dateKeyAt } from './engine/watch-market'
 import type { ValuationGap, ValuationStatus } from './engine/valuation-status'
-import { loadLatestPersistedQuotes, loadPriceSeries, priceAtFn, priceObservationAtFn } from './market/persist'
+import { loadAssetPriceSeries, loadLatestPersistedQuotes, loadPriceSeries, priceAtFn, priceObservationAtFn } from './market/persist'
 import { computeWealthSeries } from './snapshots'
 import { fundConfirmationDate, isQdiiFund } from './engine/fund-order'
 import { buildAssetPerformanceSeries, type AssetNavPoint } from './engine/asset-performance'
@@ -142,19 +143,20 @@ export async function loadEngineState(ctx: FamilyCtx): Promise<EngineState> {
   // 首屏使用 PriceBar 中最近的真实行情，并在后台刷新 30s 内存缓存；无日线时保持引擎的成本回落。
   const listedAssets = assets.filter((asset) => (
     activeAssetIds.has(asset.id)
-    && !asset.manual
     && asset.cls !== 'CASH'
     && asset.cls !== 'REAL_ESTATE'
+    && (!asset.manual || assetTracksGoldBenchmark(asset))
   ))
   const [rates, persistedQuotes] = await Promise.all([
     fxRatesForCurrenciesSWR(prisma, assets.map((asset) => asset.currency)),
-    loadLatestPersistedQuotes(prisma, listedAssets.map((asset) => asset.symbol)),
+    loadLatestPersistedQuotes(prisma, listedAssets.map((asset) => marketPriceSymbol(asset))),
   ])
   const quotes = new Map<string, EngineQuote>()
   await Promise.all(
     listedAssets.map(async (a) => {
       try {
-        const persisted = persistedQuotes.get(a.symbol) ?? null
+        const priceSymbol = marketPriceSymbol(a)
+        const persisted = persistedQuotes.get(priceSymbol) ?? null
         if (a.cls === 'FUND') {
           const fallback = persisted ? { ...persisted, kind: 'OFFICIAL_NAV' as const } : null
           const q = await cachedQuoteSWR(`fund|${a.symbol}`, fallback, () => eastmoneyFundProvider.quote(a.symbol))
@@ -162,11 +164,11 @@ export async function loadEngineState(ctx: FamilyCtx): Promise<EngineState> {
           quotes.set(a.symbol, { ...q, priceCny: q.price, prevCloseCny: q.prevClose })
           return
         }
-        const fallback = persisted ? { ...persisted, kind: 'MARKET' as const } : null
-        const q = await quoteSmartSWR(a.symbol, fallback, { route: 'EXCHANGE' })
+        const fallback = persisted ? { ...persisted, kind: 'MARKET' as const, symbol: a.symbol } : null
+        const q = await quoteSmartSWR(priceSymbol, fallback, { route: 'EXCHANGE' })
         if (!q) return
-        const rate = cnyRateFor(a.symbol, rates)
-        quotes.set(a.symbol, { ...q, priceCny: q.price * rate, prevCloseCny: q.prevClose * rate })
+        const rate = cnyRateFor(priceSymbol, rates)
+        quotes.set(a.symbol, { ...q, symbol: a.symbol, priceCny: q.price * rate, prevCloseCny: q.prevClose * rate })
       } catch {
         /* 无报价 → 成本回落 */
       }
@@ -459,9 +461,9 @@ function dataSettlementFor(state: EngineState, series: SeriesPoint[]): DataSettl
   const liveItems = mergePositionsByAsset(state.valued)
     .filter((position) => (
       Math.abs(position.value) > 0.005
-      && !position.asset.manual
       && position.asset.cls !== 'CASH'
       && position.asset.cls !== 'REAL_ESTATE'
+      && (position.priceSource === 'MARKET' || !position.asset.manual)
     ))
     .map((position) => ({
       valueCny: position.value,
@@ -489,9 +491,10 @@ async function extendWatchSeriesFromPrices(
   state: EngineState,
   series: SeriesPoint[],
 ): Promise<SeriesPoint[]> {
-  const symbols = state.assets
-    .filter((asset) => !asset.manual && asset.cls !== 'CASH' && asset.cls !== 'REAL_ESTATE')
-    .map((asset) => asset.symbol)
+  const quotedAssets = state.assets.filter((asset) => (
+    asset.cls !== 'CASH' && asset.cls !== 'REAL_ESTATE' && (!asset.manual || assetTracksGoldBenchmark(asset))
+  ))
+  const symbols = [...new Set(quotedAssets.map((asset) => marketPriceSymbol(asset)))]
   if (symbols.length === 0 || state.ledgerTxs.length === 0) return series
 
   const latestBars = await prisma.priceBar.groupBy({
@@ -514,7 +517,7 @@ async function extendWatchSeriesFromPrices(
   if (latestSnapshotKey != null && latestBarKey <= latestSnapshotKey) return series
 
   const [priceMap, rateAt] = await Promise.all([
-    loadPriceSeries(prisma, symbols),
+    loadAssetPriceSeries(prisma, quotedAssets),
     fxRateAtFactory(prisma, state.assets.map((asset) => asset.currency)),
   ])
   const basePriceAt = priceAtFn(priceMap)
@@ -663,9 +666,8 @@ async function loadDashboardReview(
   ))
   const assetIds = new Set(reviewAssets.map((asset) => asset.id))
   const transactions = state.ledgerTxs.filter((tx) => assetIds.has(tx.assetId))
-  const symbols = reviewAssets.filter((asset) => asset.cls !== 'CASH').map((asset) => asset.symbol)
   const [priceMap, rateAt] = await Promise.all([
-    loadPriceSeries(prisma, symbols),
+    loadAssetPriceSeries(prisma, reviewAssets),
     fxRateAtFactory(prisma, reviewAssets.map((asset) => asset.currency)),
   ])
   const reviewTodayKey = dateKeyAt(new Date())
@@ -818,10 +820,10 @@ export async function getDashboard(period: ReviewPeriod = 'THIS_MONTH'): Promise
   }]))
   const now = new Date()
   const staticValueCny = mergedPositions
-    .filter((v) => v.asset.manual || v.asset.cls === 'CASH' || v.asset.cls === 'REAL_ESTATE')
+    .filter((v) => v.asset.cls === 'CASH' || v.asset.cls === 'REAL_ESTATE' || (v.asset.manual && v.priceSource !== 'MARKET'))
     .reduce((sum, v) => sum + v.value, 0)
   const marketItems = mergedPositions
-    .filter((v) => !v.asset.manual && v.asset.cls !== 'CASH' && v.asset.cls !== 'REAL_ESTATE')
+    .filter((v) => v.asset.cls !== 'CASH' && v.asset.cls !== 'REAL_ESTATE' && (v.priceSource === 'MARKET' || !v.asset.manual))
     .map((v) => {
       const quote = quoteBySymbol.get(v.asset.symbol)
       // 与看盘、收益日历共用同一判定，避免同一时刻两套「今日涨跌」（见 dailyQuoteValuation）

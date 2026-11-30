@@ -175,8 +175,9 @@ describe('历史行情来源', () => {
     process.env.MARKET_PROVIDER = 'simulated'
     try {
       const priceAt = priceAtFn(new Map())
-      expect(priceAt('AU9999', D('2025-01-10T00:00:00Z'))).toBeGreaterThan(0)
-      // 真实市场标的即使在模拟模式下也只给模拟源链自己的报价，与 priceAt 口径无关
+      expect(priceAt('HUAWEI-ESOP', D('2025-01-10T00:00:00Z'))).toBeGreaterThan(0)
+      // 上金所黄金和股票都是真实市场标的，缺日线时不在这里补模拟价
+      expect(priceAt('AU9999', D('2025-01-10T00:00:00Z'))).toBeUndefined()
       expect(priceAt('600519', D('2025-01-10T00:00:00Z'))).toBeUndefined()
     } finally {
       restore()
