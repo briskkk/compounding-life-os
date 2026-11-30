@@ -62,7 +62,7 @@ VIEWER 可读。
 
 ## GET /api/desktop/daily-report
 
-Web 投资日报与 CLO Desk 共用的只读图片数据，不新增账本或 schema。
+CLO Desk 投资日报的只读图片数据。
 
 ```ts
 {
@@ -87,9 +87,7 @@ Web 投资日报与 CLO Desk 共用的只读图片数据，不新增账本或 sc
 - 分时复用现有市场/基金分钟源和看盘曲线引擎，不持久化估值。仅匹配当前报价场次，末点与汇总对账；未取得曲线或不能对账则空数组和 UNAVAILABLE。缺分钟成员的常量贡献沿用看盘语义，不能把图解释成全部资产的逐分钟实测。
 - operations 为截至响应生成时刻、北京当天的有效 BUY/SELL，排除冲正、内部腿、关联结算腿；未知份额标 pending。不输出账户、份额、成本和操作时间。
 - `simulated` 显示开发模拟源状态，客户端应标注模拟行情；新增字段向后兼容，旧客户端可忽略未知字段。正式接口不输出 demo。
-- 身份、scope、VIEWER、401、缓存策略与其它桌面接口相同；Web 导出前通过轻量 tasks 再核对 scope，不重新拉行情拼接另一快照。
-
-页面与图片细节见 [投资日报](../investment-daily.md)。
+- 身份、scope、VIEWER、401、缓存策略与其它桌面接口相同。
 
 ## GET /api/desktop/daily-report-snapshot
 

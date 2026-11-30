@@ -6,6 +6,7 @@ import {
   reviewContextIdentity,
   reviewContextQuery,
   reviewMonthOf,
+  reviewPerformanceQuery,
   reviewQueryString,
   reviewScopeOf,
   reviewStepFrom,
@@ -69,5 +70,15 @@ describe('复盘工作台上下文', () => {
   it('查询串在没有上下文时不产生裸问号', () => {
     expect(reviewQueryString({})).toBe('')
     expect(reviewQueryString({ month: '2026-08' })).toBe('?month=2026-08')
+  })
+
+  it('分组深链保持所选周期，只在按月时携带月份', () => {
+    const scope = 'strategy:海外 · 宽基'
+    expect(reviewPerformanceQuery({ scope, period: 'THIS_MONTH', month: '2026-08' }))
+      .toEqual({ scope, period: 'THIS_MONTH', month: '2026-08' })
+    expect(reviewPerformanceQuery({ scope, period: 'THIS_YEAR', month: '2026-08' }))
+      .toEqual({ scope, period: 'THIS_YEAR' })
+    expect(reviewPerformanceQuery({ scope: 'market:OVERSEAS', period: 'unknown', month: '2026-08' }))
+      .toEqual({ month: '2026-08' })
   })
 })

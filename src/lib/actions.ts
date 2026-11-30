@@ -136,6 +136,7 @@ export async function clearStrategyTargets(): Promise<ActionResult> {
       await audit(ctx, 'DELETE', 'StrategyTarget', ctx.familyId, '清除自定义组合目标', txDb)
     })
     revalidatePath('/allocation')
+    revalidatePath('/positions')
     return { ok: true }
   } catch (e) {
     return fail(e)
@@ -1478,6 +1479,8 @@ export async function updateAsset(id: string, input: unknown): Promise<ActionRes
     revalidatePath('/accounts')
     revalidatePath('/health')
     revalidatePath('/allocation')
+    revalidatePath('/watch')
+    revalidatePath('/review/groups')
     revalidatePath('/review/returns')
     revalidatePath('/review')
     revalidatePath('/')
@@ -1522,6 +1525,7 @@ export async function updateAssetClassifications(input: unknown): Promise<Action
     }, { timeout: 20_000 })
     revalidatePath('/positions')
     revalidatePath('/allocation')
+    revalidatePath('/watch')
     revalidatePath('/review/returns')
     revalidatePath('/review/groups')
     revalidatePath('/review')

@@ -67,7 +67,6 @@ test('今日买入与清仓：账户、持仓、看盘、总览、导出及移�
     await page.screenshot({ path: test.info().outputPath('account-daily-trades.png'), fullPage: true })
 
     await page.goto('/positions')
-    await expect(page.getByRole('region', { name: '持仓明细表' }).locator('tbody tr').filter({ hasText: name })).toContainText(amountText(expected))
     const exported = await page.request.get('/api/export/positions')
     const csv = Papa.parse<Record<string, string>>(await exported.text(), { header: true, skipEmptyLines: true }).data
     const exportedRow = csv.find((row) => Object.values(row).includes(name))!
@@ -81,6 +80,8 @@ test('今日买入与清仓：账户、持仓、看盘、总览、导出及移�
 
     await page.goto('/watch')
     await expect(page.getByTestId('watch-valuation-table').locator('tbody tr').filter({ hasText: name })).toContainText(amountText(expected))
+    await page.getByRole('table', { name: '组合明细' }).getByRole('button', { name: '未分组', exact: true }).click()
+    await expect(page.getByRole('table', { name: '当日持仓贡献' }).locator('tbody tr').filter({ hasText: name })).toContainText(amountText(expected))
     await expect(page.getByText('曲线按成交时间估算 · 盈亏含账本费用')).toBeVisible()
     // 固定分钟证据覆盖曲线和选中标的叠加；周末保留无分钟证据边界。
     if (hasMinutes) {

@@ -93,11 +93,15 @@ export function ReturnsCalendar({
   benchmark,
   todayKey,
   liveDayReturn,
+  initialMonth,
+  assetIds,
 }: {
   series: PerformancePoint[]
   benchmark: LoadedBenchmark | null
   todayKey: string
   liveDayReturn: LiveDayReturn | null
+  initialMonth?: string
+  assetIds?: string[]
 }) {
   const latestMonth = monthKeyOf(series.at(-1)?.date ?? todayKey)
   const earliestMonth = monthKeyOf(series[0]?.date ?? todayKey)
@@ -111,7 +115,7 @@ export function ReturnsCalendar({
   const lastObservedYear = Number(allYearTotalsList.at(-1)?.key ?? currentYear)
 
   const [scope, setScope] = useState<Scope>('DAY')
-  const [monthKey, setMonthKey] = useState(latestMonth)
+  const [monthKey, setMonthKey] = useState(initialMonth ?? latestMonth)
   const [mode, setMode] = useState<'AMOUNT' | 'PCT'>('AMOUNT')
   const [dayView, setDayView] = useState<'CAL' | 'BARS'>('CAL')
   const [year, setYear] = useState(lastObservedYear)
@@ -411,7 +415,7 @@ export function ReturnsCalendar({
         )}
       </div>
 
-      <ReturnsDayDialog detail={detail} onClose={() => setDetail(null)} />
+      <ReturnsDayDialog detail={detail} onClose={() => setDetail(null)} assetIds={assetIds} />
     </div>
   )
 }

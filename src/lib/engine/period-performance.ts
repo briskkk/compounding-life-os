@@ -76,6 +76,10 @@ const PRESET_LABELS: Record<PerformancePreset, string> = {
   ALL: '全部',
 }
 
+export function performancePresetOf(value?: string): PerformancePreset | undefined {
+  return typeof value === 'string' && Object.hasOwn(PRESET_LABELS, value) ? value as PerformancePreset : undefined
+}
+
 function shiftDateKey(key: string, days: number): string {
   const date = new Date(`${key}T00:00:00Z`)
   date.setUTCDate(date.getUTCDate() + days)

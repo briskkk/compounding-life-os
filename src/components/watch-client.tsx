@@ -2,8 +2,6 @@
 
 // 看盘客户端：30s 轮询分时数据与报价，合成当日组合收益曲线 + 实时估值表
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { DailyReportScope } from '@/lib/daily-report-contract'
-import { WatchDailyReport } from './watch-daily-report'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { buildIntradayCurves, type CurveHolding } from '@/lib/engine/intraday'
@@ -43,7 +41,9 @@ import { riskMetrics } from '@/lib/engine/risk'
 import { TableScroll } from './table-scroll'
 import { SortHeader } from './sort-header'
 import { attributionDateKey, liveQuoteAttribution } from '@/lib/engine/portfolio-day'
-import { InvestmentDomainNav } from './investment-domain-nav'
+import { StrategyGroups } from './strategy-groups'
+import { buildStrategyDayGroups, type StrategyDayInput } from '@/lib/engine/strategy-groups'
+import type { QuoteKind } from '@/lib/market/provider'
 
 export interface WatchHolding {
   assetId: string
@@ -59,7 +59,6 @@ export interface WatchHolding {
   tradingDate: string | null
   source: string | null
   fallbackValueCny: number
-  costCny: number
   priceSource: PriceSource
   /** 基金模型估值的置信度（%）；低置信时来源列弱化标注。 */
   confidencePct?: number | null
@@ -71,8 +70,6 @@ export interface StaticRow {
   name: string
   valueCny: number
   note: string
-  unrealizedPnlCny: number | null
-  unrealizedPnlPct: number | null
   priceSource: PriceSource
   sourceLabel?: string
 }
@@ -86,6 +83,7 @@ interface QuoteLite {
   tradingDate?: string
   rawPrice?: number
   rawPrevClose?: number
+  kind?: QuoteKind
   confidencePct?: number
 }
 
@@ -93,14 +91,16 @@ const POLL_MS = 30_000
 const COLLAPSED_ROW_COUNT = 8
 const INTRADAY_TIME_FORMATTER = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' })
 
-const SORT_HEADERS: { key: HoldingSortKey; label: string }[] = [
-  { key: 'unrealizedPnl', label: HOLDING_SORT_HEADERS.unrealizedPnl },
-  { key: 'value', label: HOLDING_SORT_HEADERS.value },
-]
+function groupQuote(quote: QuoteLite) {
+  return {
+    priceCny: quote.price, prevCloseCny: quote.prevClose, tradingDate: quote.tradingDate,
+    source: quote.source, asOf: quote.asOf, kind: quote.kind,
+  }
+}
 
 export function WatchClient({
-  reportScope,
   holdings,
+  strategyDay,
   staticValueCny,
   staticInvestableValueCny,
   staticRows,
@@ -113,8 +113,8 @@ export function WatchClient({
   benchmark,
   historyHasGap,
 }: {
-  reportScope: DailyReportScope | null
   holdings: WatchHolding[]
+  strategyDay: StrategyDayInput
   staticValueCny: number
   staticInvestableValueCny: number
   staticRows: StaticRow[]
@@ -129,6 +129,7 @@ export function WatchClient({
 }) {
   const [seriesMap, setSeriesMap] = useState<Map<string, IntradaySeries>>(new Map())
   const [quotes, setQuotes] = useState<Map<string, QuoteLite>>(new Map())
+  const [dayQuotes, setDayQuotes] = useState<Map<string, ReturnType<typeof groupQuote>>>(new Map())
   const [asOf, setAsOf] = useState<string | null>(null)
   const [sort, setSort] = useState<HoldingSort>(initialSort)
   const [query, setQuery] = useState(initialQuery)
@@ -146,7 +147,17 @@ export function WatchClient({
   const now = new Date()
   const todayKey = dateKeyAt(now)
 
-  const symbols = useMemo(() => holdings.map((h) => h.symbol), [holdings])
+  const holdingsBySymbol = useMemo(() => new Map(holdings.map((holding) => [holding.symbol, holding])), [holdings])
+  const symbols = useMemo(() => [...holdingsBySymbol.keys()], [holdingsBySymbol])
+  const strategyGroups = useMemo(() => buildStrategyDayGroups(
+    strategyDay,
+    new Map([...quotes].map(([symbol, quote]) => [symbol, groupQuote(quote)])),
+    dayQuotes,
+    new Date(),
+  ), [strategyDay, quotes, dayQuotes])
+  useEffect(() => {
+    if (todayKey !== strategyDay.date) router.refresh()
+  }, [todayKey, strategyDay.date, router])
   const localMarketSymbols = useMemo(() => holdings
     .filter((holding) => holding.cls !== 'FUND' && holding.currency === 'CNY')
     .map((holding) => holding.symbol), [holdings])
@@ -188,7 +199,22 @@ export function WatchClient({
         const [pricesResult, marketResult] = await Promise.allSettled([pricesRequest, marketRequest])
         if (!alive) return
         if (pricesResult.status === 'fulfilled') {
-          setQuotes(new Map(pricesResult.value.quotes.map((quote) => [quote.symbol, quote])))
+          const latest = pricesResult.value.quotes
+          setQuotes(new Map(latest.map((quote) => [quote.symbol, quote])))
+          setDayQuotes((previous) => {
+            const date = dateKeyAt(new Date())
+            const next = new Map(previous)
+            for (const quote of latest) {
+              const asset = holdingsBySymbol.get(quote.symbol)
+              if (!asset || quote.prevClose <= 0 || quote.price <= 0
+                || attributionDateKey(asset, quote.tradingDate) !== date) continue
+              const prior = next.get(quote.symbol)
+              const sameDay = prior && attributionDateKey(asset, prior.tradingDate) === date
+              if (sameDay && prior.kind === 'OFFICIAL_NAV' && quote.kind !== 'OFFICIAL_NAV') continue
+              next.set(quote.symbol, groupQuote(quote))
+            }
+            return next
+          })
           setAsOf(pricesResult.value.quotes[0]?.asOf ?? null)
         }
         if (marketResult.status === 'fulfilled' && marketResult.value) {
@@ -216,7 +242,7 @@ export function WatchClient({
       clearInterval(t)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
-  }, [fundSymbols, localMarketSymbols, overseasSymbols, symbols])
+  }, [fundSymbols, holdingsBySymbol, localMarketSymbols, overseasSymbols, symbols])
 
   /**
    * 把「显式给出」的排序/筛选写进 URL。
@@ -234,6 +260,8 @@ export function WatchClient({
     // 记成本页刚写过的一份：URL 变化触发的 effect 看到一致就不会再覆盖用户输入
     navSyncRef.current = syncKey
     const params = new URLSearchParams()
+    const group = searchParams.get('group')
+    if (group) params.set('group', group)
     if (nextSort !== 'value-desc') params.set('sort', nextSort)
     const trimmed = next.query.trim()
     if (trimmed) params.set('q', trimmed)
@@ -295,7 +323,6 @@ export function WatchClient({
     else if (attributionDate > todayKey) pnlNote = '进行中'
 
     const dayPnlCny = previousValueCny == null ? null : currentValueCny - previousValueCny
-    const unrealizedPnlCny = currentValueCny - holding.costCny
     return {
       ...holding,
       dailyActivity,
@@ -305,8 +332,6 @@ export function WatchClient({
       dayPnlCny,
       dayPnlPct: dayPnlCny != null && previousValueCny != null && previousValueCny > 0
         ? dayPnlCny / previousValueCny : null,
-      unrealizedPnlCny,
-      unrealizedPnlPct: holding.costCny > 0 ? unrealizedPnlCny / holding.costCny : null,
       tradingDate,
       attributionDate,
       pnlNote,
@@ -518,17 +543,13 @@ export function WatchClient({
     <div className="page-shell watch-workbench">
       <header className="watch-workbench-header">
         <h1 className="page-title">看盘</h1>
-        <InvestmentDomainNav active="today" />
       </header>
 
       <section className="watch-monitor-grid" aria-labelledby="watch-today-title">
         <div className="watch-chart-panel">
           <div className="watch-panel-heading">
             <h2 id="watch-today-title">组合当日盈亏</h2>
-            <div className="watch-report-heading-actions">
-              <span>北京归属日 <time dateTime={todayKey}>{todayKey}</time></span>
-              {reportScope && <WatchDailyReport scope={reportScope} today={todayKey} />}
-            </div>
+            <span>北京归属日 <time dateTime={todayKey}>{todayKey}</time></span>
           </div>
           <div className="watch-workbench-result">
             <strong className={cx('num', pnlTone)} data-testid="watch-today-pnl" data-amount={totalPnl.toFixed(2)}>
@@ -543,6 +564,7 @@ export function WatchClient({
             {excludedRows > 0 && (
               <a href="#watch-valuation" className="watch-pnl-note">{excludedRows} 项未计入今日盈亏 →</a>
             )}
+            {rows.some((row) => row.dayPnlCny != null && row.attributionDate && row.attributionDate > todayKey) && <span>实时总额含次日美股场次</span>}
             {hasDailyTrades && <span>曲线按成交时间估算 · 盈亏含账本费用</span>}
           </div>
           <div className="watch-chart">
@@ -627,6 +649,8 @@ export function WatchClient({
         </div>
       </section>
 
+      <StrategyGroups {...strategyGroups} requestedGroup={searchParams.get('group')} />
+
       <Panel
         title="实时估值"
         id="watch-valuation"
@@ -645,11 +669,9 @@ export function WatchClient({
                 <th scope="col" aria-sort={holdingAriaSort(sort, 'dayPnl')} className="px-2 py-2.5 text-right font-normal">
                   <SortHeader label={HOLDING_SORT_HEADERS.dayPnl} sortKey="dayPnl" sort={sort} className="justify-end" onClick={() => applySortKey('dayPnl')} />
                 </th>
-                {SORT_HEADERS.map((header) => (
-                  <th key={header.key} scope="col" aria-sort={holdingAriaSort(sort, header.key)} className="px-2 py-2.5 text-right font-normal">
-                    <SortHeader label={header.label} sortKey={header.key} sort={sort} className="justify-end" onClick={() => applySortKey(header.key)} />
-                  </th>
-                ))}
+                <th scope="col" aria-sort={holdingAriaSort(sort, 'value')} className="px-2 py-2.5 text-right font-normal">
+                  <SortHeader label={HOLDING_SORT_HEADERS.value} sortKey="value" sort={sort} className="justify-end" onClick={() => applySortKey('value')} />
+                </th>
                 <th scope="col" className="px-2 py-2.5 text-right font-normal">数量</th>
                 <th scope="col" className="px-2 py-2.5 text-right font-normal">现价</th>
                 <th scope="col" className="px-2 py-2.5 text-right font-normal">昨收</th>
@@ -660,7 +682,7 @@ export function WatchClient({
             <tbody className="divide-y divide-line/60">
               {displayRows.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-[13px] text-ink-faint">
+                  <td colSpan={8} className="px-4 py-10 text-center text-[13px] text-ink-faint">
                     当前筛选下没有标的
                     {hasFilter && <button type="button" onClick={() => applyFilter({ query: '', classFilter: null, onlyExcluded: false })} className="ml-3 text-ink-dim transition-colors hover:text-ink">清除筛选</button>}
                   </td>
@@ -706,10 +728,6 @@ export function WatchClient({
                   {r.dayPnlCny != null ? fmtCNY(r.dayPnlCny, { sign: true }) : '—'}
                   {r.dayPnlPct != null && <div className="text-xs font-normal opacity-80">{fmtPct(r.dayPnlPct, { sign: true })}</div>}
                 </td>
-                <td className={cx('num px-2 py-2.5 text-right', r.unrealizedPnlCny >= 0 ? 'text-up' : 'text-down')}>
-                  {fmtCNY(r.unrealizedPnlCny, { sign: true })}
-                  {r.unrealizedPnlPct != null && <div className="text-xs opacity-80">{fmtPct(r.unrealizedPnlPct, { sign: true })}</div>}
-                </td>
                 <td className="num px-2 py-2.5 text-right text-ink">{fmtCNY(r.valueCny)}</td>
                 <td className="num px-2 py-2.5 text-right text-ink-dim">{fmtQty(r.qty)}</td>
                 <td className="num px-2 py-2.5 text-right">{r.price != null ? fmtMoney(r.price, r.currency) : '—'}</td>
@@ -735,10 +753,6 @@ export function WatchClient({
                   <div className="num text-[12px] text-ink-faint">{r.symbol}</div>
                 </td>
                 <td className="num px-2 py-2.5 text-right text-ink-faint">—</td>
-                <td className={cx('num px-2 py-2.5 text-right', r.unrealizedPnlCny == null ? 'text-ink-faint' : r.unrealizedPnlCny >= 0 ? 'text-up' : 'text-down')}>
-                  {r.unrealizedPnlCny != null ? fmtCNY(r.unrealizedPnlCny, { sign: true }) : '—'}
-                  {r.unrealizedPnlPct != null && <div className="text-xs opacity-80">{fmtPct(r.unrealizedPnlPct, { sign: true })}</div>}
-                </td>
                 <td className="num px-2 py-2.5 text-right text-ink-dim">{fmtCNY(r.valueCny)}</td>
                 <td className="px-2 py-2.5 text-right" colSpan={4}>
                   <span className="text-[12px] text-ink-faint">{r.note}</span>

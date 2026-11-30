@@ -16,17 +16,12 @@ test('资产域：持仓默认表格优先，二级视图保持路由与证据',
   await expect(page.getByRole('region', { name: '持仓明细表' })).toBeVisible()
   await expect(page.getByRole('region', { name: '在途资金' })).toBeVisible()
   const headings = page.getByRole('region', { name: '持仓明细表' }).getByRole('columnheader')
-  await expect(headings.nth(0)).toContainText('资产')
-  await expect(headings.nth(1)).toHaveText('账户')
-  await expect(headings.nth(4)).toHaveText('现价 / 来源')
-  await expect(headings.nth(5)).toContainText('市值')
-  await expect(headings.nth(7)).toContainText('未实现盈亏')
-  await expect(headings.nth(8)).toContainText('权重')
+  await expect(headings).toHaveText([/资产/, /市值/, /权重/, '成本', /未实现盈亏/, '账户', '数量', '现价 / 来源', '流动性'])
 
   await nav.getByRole('link', { name: /结构分析/ }).click()
   await expect(page).toHaveURL(/view=composition/)
   await expect(page.getByRole('navigation', { name: '资产视图' }).getByRole('link', { name: /结构分析/ })).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('heading', { name: '结构分析' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '组合分组' })).toBeVisible()
   await expect(page.getByRole('region', { name: '持仓明细表' })).toHaveCount(0)
 
   await page.getByRole('navigation', { name: '资产视图' }).getByRole('link', { name: /账户与负债/ }).click()
@@ -39,14 +34,14 @@ test('资产域：持仓默认表格优先，二级视图保持路由与证据',
 })
 
 test('持仓页：列头排序切换 URL 与 aria-sort', async ({ page }) => {
-  await page.goto('/positions?sort=dayPnl-desc')
-  await expect(page.getByRole('columnheader', { name: '按当日盈亏（¥）降序排序' })).toHaveAttribute('aria-sort', 'descending')
+  await page.goto('/positions?sort=weight-desc')
+  await expect(page.getByRole('columnheader', { name: '按权重降序排序' })).toHaveAttribute('aria-sort', 'descending')
 
-  // 换列从降序开始；默认排序（市值降序）不写进 URL，保持链接干净
+  // 换列从降序开始；默认排序（市值降序）不写进 URL。
   await page.getByRole('button', { name: '按市值（¥）排序' }).click()
   await expect(page).not.toHaveURL(/sort=/)
   await expect(page.getByRole('columnheader', { name: '按市值（¥）降序排序' })).toHaveAttribute('aria-sort', 'descending')
-  await expect(page.getByRole('columnheader', { name: '按当日盈亏（¥）排序' })).toHaveAttribute('aria-sort', 'none')
+  await expect(page.getByRole('columnheader', { name: '按权重排序' })).toHaveAttribute('aria-sort', 'none')
 
   // 未实现盈亏列可排序（服务端排序 + 刷新保留）
   await page.getByRole('button', { name: '按未实现盈亏排序' }).click()
@@ -74,7 +69,6 @@ test('看盘页：列头排序写入 URL、aria-sort 只标注当前列', async 
   await expect(page.getByTestId('watch-valuation-table').locator('thead th')).toHaveText([
     /资产/,
     /当日盈亏（¥）/,
-    /未实现盈亏/,
     /市值（¥）/,
     '数量',
     '现价',
@@ -84,23 +78,22 @@ test('看盘页：列头排序写入 URL、aria-sort 只标注当前列', async 
   ])
   // 默认市值降序：URL 不带参数，但列头必须如实标注
   await expect(page.getByRole('columnheader', { name: '按市值（¥）降序排序' })).toHaveAttribute('aria-sort', 'descending')
-  await expect(page.getByRole('columnheader', { name: '按未实现盈亏排序' })).toHaveAttribute('aria-sort', 'none')
+  await expect(page.getByRole('columnheader', { name: '按当日盈亏（¥）排序' })).toHaveAttribute('aria-sort', 'none')
 
   // 换列排序从「大到小」开始，并写进 URL
-  await page.getByRole('button', { name: '按未实现盈亏排序' }).click()
-  await expect(page).toHaveURL(/sort=unrealizedPnl-desc/)
-  await expect(page.getByRole('columnheader', { name: '按未实现盈亏降序排序' })).toHaveAttribute('aria-sort', 'descending')
-  await expect(page.getByTestId('watch-row').first().locator('td').nth(2).locator('div')).toHaveText(/^[+-]?\d+(\.\d+)?%$/)
+  await page.getByRole('button', { name: '按当日盈亏（¥）排序' }).click()
+  await expect(page).toHaveURL(/sort=dayPnl-desc/)
+  await expect(page.getByRole('columnheader', { name: '按当日盈亏（¥）降序排序' })).toHaveAttribute('aria-sort', 'descending')
   await expect(page.getByRole('columnheader', { name: '按市值（¥）排序' })).toHaveAttribute('aria-sort', 'none')
 
   // 同列再点切到升序
-  await page.getByRole('button', { name: '按未实现盈亏降序排序' }).click()
-  await expect(page).toHaveURL(/sort=unrealizedPnl-asc/)
-  await expect(page.getByRole('columnheader', { name: '按未实现盈亏升序排序' })).toHaveAttribute('aria-sort', 'ascending')
+  await page.getByRole('button', { name: '按当日盈亏（¥）降序排序' }).click()
+  await expect(page).toHaveURL(/sort=dayPnl-asc/)
+  await expect(page.getByRole('columnheader', { name: '按当日盈亏（¥）升序排序' })).toHaveAttribute('aria-sort', 'ascending')
 
   // 刷新后排序保留
   await page.reload()
-  await expect(page.getByRole('columnheader', { name: '按未实现盈亏升序排序' })).toHaveAttribute('aria-sort', 'ascending')
+  await expect(page.getByRole('columnheader', { name: '按当日盈亏（¥）升序排序' })).toHaveAttribute('aria-sort', 'ascending')
 
   // 切回市值：先降序（不入 URL），再点一次回到升序
   await page.getByRole('button', { name: '按市值（¥）排序' }).click()
@@ -162,9 +155,9 @@ test('看盘页：筛选条可按名称搜索、按大类与未计入状态过�
 })
 
 test('看盘页：排序与筛选状态可深链，且不污染今日盈亏口径', async ({ page }) => {
-  await page.goto('/watch?sort=unrealizedPnl-asc&q=ETF&cls=ETF')
+  await page.goto('/watch?sort=dayPnl-asc&q=ETF&cls=ETF')
   await expect(page.getByLabel('搜索标的名称或代码')).toHaveValue('ETF')
-  await expect(page.getByRole('columnheader', { name: '按未实现盈亏升序排序' })).toHaveAttribute('aria-sort', 'ascending')
+  await expect(page.getByRole('columnheader', { name: '按当日盈亏（¥）升序排序' })).toHaveAttribute('aria-sort', 'ascending')
   await expect(page.getByRole('button', { name: /^ETF/ })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByTestId('watch-today-pnl')).toBeVisible()
 })

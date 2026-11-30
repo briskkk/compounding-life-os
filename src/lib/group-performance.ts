@@ -10,36 +10,50 @@ import { dateKeyAt } from './engine/watch-market'
 import { attributionDateKey } from './engine/portfolio-day'
 import { loadPriceSeries } from './market/persist'
 import { fxRateAtFactory } from './market/fx'
+import { strategyName, UNASSIGNED_STRATEGY } from './engine/strategy-allocation'
+import { strategyScopeName } from './review-workspace'
 import type { LiveDayReturn } from './engine/returns-calendar'
+import type { LedgerTx } from './engine/ledger'
+
+interface GroupSeries {
+  key: string
+  label: string
+  series: PerformancePoint[]
+}
 
 export async function getGroupPerformance(ctx: FamilyCtx, scopeKey: string | undefined, forGroupReview = false) {
   const db = scopedDb(prisma, ctx)
-  const rawAssets = await db.asset.findMany()
-  const investableAssets = rawAssets.filter(isInvestableAsset)
-  const watch = await getWatchData(ctx)
+  const [rawAssets, watch] = await Promise.all([db.asset.findMany(), getWatchData(ctx)])
   if (!watch) return null
   const tradedIds = new Set(watch.state.ledgerTxs.map((tx) => tx.assetId))
-  const reviewableAssets = investableAssets.filter((asset) => tradedIds.has(asset.id))
+  const reviewableAssets = rawAssets.filter((asset) => isInvestableAsset(asset) && tradedIds.has(asset.id))
   const heldIds = new Set(watch.state.valued
     .filter((position) => Math.abs(position.quantity) > 1e-9 || position.value > 0)
     .map((position) => position.assetId))
-  const scopes = filterActiveStrategyScopes(
-    performanceScopes(forGroupReview ? reviewableAssets : investableAssets),
-    reviewableAssets,
-    heldIds,
-  )
+  const scopes = filterActiveStrategyScopes(performanceScopes(reviewableAssets), reviewableAssets, heldIds)
+    .filter((scope) => scope.key === 'all' || strategyScopeName(scope.key))
   const requestedScope = resolvePerformanceScope(scopes, scopeKey)
   const scope = forGroupReview && requestedScope.key === 'all'
-    ? scopes.find((item) => item.key.startsWith('strategy:') && item.key !== 'strategy:未分组' && reviewableAssets.some((asset) => heldIds.has(asset.id) && item.matches(asset)))
-      ?? scopes.find((item) => item.key.startsWith('class:') && item.key !== 'class:CASH' && reviewableAssets.some((asset) => heldIds.has(asset.id) && item.matches(asset)))
-      ?? scopes.find((item) => item.key.startsWith('class:'))
+    ? scopes.find((item) => strategyScopeName(item.key) && strategyScopeName(item.key) !== UNASSIGNED_STRATEGY)
+      ?? scopes.find((item) => strategyScopeName(item.key))
       ?? requestedScope
     : requestedScope
-  const scopeOptions = scopes.map(({ key, label }) => ({ key, label }))
-  if (scope.key === 'all') return { scope, scopes: scopeOptions, series: [] as PerformancePoint[], liveDayReturn: null, assets: [] as { id: string; name: string; symbol: string; series: AssetPerformancePoint[] }[] }
-  const selected = assetsForPerformanceScope(reviewableAssets, scope, heldIds)
+  const scopeOptions = scopes.map(({ key, label }) => ({ key, label: strategyScopeName(key) ?? label }))
+  if (scope.key === 'all') return {
+    scope, scopes: scopeOptions, series: [] as PerformancePoint[], liveDayReturn: null,
+    groups: [] as GroupSeries[], assets: [] as { id: string; name: string; symbol: string; series: AssetPerformancePoint[] }[], watch,
+  }
+  const selected = forGroupReview
+    ? reviewableAssets.filter((asset) => heldIds.has(asset.id))
+    : assetsForPerformanceScope(reviewableAssets, scope, heldIds)
   const selectedIds = new Set(selected.map((asset) => asset.id))
-  const transactions = watch.state.ledgerTxs.filter((tx) => selectedIds.has(tx.assetId))
+  const transactionsByAsset = new Map<string, LedgerTx[]>()
+  for (const tx of watch.state.ledgerTxs) {
+    if (!selectedIds.has(tx.assetId)) continue
+    const transactions = transactionsByAsset.get(tx.assetId) ?? []
+    transactions.push(tx)
+    transactionsByAsset.set(tx.assetId, transactions)
+  }
   const [priceMap, rateAt] = await Promise.all([
     loadPriceSeries(prisma, selected.filter((asset) => asset.cls !== 'CASH').map((asset) => asset.symbol)),
     fxRateAtFactory(prisma, selected.map((asset) => asset.currency)),
@@ -70,14 +84,26 @@ export async function getGroupPerformance(ctx: FamilyCtx, scopeKey: string | und
       asset,
       points: buildAssetPerformanceSeries({
         asset: { id: asset.id, symbol: asset.symbol, name: asset.name, cls: asset.cls, manual: asset.manual, currency: asset.currency },
-        transactions,
+        transactions: transactionsByAsset.get(asset.id) ?? [],
         prices: points,
         to: now,
         currencyRate: (date) => rateAt(asset.currency, date),
       }),
     }
   })
-  const series = combineAssetPerformanceSeries(assetSeries.map((item) => ({ cls: item.asset.cls, points: item.points })))
+  const membersByGroup = new Map<string, typeof assetSeries>()
+  for (const item of assetSeries) {
+    const key = `strategy:${strategyName(item.asset.strategyGroup)}`
+    const members = membersByGroup.get(key) ?? []
+    members.push(item)
+    membersByGroup.set(key, members)
+  }
+  const groupSeries = (members: typeof assetSeries) => combineAssetPerformanceSeries(members.map(({ asset, points }) => ({ cls: asset.cls, points })))
+  const groups: GroupSeries[] = forGroupReview
+    ? scopeOptions.filter(({ key }) => key !== 'all').map(({ key, label }) => ({ key, label, series: groupSeries(membersByGroup.get(key) ?? []) }))
+    : []
+  const members = membersByGroup.get(scope.key) ?? []
+  const series = forGroupReview ? groups.find(({ key }) => key === scope.key)?.series ?? [] : groupSeries(members)
   const daily = performanceBetween(series, today, today)
   const todayPoint = daily.curve.find((point) => point.date === today)
   const liveDayReturn: LiveDayReturn | null = todayPoint?.dailyAmount != null && (todayPoint.valuationCoverage ?? 0) > 0
@@ -87,8 +113,10 @@ export async function getGroupPerformance(ctx: FamilyCtx, scopeKey: string | und
     scope,
     scopes: scopeOptions,
     series,
+    groups,
     liveDayReturn,
-    assets: assetSeries.map((item) => ({
+    watch,
+    assets: members.map((item) => ({
       id: item.asset.id,
       name: item.asset.name,
       symbol: item.asset.symbol,

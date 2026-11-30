@@ -33,7 +33,7 @@ test('账户对账只追加外部凭证，不改写账本余额', async ({ page 
 })
 
 test('目标配置以当前权重预填并可保存为观察基准', async ({ page }) => {
-  await page.goto('/allocation')
+  await page.goto('/allocation?view=class')
   await expect(page.getByRole('heading', { level: 1, name: '目标配置偏离' })).toBeVisible()
   await expect(page.getByText('合计').last()).toBeVisible()
   await expect(page.getByText('100.0%', { exact: true }).first()).toBeVisible()

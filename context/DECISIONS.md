@@ -14,7 +14,7 @@ last_verified: 2026-10-10
 | 成本采用移动平均法 | SELL 按卖出前平均单位成本释放成本，不改为 FIFO | [ADR-002](../docs/adr/002-moving-average-cost-basis.md) |
 | 维持双财富口径 | 净资产包含长期资产并扣负债；可自由投资排除房产、手动非黄金资产、华为员工持股 | [ADR-003](../docs/adr/003-dual-wealth-scopes.md) |
 | 默认使用账本驱动的目标测算 | 复杂 FIRE 假设进入高级压力测试，临时试算不自动保存 | [ADR-033](../docs/adr/033-ledger-driven-goal-calculator.md) |
-| Web 使用家庭财富工作台并按六项任务导航 | 默认浅色；总览、资产、投资、记录、复盘、目标为一级入口；低频治理保留搜索与深链 | [ADR-035](../docs/adr/035-family-wealth-workspace-ui.md) |
+| Web 使用家庭财富工作台并按六项任务导航 | 默认浅色；总览、资产、看盘、记录、复盘、目标为一级入口；低频治理保留搜索与深链 | [ADR-035](../docs/adr/035-family-wealth-workspace-ui.md) · [ADR-047](../docs/adr/047-strategy-groups-workspace.md) |
 | Web 采用 Compound Life 中性工作台与 D 字体 | 默认品牌 Compound Life；Inter + Noto Sans SC 本地托管，细线与中性色替代手绘装饰；财务与导航规则不变 | [ADR-046](../docs/adr/046-compound-life-workspace.md) |
 | FIRE 纳入家庭净资产 | 退休目标纳入员工持股、房产等长期资产并扣除负债；使用综合资产手工假设，不改变可投资组合口径 | [ADR-034](../docs/adr/034-fire-includes-household-net-worth.md) |
 | 生产不伪造行情 | 默认真实 provider chain，模拟源只能显式启用 | [ADR-004](../docs/adr/004-real-market-data-only.md) |
@@ -33,7 +33,8 @@ last_verified: 2026-10-10
 | 计划数据与交易账本分离 | 目标权重和未来现金安排只用于观察/计划；不改余额、不生成交易、不自动买卖 | [ADR-016](../docs/adr/016-planning-data-separate-from-ledger.md) |
 | 自定义组合分组与分类收益 | 互斥策略分组用于自定义配置目标，当前分组应用于历史账本重算；标签可重叠但不用于权重求和，目标不生成交易 | [ADR-036](../docs/adr/036-strategy-allocation-and-group-performance.md) |
 | 分组编辑只列当前持仓 | 结构分析只整理当前有持仓的可投资资产；已清仓资产可在非组合分组维度回看 | [ADR-037](../docs/adr/037-current-holdings-group-editor.md)（替代 ADR-036 的编辑范围条款） |
-| 组合分组复盘只选当前持仓 | 组合分组候选和收益成员只含当前持仓；大类、风格、市场、标签仍可回看已清仓资产 | [ADR-038](../docs/adr/038-current-holdings-strategy-review.md)（替代 ADR-037 的组合分组历史成员条款） |
+| 结构分析看组合配置，看盘看分组当日表现 | 结构分析展示权重、目标和偏离；看盘热力图按市值分配面积并按北京归属日收益率着色，可展开资产贡献；收益历史归复盘 | [ADR-047](../docs/adr/047-strategy-groups-workspace.md)（替代 ADR-036 的结构页展示与编辑字段） |
+| 分组复盘和收益历史统一组合口径 | 分组范围基于当前持仓，历史按当前设置回算。复盘与收益历史共享组合及周期上下文，日历流水按同组限定 | [ADR-038](../docs/adr/038-current-holdings-strategy-review.md) · [ADR-049](../docs/adr/049-align-review-with-strategy-groups.md) |
 | 运行核对只追加证据 | 实时/结算分轨；账户对账、任务与到账确认写审计凭证，不建立可写余额 | [ADR-017](../docs/adr/017-operational-evidence-not-second-ledger.md) |
 | 看盘估值证据随相关数字展示 | 行情异常和所影响的盈亏或历史表现就近关联，估值明细进入对应表格 | [ADR-043](../docs/adr/043-inline-valuation-evidence.md)（替代 ADR-017 的状态行展示条款） |
 | 运营事件、基金规则与行情质量分层 | 公司行动展开为流水；规则与质量只保存证据，不自动改持仓、费用或行情源 | [ADR-018](../docs/adr/018-operational-ledgers-and-market-quality.md) |
@@ -46,6 +47,7 @@ last_verified: 2026-10-10
 | 资金日历只呈现真实账本活动 | 只展示有效 BUY/SELL 与赎回到账在途；手工资金计划回到账户概览维护，定投计划在定投页核对，不与已发生流水混排 | [ADR-031](../docs/adr/031-cash-calendar-ledger-activity-only.md)（替代 ADR-029） |
 | 跨市场收益按北京归属日归属 | 一场交易算在北京时间哪一天落定：美股美东 D 日计入北京 D+1；PriceBar 仍存交易所交易日，实时「今日涨跌」与日历/快照同口径 | [ADR-027](../docs/adr/027-beijing-attribution-of-exchange-sessions.md) |
 
+| 投资日报由客户端提供 | 网页看盘移除日报入口、预览及导图；旧链接跳回看盘；桌面及创作者快照保留 | [ADR-048](../docs/adr/048-retire-web-investment-daily.md) |
 | 桌面摘要只用真实用户会话 | glance 复用 Web 看盘估值，tasks 复用总览待办；均附用户/家庭 scope，private/no-store，无全局 Key 回落 | [ADR-045](../docs/adr/045-desktop-session-glance.md) |
 
 ## 补充已定规则

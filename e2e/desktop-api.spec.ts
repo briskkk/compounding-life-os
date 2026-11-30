@@ -10,9 +10,18 @@ test('桌面接口 Cookie 契约及禁止全局 Key', async ({ request, playwrig
     const response = await request.get(route)
     expect(response.status()).toBe(200)
     expect(response.headers()['cache-control']).toBe('private, no-store')
-    expect((await response.json()).scope).toEqual({
+    const data = await response.json()
+    expect(data.scope).toEqual({
       userId: expect.any(String), familyId: expect.any(String), familyName: expect.any(String),
     })
+    if (route === '/api/desktop/daily-report') {
+      const { report } = data
+      if (report.pnl != null) {
+        const leadersTotal = report.leaders.reduce((sum: number, row: { pnl: number }) => sum + row.pnl, 0)
+        expect(leadersTotal + report.remainingPnl).toBeCloseTo(report.pnl, 2)
+      }
+      expect(JSON.stringify(report)).not.toMatch(/"(?:accountId|costBasis|netWorth|quantity)":/)
+    }
   }
   const anonymous = await playwright.request.newContext({ baseURL: 'http://localhost:3200', storageState: { cookies: [], origins: [] } })
   const headerCases: Record<string, string>[] = [{}, { authorization: 'Bearer e2e-test-key' }, { authorization: 'Bearer invalid-session' }]

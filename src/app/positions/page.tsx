@@ -1,28 +1,24 @@
-// 持仓总览：由账本重放推导的多资产持仓 + 自定义分组 + 手动估值入口
+// 账本派生的持仓明细、组合分组与手动估值入口。
 import Link from 'next/link'
 import { getSession } from '@/lib/session'
 import { loadEngineState } from '@/lib/queries'
 import { prisma } from '@/lib/db'
 import { scopedDb } from '@/lib/scoped'
 import { Empty, PageHeader, Panel, SetupScreen, Tag, ScopeLabel } from '@/components/ui'
-import { groupByTag, parseTags, UNTAGGED } from '@/lib/engine/groups'
-import { groupByMarket, groupByStyle, sumByKey, UNCLASSIFIED_STYLE_KEY } from '@/lib/engine/composition'
+import { groupByTag, parseTags } from '@/lib/engine/groups'
 import { buildPositionTable, POSITION_CLASSES } from '@/lib/engine/position-table'
-import { ASSET_CLASS_LABEL, ASSET_STYLE_LABEL, UNCLASSIFIED_STYLE_LABEL } from '@/lib/labels'
-import { cx, fmtCNY, fmtCNYExact, fmtPct, fmtPrice, fmtQty } from '@/lib/format'
-import { C, CLASS_COLORS, SLICE_PALETTE } from '@/lib/colors'
-import type { AssetClass, AssetStyle } from '@/lib/engine/types'
-import { CompositionChart, type CompositionDimension } from '@/components/composition-chart'
+import { ASSET_CLASS_LABEL } from '@/lib/labels'
+import { cx, fmtCNY, fmtCNYExact, fmtNum, fmtPct, fmtPrice, fmtQty } from '@/lib/format'
+import { CLASS_COLORS } from '@/lib/colors'
 import { PositionSourceTag, ValuationSourceSummary } from '@/components/valuation-source'
 import { holdingAriaSort } from '@/lib/engine/holding-sort'
 import { PositionSortHeader } from '@/components/position-sort-header'
 import { isInvestableAsset, isPortfolioAssetClass } from '@/lib/asset-classification'
-import { marketGroupLabel } from '@/lib/engine/market-group'
 import { PositionTableScroll } from '@/components/position-table-scroll'
+import { HashOpenDetails } from '@/components/hash-open-details'
 import { AssetDomainNav } from '@/components/asset-domain-nav'
 import { AssetClassificationEditor, type ClassificationRow } from '@/components/asset-classification-editor'
-import { strategyName, UNASSIGNED_STRATEGY } from '@/lib/engine/strategy-allocation'
-import { marketGroupOf } from '@/lib/engine/market-group'
+import { buildPortfolioStrategyAllocation, UNASSIGNED_STRATEGY } from '@/lib/engine/strategy-allocation'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,23 +27,22 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
   const ctx = await getSession()
   if (!ctx) return <SetupScreen />
   const db = scopedDb(prisma, ctx)
+  const activeView = sp.view === 'composition' ? 'composition' : 'holdings'
   const [state, accounts, assetsRaw, strategyTargets] = await Promise.all([
     loadEngineState(ctx),
     db.account.findMany(),
     db.asset.findMany(),
-    db.strategyTarget.findMany(),
+    activeView === 'composition' ? db.strategyTarget.findMany({ select: { name: true, targetWeight: true, tolerance: true } }) : [],
   ])
   const accountName = new Map(accounts.map((a) => [a.id, a.name]))
   const assetTags = new Map(assetsRaw.map((a) => [a.id, parseTags(a.tags)]))
-  const assetStyles = new Map(assetsRaw.map((a) => [a.id, a.style as AssetStyle | null]))
-  const rawAssetById = new Map(assetsRaw.map((asset) => [asset.id, asset]))
   const m = state.metrics
 
+  const currentPositions = state.valued.filter(({ quantity, value }) => Math.abs(quantity) > 1e-9 || value > 0)
   const { allRows, mergedRows, activeTag, activeSort, activeClass, totalHeld, rows, accountsByAsset } =
-    buildPositionTable(state.valued, state.quotes, assetTags, sp)
+    buildPositionTable(currentPositions, state.quotes, assetTags, { ...sp, sort: sp.sort?.startsWith('dayPnl-') ? undefined : sp.sort })
   const groups = groupByTag(allRows, assetTags)
   const classOrder = POSITION_CLASSES
-  const activeView = sp.view === 'composition' ? 'composition' : 'holdings'
   const exportParams = new URLSearchParams({ sort: activeSort })
   if (activeTag) exportParams.set('tag', activeTag)
   if (activeClass) exportParams.set('cls', activeClass)
@@ -57,101 +52,22 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
   const heldClassCount = classOrder.filter((cls) => m.byClass[cls] > 0).length
   const heldAccountCount = new Set(allRows.map((v) => v.accountId)).size
 
-  // 组合构成：资产大类 / 投资风格 / 市场分组 三个维度的市值切片
-  const classSlices = sumByKey(mergedRows.map((p) => ({ key: p.asset.cls, value: p.value })))
-    .map((s) => ({
-      name: ASSET_CLASS_LABEL[s.key as AssetClass] ?? s.key,
-      value: s.value,
-      pct: s.pct,
-      color: CLASS_COLORS[s.key] ?? C.inkFaint,
-    }))
-  let styleColorIdx = 0
-  const styleSlices = groupByStyle(
-    mergedRows.map((p) => ({ assetId: p.assetId, cls: p.asset.cls, value: p.value })),
-    assetStyles,
-  ).map((s) => ({
-    name: s.key === UNCLASSIFIED_STYLE_KEY ? UNCLASSIFIED_STYLE_LABEL : (ASSET_STYLE_LABEL[s.key as AssetStyle] ?? s.key),
-    value: s.value,
-    pct: s.pct,
-    color: s.key === UNCLASSIFIED_STYLE_KEY ? C.inkFaint : SLICE_PALETTE[styleColorIdx++ % SLICE_PALETTE.length],
-  }))
-  let marketColorIdx = 0
-  const marketSlices = groupByMarket(mergedRows.map((p) => ({
-    cls: p.asset.cls,
-    symbol: p.asset.symbol,
-    name: p.asset.name,
-    currency: p.asset.currency,
-    value: p.value,
-  }))).map((s) => ({
-    name: marketGroupLabel(s.key),
-    value: s.value,
-    pct: s.pct,
-    color: SLICE_PALETTE[marketColorIdx++ % SLICE_PALETTE.length],
-  }))
-  let tagColorIdx = 0
-  const tagSlices = groups
-    .filter((g) => g.value > 0)
-    .map((g) => ({
-      name: g.tag,
-      value: g.value,
-      pct: totalHeld > 0 ? g.value / totalHeld : 0,
-      color: g.tag === UNTAGGED ? C.inkFaint : SLICE_PALETTE[tagColorIdx++ % SLICE_PALETTE.length],
-    }))
-  let strategyColorIdx = 0
-  const strategySlices = sumByKey(mergedRows
-    .filter((position) => isInvestableAsset(position.asset))
-    .map((position) => ({ key: strategyName(rawAssetById.get(position.assetId)?.strategyGroup), value: position.investable })))
-    .map((slice) => ({
-      name: slice.key,
-      value: slice.value,
-      pct: slice.pct,
-      color: slice.key === UNASSIGNED_STRATEGY ? C.inkFaint : SLICE_PALETTE[strategyColorIdx++ % SLICE_PALETTE.length],
-    }))
-  const heldAssetIds = new Set(mergedRows.map((position) => position.assetId))
-  const classificationRows: ClassificationRow[] = assetsRaw
-    .filter((asset) => isInvestableAsset(asset) && heldAssetIds.has(asset.id))
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((asset) => ({
-        id: asset.id,
-        name: asset.name,
-        symbol: asset.symbol,
-        cls: asset.cls as AssetClass,
-        market: ['STOCK', 'FUND', 'ETF'].includes(asset.cls) ? marketGroupOf(asset) : null,
-        style: asset.style as AssetStyle | null,
-        strategyGroup: asset.strategyGroup,
-        tags: asset.tags,
-      }))
-  const strategyGroupNames = [...new Set([
-    ...assetsRaw.map((asset) => asset.strategyGroup).filter(Boolean),
-    ...strategyTargets.map((target) => target.name).filter((name) => name !== UNASSIGNED_STRATEGY),
-  ])].sort()
-  const compositionDimensions: CompositionDimension[] = [
-    { key: 'class', label: '资产大类', slices: classSlices },
-    {
-      key: 'style',
-      label: '投资风格',
-      caption: '仅统计股票 / 基金 / ETF；现金、黄金、房产、华为股票不参与风格构成。',
-      slices: styleSlices,
-    },
-    {
-      key: 'market',
-      label: '市场分组',
-      caption: '股票 / 基金 / ETF 按境内与境外市场聚合；QDII 使用已核验注册表识别。',
-      slices: marketSlices,
-    },
-    {
-      key: 'strategy',
-      label: '组合分组',
-      caption: '每项可投资资产仅归属一组，可用于目标权重与分组收益；未分组单列。',
-      slices: strategySlices,
-    },
-    {
-      key: 'tag',
-      label: '自定义分组',
-      caption: '按资产标签聚合；一个资产可属于多个分组，占比合计可能超过 100%。',
-      slices: tagSlices,
-    },
-  ]
+  let strategyAllocation: ReturnType<typeof buildPortfolioStrategyAllocation> | null = null
+  let classificationRows: ClassificationRow[] = []
+  let strategyGroupNames: string[] = []
+  if (activeView === 'composition') {
+    const groupByAsset = new Map(assetsRaw.map((asset) => [asset.id, asset.strategyGroup]))
+    strategyAllocation = buildPortfolioStrategyAllocation(state, groupByAsset, strategyTargets)
+    const heldAssetIds = new Set(mergedRows.map(({ assetId }) => assetId))
+    classificationRows = assetsRaw
+      .filter((asset) => isInvestableAsset(asset) && heldAssetIds.has(asset.id))
+      .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
+      .map(({ id, name, symbol, strategyGroup }) => ({ id, name, symbol, strategyGroup }))
+    strategyGroupNames = [...new Set([
+      ...groupByAsset.values(),
+      ...strategyTargets.map((target) => target.name),
+    ])].filter((name) => name && name !== UNASSIGNED_STRATEGY).sort()
+  }
 
   return (
     <div className="page-shell positions-shell">
@@ -258,27 +174,24 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
                   <th scope="col" className="px-4 py-2.5 font-normal" aria-sort={holdingAriaSort(activeSort, 'name')}>
                     <PositionSortHeader label="资产" sortKey="name" sort={activeSort} />
                   </th>
-                  <th scope="col" className="px-2 py-2.5 font-normal">账户</th>
-                  <th scope="col" className="px-2 py-2.5 text-right font-normal">数量</th>
-                  <th scope="col" className="px-2 py-2.5 text-right font-normal">成本</th>
-                  <th scope="col" className="px-2 py-2.5 text-right font-normal">现价 / 来源</th>
                   <th scope="col" className="px-2 py-2.5 text-right font-normal" aria-sort={holdingAriaSort(activeSort, 'value')}>
                     <PositionSortHeader label="市值" sortKey="value" sort={activeSort} className="justify-end" />
-                  </th>
-                  <th scope="col" className="px-2 py-2.5 text-right font-normal" aria-sort={holdingAriaSort(activeSort, 'dayPnl')}>
-                    <PositionSortHeader label="当日盈亏" sortKey="dayPnl" sort={activeSort} className="justify-end" />
-                  </th>
-                  <th scope="col" className="px-2 py-2.5 text-right font-normal" aria-sort={holdingAriaSort(activeSort, 'unrealizedPnl')}>
-                    <PositionSortHeader label="未实现盈亏" sortKey="unrealizedPnl" sort={activeSort} className="justify-end" />
                   </th>
                   <th scope="col" className="px-2 py-2.5 text-right font-normal" aria-sort={holdingAriaSort(activeSort, 'weight')}>
                     <PositionSortHeader label="权重" sortKey="weight" sort={activeSort} className="justify-end" />
                   </th>
+                  <th scope="col" className="px-2 py-2.5 text-right font-normal">成本</th>
+                  <th scope="col" className="px-2 py-2.5 text-right font-normal" aria-sort={holdingAriaSort(activeSort, 'unrealizedPnl')}>
+                    <PositionSortHeader label="未实现盈亏" sortKey="unrealizedPnl" sort={activeSort} className="justify-end" />
+                  </th>
+                  <th scope="col" className="px-2 py-2.5 font-normal">账户</th>
+                  <th scope="col" className="px-2 py-2.5 text-right font-normal">数量</th>
+                  <th scope="col" className="px-2 py-2.5 text-right font-normal">现价 / 来源</th>
                   <th scope="col" className="px-4 py-2.5 text-right font-normal">流动性</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line/60">
-                {rows.map(({ position: p, dayPnlCny, dayPnlPct }) => {
+                {rows.map(({ position: p }) => {
                   const illiquid = !isInvestableAsset(p.asset)
                   return (
                     <tr key={`${p.accountId}:${p.assetId}`} className="transition-colors hover:bg-panel2/50">
@@ -300,6 +213,18 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
                           </div>
                         </div>
                       </td>
+                      <td className="num px-2 py-2.5 text-right text-ink">{fmtCNYExact(p.value)}</td>
+                      <td className="num px-2 py-2.5 text-right text-ink-dim">
+                        {fmtPct(totalHeld > 0 ? p.value / totalHeld : 0)}
+                      </td>
+                      <td className="num px-2 py-2.5 text-right text-ink-dim">
+                        {fmtCNYExact(p.costCny)}
+                        {p.asset.currency !== 'CNY' && <div className="text-[12px] text-ink-faint">{p.asset.currency} 资产</div>}
+                      </td>
+                      <td className={cx('num px-2 py-2.5 text-right', p.unrealized >= 0 ? 'text-up' : 'text-down')}>
+                        {fmtCNYExact(p.unrealized, { sign: true })}
+                        <div className="text-[12px] opacity-80">{fmtPct(p.unrealizedPct, { sign: true })}</div>
+                      </td>
                       <td className="px-2 py-2.5 text-ink-dim">
                         {(() => {
                           const accs = [...(accountsByAsset.get(p.assetId) ?? [])].map((id) => accountName.get(id) ?? '—')
@@ -315,10 +240,6 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
                         )}
                       </td>
                       <td className="num px-2 py-2.5 text-right text-ink-dim">
-                        {fmtCNYExact(p.costCny)}
-                        {p.asset.currency !== 'CNY' && <div className="text-[12px] text-ink-faint">{p.asset.currency} 资产</div>}
-                      </td>
-                      <td className="num px-2 py-2.5 text-right text-ink-dim">
                         {p.price != null ? fmtPrice(p.price) : '—'}
                         <div className="mt-1">
                           <PositionSourceTag
@@ -330,18 +251,6 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
                         {p.priceSource === 'MANUAL' && p.lastValuationAt && (
                           <div className="mt-0.5 text-[12px] text-ink-faint">更新于 {p.lastValuationAt.toISOString().slice(0, 10)}</div>
                         )}
-                      </td>
-                      <td className="num px-2 py-2.5 text-right text-ink">{fmtCNYExact(p.value)}</td>
-                      <td className={cx('num px-2 py-2.5 text-right', dayPnlCny == null ? 'text-ink-faint' : dayPnlCny >= 0 ? 'text-up' : 'text-down')}>
-                        {dayPnlCny == null ? '—' : fmtCNYExact(dayPnlCny, { sign: true })}
-                        {dayPnlPct != null && <div className="text-[12px] opacity-80">{fmtPct(dayPnlPct, { sign: true })}</div>}
-                      </td>
-                      <td className={cx('num px-2 py-2.5 text-right', p.unrealized >= 0 ? 'text-up' : 'text-down')}>
-                        {fmtCNYExact(p.unrealized, { sign: true })}
-                        <div className="text-[12px] opacity-80">{fmtPct(p.unrealizedPct, { sign: true })}</div>
-                      </td>
-                      <td className="num px-2 py-2.5 text-right text-ink-dim">
-                        {fmtPct(totalHeld > 0 ? p.value / totalHeld : 0)}
                       </td>
                       <td className="px-4 py-2.5 text-right">
                         {illiquid ? (
@@ -374,21 +283,65 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
       </section>
       </>}
 
-      {activeView === 'composition' && <>
-        <Panel
-          title="结构分析"
-          className="asset-composition-panel"
-          right={<span className="text-[12px] text-ink-faint">{mergedRows.length} 项已确认持仓</span>}
-        >
-          {mergedRows.length > 0 ? (
-            <CompositionChart dimensions={compositionDimensions} />
-          ) : (
-            <Empty action={{ href: '/transactions#new-entry', label: '录入流水' }}>暂无持仓可供分析</Empty>
+      {strategyAllocation && (
+        <Panel title="组合分组" right={(
+          <Link href="/allocation?view=strategy" className="text-sm text-accent">设置目标权重</Link>
+        )}>
+          {strategyAllocation.rows.length ? (
+            <>
+              <p className="mb-3 text-xs text-ink-faint">配置权重含在途资金，与配置目标页使用同一口径。</p>
+              <div className="min-w-0 overflow-x-auto">
+                <table className="w-full text-sm" aria-label="组合配置概览">
+                  <thead className="border-b border-line text-xs text-ink-faint">
+                    <tr className="whitespace-nowrap">
+                      <th scope="col" className="px-2 py-2 text-left font-medium">组合</th>
+                      <th scope="col" className="px-2 py-2 text-right font-medium">持仓市值</th>
+                      <th scope="col" className="px-2 py-2 text-right font-medium">配置权重</th>
+                      <th scope="col" className="px-2 py-2 text-right font-medium">目标权重</th>
+                      <th scope="col" className="px-2 py-2 text-right font-medium">偏离</th>
+                      <th scope="col" className="px-2 py-2 text-right font-medium">查看表现</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line/60">
+                    {strategyAllocation.rows.map((row) => {
+                      const held = strategyAllocation.heldAmounts.get(row.name) ?? 0
+                      const inTransit = row.currentAmount - held
+                      const drift = row.driftWeight * 100
+                      return (
+                        <tr key={row.name}>
+                          <th scope="row" className="min-w-20 break-words px-2 text-left font-medium">{row.name}</th>
+                          <td className="num whitespace-nowrap px-2 text-right">
+                            {fmtCNY(held)}
+                            {inTransit > 0.005 && <small className="block text-xs text-ink-faint">在途 {fmtCNY(inTransit)}</small>}
+                          </td>
+                          <td className="num whitespace-nowrap px-2 text-right">{fmtPct(row.currentWeight)}</td>
+                          <td className="num whitespace-nowrap px-2 text-right">{strategyAllocation.configured ? fmtPct(row.targetWeight) : '—'}</td>
+                          <td className={cx('num whitespace-nowrap px-2 text-right', strategyAllocation.configured && row.status !== 'IN_RANGE' && 'text-amber')}>
+                            {strategyAllocation.configured ? `${drift >= 0.05 ? '+' : ''}${fmtNum(Math.abs(drift) < 0.05 ? 0 : drift, 1)} 个百分点` : '—'}
+                          </td>
+                          <td className="whitespace-nowrap px-2 text-right">
+                            {held > 0 ? (
+                              <div className="flex justify-end gap-3">
+                                <Link prefetch={false} href={`/watch?group=${encodeURIComponent(row.name)}#watch-groups`} className="text-accent" aria-label={`看${row.name}今日表现`}>今日表现</Link>
+                                <Link prefetch={false} href={`/review/groups?scope=${encodeURIComponent(`strategy:${row.name}`)}`} className="text-accent" aria-label={`复盘${row.name}`}>分组复盘</Link>
+                              </div>
+                            ) : '—'}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : <Empty>暂无可配置的组合持仓</Empty>}
+          {classificationRows.length > 0 && (
+            <HashOpenDetails id="manage-groups" className="mt-5 scroll-mt-24 [&>summary]:w-fit [&>summary]:cursor-pointer [&>summary]:text-sm [&>summary]:text-accent" summary="管理分组">
+              <AssetClassificationEditor rows={classificationRows} groupNames={strategyGroupNames} canWrite={ctx.role !== 'VIEWER'} />
+            </HashOpenDetails>
           )}
         </Panel>
-        <AssetClassificationEditor rows={classificationRows} groupNames={strategyGroupNames} canWrite={ctx.role !== 'VIEWER'} />
-        <p className="mt-4 text-[13px] text-ink-dim"><Link href="/allocation?view=strategy" className="text-accent">按组合分组设置目标配置 →</Link></p>
-      </>}
+      )}
     </div>
   )
 }

@@ -1,6 +1,6 @@
-# 投资日报图片
+# 网页投资日报设计归档
 
-网页入口：投资 → 投资日报（`/watch/daily`）。生成北京当天的只读投资记录，支持刷新预览、复制图片、保存 PNG；Web 与 CLO Desk 共用 `GET /api/desktop/daily-report` 的真实家庭会话数据。
+投资日报现由客户端提供，旧网页链接 `/watch/daily` 跳转至看盘。以下记录原网页的设计与验收，现有数据接口见 [桌面 API](desktop/API.md)。
 
 ## 图片与交互
 

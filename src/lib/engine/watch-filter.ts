@@ -9,7 +9,7 @@ export function parseWatchSort(value: string | undefined): HoldingSort {
   const sort = parseHoldingSort(value)
   if (sort === 'weight-asc') return 'value-asc'
   if (sort === 'weight-desc') return 'value-desc'
-  if (sort === 'changePct-asc' || sort === 'changePct-desc') return 'value-desc'
+  if (sort.startsWith('changePct-') || sort.startsWith('unrealizedPnl-')) return 'value-desc'
   return sort
 }
 

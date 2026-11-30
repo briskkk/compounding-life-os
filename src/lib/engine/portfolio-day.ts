@@ -45,6 +45,11 @@ export function attributionDateKey(
   return offset === 0 ? exchangeTradingDate : shiftDateKey(exchangeTradingDate, offset)
 }
 
+/** 北京归属日对应的交易所交易日。 */
+export function exchangeDateForAttribution(input: PortfolioDayInput, date: string): string {
+  return portfolioDayOffset(input) === 1 ? shiftDateKey(date, -1) : date
+}
+
 /**
  * 实时「今日涨跌」允许的归属日期键：恒含北京今天。
  * 美股另含归属北京明天的那一场——北京晚间 21:30 起美股正在进行，

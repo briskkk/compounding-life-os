@@ -20,7 +20,7 @@ export const NAV_GROUPS: Array<{
     links: [
       { href: '/', label: '总览', icon: 'grid', aliases: '家庭财富 家底', matchPrefixes: ['/'] },
       { href: '/positions', label: '资产', icon: 'layers', aliases: '持仓 账户 负债 配置', matchPrefixes: ['/positions', '/accounts', '/allocation'] },
-      { href: '/watch', label: '投资', icon: 'activity', aliases: '看盘 今日 收益历史', matchPrefixes: ['/watch', '/review/returns'] },
+      { href: '/watch', label: '看盘', icon: 'activity', aliases: '投资 今日 行情 分组当日表现', matchPrefixes: ['/watch'] },
       { href: '/transactions', label: '记录', icon: 'ledger', aliases: '流水 定投 资金日历 导入', matchPrefixes: ['/transactions', '/investment-plans'] },
       { href: '/review', label: '复盘', icon: 'review', aliases: '周期 月结 长期 决策', matchPrefixes: ['/review', '/month-close'] },
       { href: '/goals', label: '目标', icon: 'target', aliases: '目标测算 复利 FIRE 财务自由 退休', matchPrefixes: ['/goals'] },

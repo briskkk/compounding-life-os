@@ -4,6 +4,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import {
   performanceBetween,
   performancePresetRange,
+  performancePresetOf,
   upsertPerformancePoint,
   type PerformancePoint,
   type PerformancePreset,
@@ -17,6 +18,7 @@ import { PortfolioMoneyChart, PortfolioPctChart } from './charts'
 import { ReturnsCalendar } from './returns-calendar'
 import { HashOpenDetails } from './hash-open-details'
 import type { LiveDayReturn } from '@/lib/engine/returns-calendar'
+import { reviewRange } from '@/lib/engine/review'
 import { valuationStatusText } from './valuation-status-text'
 
 const PRESETS: { value: PerformancePreset; label: string }[] = [
@@ -47,23 +49,29 @@ export function PortfolioHistory({
   liveDayReturn,
   benchmarks = [],
   initialPreset,
+  initialMonth,
   scopeLabel,
+  assetIds,
 }: {
   series: PerformancePoint[]
   livePoint: PerformancePoint | null
   liveDayReturn: LiveDayReturn | null
   benchmarks?: LoadedBenchmark[]
   initialPreset?: string
+  initialMonth?: string
   scopeLabel?: string
+  assetIds?: string[]
 }) {
-  const todayKey = dateKeyAt(new Date())
+  const now = new Date()
+  const todayKey = dateKeyAt(now)
   const liveSeries = useMemo(() => upsertPerformancePoint(series, livePoint), [livePoint, series])
 
   const earliestDate = liveSeries[0]?.date ?? todayKey
-  const initialCustomRange = performancePresetRange('LAST_30_DAYS', new Date(), earliestDate)
+  const initialCustomRange = initialMonth ? reviewRange('THIS_MONTH', now, initialMonth) : performancePresetRange('LAST_30_DAYS', now, earliestDate)
   // 用户偏好：默认收益区间（设置页可配置；非法值回落到 THIS_MONTH）
-  const initialPresetKey = PRESETS.some((p) => p.value === initialPreset) ? (initialPreset as PerformancePreset) : 'THIS_MONTH'
+  const initialPresetKey = performancePresetOf(initialPreset) ?? 'THIS_MONTH'
   const [preset, setPreset] = useState<PerformancePreset>(initialPresetKey)
+  const [selectedMonth, setSelectedMonth] = useState(initialMonth && initialMonth < todayKey.slice(0, 7) ? initialMonth : null)
   const [chartTab, setChartTab] = useState<ChartTab>('RETURN')
   const [customOpen, setCustomOpen] = useState(false)
   const [draftStart, setDraftStart] = useState(initialCustomRange.startDate)
@@ -73,7 +81,7 @@ export function PortfolioHistory({
 
   const range = customRange
     ? { label: '自定义', ...customRange }
-    : performancePresetRange(preset, new Date(), earliestDate)
+    : selectedMonth ? reviewRange('THIS_MONTH', now, selectedMonth) : performancePresetRange(preset, now, earliestDate)
   const performance = useMemo(
     () => performanceBetween(liveSeries, range.startDate, range.endDate, range.label),
     [liveSeries, range.endDate, range.label, range.startDate],
@@ -81,6 +89,7 @@ export function PortfolioHistory({
 
   function selectPreset(next: PerformancePreset) {
     setPreset(next)
+    setSelectedMonth(null)
     setCustomRange(null)
     setCustomOpen(false)
     setError(null)
@@ -130,7 +139,7 @@ export function PortfolioHistory({
       <header className="portfolio-history-header">
         <div>
           <h2 id="portfolio-history-title">{scopeLabel ? `${scopeLabel} · 历史收益` : '组合历史收益'}</h2>
-          <p>仅统计可投资组合；分组收益按账本资金流重算。</p>
+          <p>{scopeLabel ? '历史收益按当前分组和持仓成员重算。' : '可投资组合的收益、曲线和日历。'}</p>
         </div>
         {hasHistory && (
           <div className="portfolio-history-period num" aria-live="polite">
@@ -144,7 +153,7 @@ export function PortfolioHistory({
           <button
             key={item.value}
             type="button"
-            aria-pressed={!customRange && preset === item.value}
+            aria-pressed={!customRange && !selectedMonth && preset === item.value}
             className="history-range-button"
             onClick={() => selectPreset(item.value)}
           >
@@ -362,10 +371,13 @@ export function PortfolioHistory({
             summary={<><span>收益日历</span><small>日 / 月 / 年与当日明细 · 按需展开</small></>}
           >
             <ReturnsCalendar
+              key={`${scopeLabel ?? 'all'}:${selectedMonth ?? 'latest'}`}
               series={liveSeries}
               benchmark={activeBenchmark}
               todayKey={todayKey}
               liveDayReturn={liveDayReturn}
+              initialMonth={selectedMonth ?? undefined}
+              assetIds={assetIds}
             />
           </HashOpenDetails>
 

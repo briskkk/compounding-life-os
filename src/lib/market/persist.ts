@@ -194,13 +194,14 @@ export interface PriceObservation {
 export async function loadLatestPersistedQuotes(
   db: PrismaClient,
   symbols: string[],
+  options?: { before: Date; requirePrevious: true },
 ): Promise<Map<string, QuoteData>> {
   const uniqueSymbols = [...new Set(symbols)]
   if (uniqueSymbols.length === 0) return new Map()
   const rowsBySymbol = await Promise.all(uniqueSymbols.map(async (symbol) => ({
     symbol,
     rows: await db.priceBar.findMany({
-      where: { symbol, source: { not: 'SIMULATED' } },
+      where: { symbol, source: { not: 'SIMULATED' }, ...(options && { date: { lt: options.before } }) },
       orderBy: { date: 'desc' },
       take: 2,
       select: { date: true, close: true, source: true },
@@ -210,7 +211,7 @@ export async function loadLatestPersistedQuotes(
   const result = new Map<string, QuoteData>()
   for (const { symbol, rows } of rowsBySymbol) {
     const latest = rows[0]
-    if (!latest) continue
+    if (!latest || (options?.requirePrevious && rows.length < 2)) continue
     const price = Number(latest.close)
     const prevClose = Number(rows[1]?.close ?? latest.close)
     if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(prevClose) || prevClose <= 0) continue

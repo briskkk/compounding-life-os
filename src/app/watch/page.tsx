@@ -1,8 +1,11 @@
 // 看盘：当日组合收益曲线（分钟级）+ 实时估值摘要 + 近 30 日表现快照
 import { getWatchData, loadBenchmarkSeries } from '@/lib/queries'
 import { getSession } from '@/lib/session'
-import '@fontsource-variable/noto-serif-sc'
-import './daily-report.css'
+import { prisma } from '@/lib/db'
+import { scopedDb } from '@/lib/scoped'
+import { prepareStrategyDay } from '@/lib/engine/strategy-groups'
+import { loadStrategyDayQuotes } from '@/lib/strategy-day-quotes'
+import './strategy-groups.css'
 import { cnyRateFor } from '@/lib/market/fx'
 import { SetupScreen } from '@/components/ui'
 import { WatchClient, type WatchHolding, type StaticRow } from '@/components/watch-client'
@@ -23,7 +26,10 @@ export default async function WatchPage({
 }) {
   const [ctx, sp] = await Promise.all([getSession(), searchParams])
   if (!ctx) return <SetupScreen />
-  const watchData = await getWatchData(ctx)
+  const [watchData, assets] = await Promise.all([
+    getWatchData(ctx),
+    scopedDb(prisma, ctx).asset.findMany({ select: { id: true, strategyGroup: true } }),
+  ])
   if (!watchData) return <SetupScreen />
 
   const state = watchData.state
@@ -36,13 +42,17 @@ export default async function WatchPage({
     ? watchData.series.slice(-1)
     : watchData.series.slice(Math.max(0, firstSnapshotIndex - 1))
   // 只加载默认基准；看盘不再承担多基准和任意区间分析，完整比较进入复盘。
-  const benchmarkPoints = compactHistorySeries.length > 0
-    ? await loadBenchmarkSeries(
-      DEFAULT_BENCHMARK_SYMBOL,
-      new Date(new Date(`${snapshotRange.startDate}T00:00:00Z`).getTime() - 10 * 86400000),
-      now,
-    )
-    : []
+  const [benchmarkPoints, strategyQuotes] = await Promise.all([
+    compactHistorySeries.length > 0
+      ? loadBenchmarkSeries(
+        DEFAULT_BENCHMARK_SYMBOL,
+        new Date(new Date(`${snapshotRange.startDate}T00:00:00Z`).getTime() - 10 * 86400000),
+        now,
+      )
+      : [],
+    loadStrategyDayQuotes(state, now),
+  ])
+  const strategyDay = prepareStrategyDay(state, new Map(assets.map((asset) => [asset.id, asset.strategyGroup])), strategyQuotes, now)
   const benchmarkMeta = BENCHMARK_INDICES.find((item) => item.symbol === DEFAULT_BENCHMARK_SYMBOL)
   const benchmark: LoadedBenchmark | null = benchmarkMeta && benchmarkPoints.length >= 2
     ? { ...benchmarkMeta, points: benchmarkPoints }
@@ -92,7 +102,6 @@ export default async function WatchPage({
       tradingDate: quote?.tradingDate ?? null,
       source: quote?.source ?? null,
       fallbackValueCny: v.value,
-      costCny: v.costCny,
       priceSource: v.priceSource,
     }
   })
@@ -113,8 +122,6 @@ export default async function WatchPage({
           ? '按成本计值 · 无分时数据'
           : `${v.asset.cls === 'CASH' ? '现金' : '手工估值'} · 无分时数据`,
       valueCny: v.value,
-      unrealizedPnlCny: v.asset.cls === 'CASH' ? null : v.unrealized,
-      unrealizedPnlPct: v.unrealizedPct,
       priceSource: v.priceSource,
     })).filter((row) => Math.abs(row.valueCny) >= 0.01),
     ...(Math.abs(state.inTransit) >= 0.01 ? [{
@@ -123,8 +130,6 @@ export default async function WatchPage({
       name: '在途资产',
       note: `申购待确认 ${state.pendingFundPurchases.length} 笔 · 赎回待到账 ${state.pendingSettlements.length} 笔`,
       valueCny: state.inTransit,
-      unrealizedPnlCny: null,
-      unrealizedPnlPct: null,
       priceSource: 'FACE' as const,
       sourceLabel: '账本在途',
     }] : []),
@@ -132,8 +137,8 @@ export default async function WatchPage({
 
   return (
     <WatchClient
-      reportScope={ctx.userId ? { userId: ctx.userId, familyId: ctx.familyId } : null}
       holdings={holdings}
+      strategyDay={strategyDay}
       staticValueCny={staticValueCny}
       staticInvestableValueCny={staticInvestableValueCny}
       staticRows={staticRows}

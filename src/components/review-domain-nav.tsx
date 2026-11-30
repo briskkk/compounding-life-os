@@ -5,6 +5,7 @@ import {
   reviewDateOf,
   reviewMonthOf,
   reviewPeriodFrom,
+  reviewPerformanceQuery,
   reviewQueryString,
   reviewScopeOf,
   reviewStepFrom,
@@ -19,7 +20,7 @@ const REVIEW_DOMAIN_VIEWS: Array<{ key: ReviewDomainView; label: string }> = [
   { key: 'month-close', label: '月结中心' },
   { key: 'cyclical', label: '周期复盘' },
   { key: 'returns', label: '收益历史' },
-  { key: 'group-review', label: '分类复盘' },
+  { key: 'group-review', label: '分组复盘' },
   { key: 'history', label: '长期复盘' },
   { key: 'decisions', label: '决策库' },
 ]
@@ -52,8 +53,9 @@ export function reviewWorkspaceContext(params: ReviewWorkspaceParams): ReviewWor
  * 月结中心按月份打开；周期复盘保留日 / 周 / 月 / 季度身份；
  * 收益历史、长期复盘与决策库沿用月份，便于回到同一段时期。
  */
-export function reviewDomainHref(view: ReviewDomainView, context: ReviewWorkspaceContext): string {
+function reviewDomainHref(view: ReviewDomainView, context: ReviewWorkspaceContext, performance?: Record<string, string>): string {
   const carried = reviewContextQuery(context)
+  const month: Record<string, string> = carried.month ? { month: carried.month } : {}
   const cyclical: Record<string, string> = { ...carried }
   if (context.period !== 'THIS_MONTH') cyclical.period = context.period
   if (context.step !== 'outcome') cyclical.step = context.step
@@ -63,9 +65,9 @@ export function reviewDomainHref(view: ReviewDomainView, context: ReviewWorkspac
     case 'cyclical':
       return `/review${reviewQueryString(cyclical)}`
     case 'returns':
-      return `/review/returns${reviewQueryString(carried.month ? { month: carried.month } : {})}`
+      return `/review/returns${reviewQueryString(performance ?? month)}`
     case 'group-review':
-      return `/review/groups${reviewQueryString(carried.month ? { month: carried.month } : {})}`
+      return `/review/groups${reviewQueryString(performance ?? month)}`
     case 'history':
       return `/review/history${reviewQueryString({ ...(carried.month ? { month: carried.month } : {}), ...(context.scope ? { scope: context.scope } : {}) })}`
     case 'decisions':
@@ -75,12 +77,15 @@ export function reviewDomainHref(view: ReviewDomainView, context: ReviewWorkspac
 
 export function ReviewDomainNav({ active, params }: { active: ReviewDomainView; params: ReviewWorkspaceParams }) {
   const context = reviewWorkspaceContext(params)
+  const performance = active === 'returns' || active === 'group-review'
+    ? reviewPerformanceQuery(params)
+    : active === 'cyclical' && context.period === 'THIS_WEEK' ? { period: context.period } : undefined
   return (
     <nav className="workflow-domain-nav" aria-label="复盘视图">
       {REVIEW_DOMAIN_VIEWS.map((view) => (
         <Link
           key={view.key}
-          href={reviewDomainHref(view.key, context)}
+          href={reviewDomainHref(view.key, context, performance)}
           prefetch={false}
           aria-current={view.key === active ? 'page' : undefined}
           className={cx(view.key === active && 'is-active')}

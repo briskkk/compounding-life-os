@@ -23,7 +23,7 @@ export interface DayDetail {
   point: PerformanceCurvePoint
 }
 
-export function ReturnsDayDialog({ detail, onClose }: { detail: DayDetail | null; onClose: () => void }) {
+export function ReturnsDayDialog({ detail, onClose, assetIds }: { detail: DayDetail | null; onClose: () => void; assetIds?: string[] }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const [txs, setTxs] = useState<CalendarDayTransaction[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -40,7 +40,7 @@ export function ReturnsDayDialog({ detail, onClose }: { detail: DayDetail | null
     let cancelled = false
     setTxs(null)
     setError(null)
-    getCalendarDayTransactions(detail.date).then((result) => {
+    getCalendarDayTransactions(detail.date, assetIds).then((result) => {
       if (cancelled) return
       if (result.ok) setTxs(result.txs)
       else setError(result.error)
@@ -48,7 +48,7 @@ export function ReturnsDayDialog({ detail, onClose }: { detail: DayDetail | null
       if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
     })
     return () => { cancelled = true }
-  }, [detail])
+  }, [detail, assetIds])
 
   const point = detail?.point ?? null
   const gaps = point?.valuationGaps ?? []

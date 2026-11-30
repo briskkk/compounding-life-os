@@ -1,3 +1,6 @@
+import { isInvestableAsset } from '@/lib/asset-classification'
+import type { EngineState } from '@/lib/queries'
+
 export const UNASSIGNED_STRATEGY = '未分组'
 
 export function strategyName(value: string | null | undefined): string {
@@ -50,4 +53,25 @@ export function buildStrategyDrift(
     rows,
     outOfRangeCount: targets.length > 0 ? rows.filter((row) => row.status !== 'IN_RANGE').length : 0,
   }
+}
+
+/** 结构分析与配置目标使用同一权重口径；另列已确认持仓市值。 */
+export function buildPortfolioStrategyAllocation(
+  state: Pick<EngineState, 'valued' | 'pendingFundPurchases' | 'redemptionInTransit'>,
+  strategyByAsset: ReadonlyMap<string, string>,
+  targets: StrategyTargetInput[],
+) {
+  const heldAmounts = new Map<string, number>()
+  const current = state.valued
+    .filter((position) => isInvestableAsset(position.asset) && position.investable > 0.005)
+    .map((position) => {
+      const name = strategyName(strategyByAsset.get(position.assetId))
+      heldAmounts.set(name, (heldAmounts.get(name) ?? 0) + position.investable)
+      return { name, amount: position.investable }
+    })
+  for (const pending of state.pendingFundPurchases) {
+    current.push({ name: strategyName(strategyByAsset.get(pending.assetId)), amount: pending.amount })
+  }
+  if (state.redemptionInTransit > 0) current.push({ name: UNASSIGNED_STRATEGY, amount: state.redemptionInTransit })
+  return { ...buildStrategyDrift(current, targets), heldAmounts }
 }

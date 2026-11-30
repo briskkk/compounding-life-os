@@ -1,3 +1,5 @@
+import { performancePresetOf } from './engine/period-performance'
+
 // 复盘域共享上下文：月份、日期、长期复盘范围和周期复盘步骤都只从 URL 读取，
 // 这样「月结中心 / 周期复盘 / 收益历史 / 长期复盘 / 决策库」之间切换时不会丢失当前周期，
 // 页面之间也不通过客户端状态互相耦合。纯函数，便于单测覆盖深链规则。
@@ -54,7 +56,7 @@ export function reviewPeriodFrom(value?: string): ReviewPeriod {
 }
 
 export function reviewMonthOf(value?: string): string | null {
-  return value && REVIEW_MONTH_PATTERN.test(value) ? value : null
+  return typeof value === 'string' && REVIEW_MONTH_PATTERN.test(value) ? value : null
 }
 
 export function reviewDateOf(value?: string): string | null {
@@ -88,6 +90,20 @@ export function reviewQueryString(query: Record<string, string>): string {
   const params = new URLSearchParams(query)
   const value = params.toString()
   return value ? `?${value}` : ''
+}
+
+export function strategyScopeName(value?: string): string | undefined {
+  return typeof value === 'string' && value.startsWith('strategy:') ? value.slice('strategy:'.length) || undefined : undefined
+}
+
+export function reviewPerformanceQuery({ scope, period, month }: Pick<ReviewWorkspaceQuery, 'scope' | 'period' | 'month'>): Record<string, string> {
+  const query: Record<string, string> = {}
+  const preset = performancePresetOf(period)
+  const validMonth = reviewMonthOf(month)
+  if (scope && strategyScopeName(scope)) query.scope = scope
+  if (preset) query.period = preset
+  if (validMonth && (!preset || preset === 'THIS_MONTH')) query.month = validMonth
+  return query
 }
 
 /**

@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation'
 
-export default function InvestmentDailyPage() {
-  redirect('/watch?report=1')
+export default function LegacyInvestmentDailyPage() {
+  redirect('/watch')
 }
