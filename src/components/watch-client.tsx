@@ -15,7 +15,7 @@ import {
   type HoldingSort,
   type HoldingSortKey,
 } from '@/lib/engine/holding-sort'
-import { dateKeyAt, seriesTradingDate, summarizeValuationDate } from '@/lib/engine/watch-market'
+import { dateKeyAt, seriesTradingDate } from '@/lib/engine/watch-market'
 import type { IntradaySeries } from '@/lib/market/intraday'
 import { Panel, ScopeLabel } from './ui'
 import { IntradayChart } from './charts'
@@ -30,14 +30,6 @@ import {
   parseWatchSort,
   type WatchClassFilter,
 } from '@/lib/engine/watch-filter'
-import {
-  performanceBetween,
-  performancePresetRange,
-  upsertPerformancePoint,
-  type PerformancePoint,
-} from '@/lib/engine/period-performance'
-import { alignBenchmark, type LoadedBenchmark } from '@/lib/engine/benchmark'
-import { riskMetrics } from '@/lib/engine/risk'
 import { TableScroll } from './table-scroll'
 import { SortHeader } from './sort-header'
 import { attributionDateKey, liveQuoteAttribution } from '@/lib/engine/portfolio-day'
@@ -104,28 +96,20 @@ export function WatchClient({
   staticValueCny,
   staticInvestableValueCny,
   staticRows,
-  historySeries,
-  currentContributions,
   initialSort,
   initialQuery,
   initialClass,
   initialOnlyExcluded,
-  benchmark,
-  historyHasGap,
 }: {
   holdings: WatchHolding[]
   strategyDay: StrategyDayInput
   staticValueCny: number
   staticInvestableValueCny: number
   staticRows: StaticRow[]
-  historySeries: PerformancePoint[]
-  currentContributions: number
   initialSort: HoldingSort
   initialQuery: string
   initialClass: WatchClassFilter
   initialOnlyExcluded: boolean
-  benchmark: LoadedBenchmark | null
-  historyHasGap: boolean
 }) {
   const [seriesMap, setSeriesMap] = useState<Map<string, IntradaySeries>>(new Map())
   const [quotes, setQuotes] = useState<Map<string, QuoteLite>>(new Map())
@@ -436,39 +420,6 @@ export function WatchClient({
     () => rows.reduce((sum, row) => sum + row.valueCny, 0) + staticInvestableValueCny,
     [rows, staticInvestableValueCny],
   )
-  // 估值日按北京归属日聚合：同一格里既有 A 股当日场次，也有归属当天的美股场次。
-  // 存在归属北京明天的进行中场次时（北京晚间 21:30 后），实时点不落格，
-  // 否则会把明天的场次提前写进今天的财富轨迹与日历。
-  const liveValuation = useMemo(
-    () => summarizeValuationDate(rows.map((row) => ({ tradingDate: row.attributionDate, valueCny: row.valueCny }))),
-    [rows],
-  )
-  const livePerformancePoint = useMemo(() => liveValuation == null || liveValuation.date !== todayKey ? null : ({
-    date: liveValuation.date,
-    netWorth: liveInvestableValue,
-    contributions: currentContributions,
-    valuationStatus: liveValuation.coverage >= 0.999999 ? 'LIVE' as const : 'PARTIAL' as const,
-    valuationCoverage: liveValuation.coverage,
-    latestValuationDate: liveValuation.date,
-    valuationGaps: [],
-  }), [currentContributions, liveInvestableValue, liveValuation, todayKey])
-
-  const historySummary = useMemo(() => {
-    const series = upsertPerformancePoint(historySeries, livePerformancePoint)
-    const range = performancePresetRange('LAST_30_DAYS', new Date(`${todayKey}T12:00:00+08:00`), series[0]?.date)
-    const performance = performanceBetween(series, range.startDate, range.endDate, range.label)
-    const risk = riskMetrics(performance.curve)
-    const benchmarkCurve = benchmark
-      ? alignBenchmark(performance.curve.map((point) => point.date), benchmark.points)
-      : []
-    const validBenchmark = benchmarkCurve.filter((value): value is number => value != null)
-    return {
-      performance,
-      maxDrawdown: risk.maxDrawdown,
-      benchmarkPct: validBenchmark.length > 1 ? validBenchmark.at(-1) ?? null : null,
-    }
-  }, [benchmark, historySeries, livePerformancePoint, todayKey])
-
   // 表格行 = 有行情的标的 + 常量计值项（现金/手工估值/在途）。
   // 常量计值项固定列在行情标的之后。
   const allRows = useMemo(() => [
@@ -495,17 +446,6 @@ export function WatchClient({
     const pinned = shownRows.filter((row) => !row.sortable)
     return [...sortHoldings(sortable, sort), ...pinned]
   }, [shownRows, sort])
-
-  const dailyLeaders = useMemo(() => {
-    let best: (typeof rows)[number] | null = null
-    let worst: (typeof rows)[number] | null = null
-    for (const row of rows) {
-      if (!row.currentPortfolioDay || row.dayPnlCny == null) continue
-      if (best == null || row.dayPnlCny > (best.dayPnlCny ?? Number.NEGATIVE_INFINITY)) best = row
-      if (worst == null || row.dayPnlCny < (worst.dayPnlCny ?? Number.POSITIVE_INFINITY)) worst = row
-    }
-    return { best, worst }
-  }, [rows])
 
   const classCounts = useMemo(() => {
     const counts = new Map<WatchClassFilter, number>()
@@ -593,59 +533,6 @@ export function WatchClient({
               </div>
             )}
           </div>
-        </div>
-
-        <div className="watch-context">
-          <aside className="watch-attention" aria-labelledby="watch-attention-title">
-            <div className="watch-panel-heading">
-              <h2 id="watch-attention-title">今天需要留意</h2>
-              <Link href="/review?period=THIS_MONTH">复盘本月 →</Link>
-            </div>
-            {dailyLeaders.best ? (
-              <div className="watch-attention-item">
-                <span>贡献最多</span>
-                <strong>{dailyLeaders.best.name}</strong>
-                <b className={cx('num', (dailyLeaders.best.dayPnlCny ?? 0) >= 0 ? 'text-up' : 'text-down')}>
-                  {fmtCNY(dailyLeaders.best.dayPnlCny ?? 0, { sign: true })}
-                </b>
-              </div>
-            ) : <p className="watch-attention-empty">今日暂无可比较的持仓贡献。</p>}
-            {dailyLeaders.worst && (dailyLeaders.worst.dayPnlCny ?? 0) < 0 && (
-              <div className="watch-attention-item">
-                <span>拖累最多</span>
-                <strong>{dailyLeaders.worst.name}</strong>
-                <b className="num text-down">{fmtCNY(dailyLeaders.worst.dayPnlCny ?? 0, { sign: true })}</b>
-              </div>
-            )}
-          </aside>
-          <section className="watch-history-snapshot" aria-labelledby="watch-history-title">
-            <div className="watch-panel-heading">
-              <h2 id="watch-history-title">近 30 日表现</h2>
-              <Link href="/review/returns">打开收益历史 →</Link>
-            </div>
-            <p>{historySummary.performance.startDate ?? '—'} — {historySummary.performance.endDate ?? '—'}</p>
-            {historyHasGap && <Link href="/health" className="text-xs text-amber">历史收盘数据有缺口 →</Link>}
-            <div className="watch-history-metrics">
-              <div>
-                <span>组合 TWR</span>
-                <strong className={cx('num', historySummary.performance.pct == null ? 'text-ink-faint' : historySummary.performance.pct >= 0 ? 'text-up' : 'text-down')}>
-                  {fmtPct(historySummary.performance.pct, { sign: true })}
-                </strong>
-              </div>
-              <div>
-                <span>同期{benchmark?.label ?? '基准'}</span>
-                <strong className={cx('num', historySummary.benchmarkPct == null ? 'text-ink-faint' : historySummary.benchmarkPct >= 0 ? 'text-up' : 'text-down')}>
-                  {fmtPct(historySummary.benchmarkPct, { sign: true })}
-                </strong>
-              </div>
-              <div>
-                <span>最大回撤</span>
-                <strong className={cx('num', historySummary.maxDrawdown == null ? 'text-ink-faint' : 'text-down')}>
-                  {fmtPct(historySummary.maxDrawdown)}
-                </strong>
-              </div>
-            </div>
-          </section>
         </div>
       </section>
 

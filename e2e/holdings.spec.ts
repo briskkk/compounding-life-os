@@ -267,27 +267,25 @@ test('看盘页：归属日不是北京今天时，当日盈亏显示「—」�
   const row = watchRows(page).filter({ hasText: '110022' }).first()
   await expect(row).toBeVisible()
   await expect(page.getByRole('link', { name: /\d+ 项未计入今日盈亏/ })).toHaveAttribute('href', '#watch-valuation')
-  const attribution = row.locator('td').nth(7)
+  const attribution = row.locator('td').nth(6)
   await expect(attribution.locator('time')).toHaveText('2026-09-14')
   await expect(attribution.getByText('未计入', { exact: true })).toBeVisible()
   await expect(row.locator('td').nth(1)).toHaveText('—')
-  await expect(row.locator('td').nth(2)).toHaveText(/^[+-]¥/)
-  await expect(row.locator('td').nth(6)).toHaveText(/^¥\d/)
+  await expect(row.locator('td').nth(2)).toHaveText(/^¥/)
+  await expect(row.locator('td').nth(5)).toHaveText(/^¥\d/)
   await expect(row.locator('td').last()).not.toContainText(' · ')
   await page.getByRole('button', { name: '未计入今日盈亏' }).click()
   await expect(row).toBeVisible()
 })
 
-test('看盘页：总资产与近 30 日快照同页可读，完整历史进入复盘', async ({ page }) => {
+test('看盘页：可投资组合估值保留，历史分析由复盘承接', async ({ page }) => {
   await page.goto('/watch')
 
   await expect(page.locator('#watch-valuation header')).toContainText('可投资组合')
 
-  const history = page.getByRole('region', { name: /近 30 日表现/ })
-  await expect(history.getByText('组合 TWR', { exact: true })).toBeVisible()
-  await expect(history.getByText(/同期沪深300/).first()).toBeVisible()
-  await expect(history.getByText('最大回撤', { exact: true })).toBeVisible()
-  await expect(history.getByRole('link', { name: '打开收益历史 →' })).toHaveAttribute('href', '/review/returns')
+  await expect(page.getByRole('region', { name: '近 30 日表现' })).toHaveCount(0)
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '复盘' }).click()
+  await expect(page.getByRole('link', { name: '收益历史', exact: true })).toHaveAttribute('href', /\/review\/returns/)
   await expect(page.locator('#history-chart, #history-calendar')).toHaveCount(0)
 })
 

@@ -110,7 +110,7 @@ test('今日买入与清仓：账户、持仓、看盘、总览、导出及移�
     await page.goto(`/watch?q=${symbol}`)
     const closedRow = page.getByTestId('watch-row').filter({ hasText: name })
     await expect(closedRow.getByRole('cell').nth(1)).toContainText(amountText(closedPnl))
-    await expect(closedRow.getByRole('cell').nth(2)).toHaveText('+¥0.00')
+    await expect(closedRow.getByRole('cell').nth(2)).toHaveText('¥0.00')
   } finally {
     await db.transaction.deleteMany({ where: { accountId: account.id } })
     await db.account.delete({ where: { id: account.id } })

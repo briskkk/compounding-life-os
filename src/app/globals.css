@@ -2488,24 +2488,15 @@ button.returns-cal-cell:hover {
 
 .watch-monitor-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(300px, 28%, 380px);
+  grid-template-columns: minmax(0, 1fr);
   border: 1px solid var(--color-line);
   border-radius: var(--terminal-radius);
   background: var(--color-panel);
 }
 
-.watch-chart-panel,
-.watch-context {
+.watch-chart-panel {
   min-width: 0;
   padding: clamp(1rem, 1.6vw, 1.5rem);
-}
-
-.watch-context {
-  display: grid;
-  align-content: start;
-  gap: 1.5rem;
-  border-radius: 0 var(--terminal-radius) var(--terminal-radius) 0;
-  background: var(--surface-1);
 }
 
 .watch-panel-heading {
@@ -2584,61 +2575,6 @@ button.returns-cal-cell:hover {
   min-height: 28px;
 }
 
-.watch-attention-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 0.15rem 0.55rem;
-  margin-top: 0.8rem;
-}
-
-.watch-attention-item span {
-  grid-column: 1 / -1;
-  color: var(--color-ink-faint);
-  font-size: 12px;
-}
-
-.watch-attention-item strong {
-  font-size: 13px;
-  font-weight: 550;
-  overflow-wrap: anywhere;
-}
-
-.watch-attention-item b {
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.watch-attention-empty,
-.watch-history-snapshot p {
-  margin-top: 0.35rem;
-  color: var(--color-ink-faint);
-  font-size: 12px;
-}
-
-.watch-history-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-top: 0.65rem;
-  gap: 0.5rem;
-}
-
-.watch-history-metrics span,
-.watch-history-metrics strong {
-  display: block;
-}
-
-.watch-history-metrics span {
-  color: var(--color-ink-faint);
-  font-size: 12px;
-}
-
-.watch-history-metrics strong {
-  margin-top: 0.15rem;
-  font-size: clamp(1rem, 1.45vw, 1.35rem);
-  font-weight: 650;
-}
-
 .watch-table-foot {
   justify-content: space-between;
   gap: 1rem;
@@ -2669,24 +2605,6 @@ button.returns-cal-cell:hover {
   border-radius: var(--radius-sm);
   padding: 0.35rem 0.7rem;
   color: var(--color-accent);
-}
-
-@media (max-width: 1024px) {
-  .watch-monitor-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .watch-context {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    border-radius: 0 0 var(--terminal-radius) var(--terminal-radius);
-  }
-}
-
-@media (max-width: 640px) {
-  .watch-context {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 1.25rem;
-  }
 }
 
 @media (max-width: 760px) {

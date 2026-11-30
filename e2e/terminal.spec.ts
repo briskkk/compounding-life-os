@@ -191,13 +191,20 @@ test('看盘页：首屏是今日工作台，历史分析进入复盘', async ({
   await expect(page.getByRole('region', { name: '分组当日表现' })).toBeVisible()
   await expect(page.getByRole('region', { name: '行情数据状态' })).toHaveCount(0)
   await expect(page.getByLabel('今日估值摘要')).toHaveCount(0)
-  await expect(today.getByRole('complementary', { name: '今天需要留意' })).toBeVisible()
-  await expect(today.getByRole('link', { name: '复盘本月 →' })).toHaveAttribute('href', '/review?period=THIS_MONTH')
-  await expect(today.getByRole('region', { name: '近 30 日表现' }).getByRole('link', { name: '打开收益历史 →' }))
-    .toHaveAttribute('href', '/review/returns')
+  await expect(today.getByRole('complementary', { name: '今天需要留意' })).toHaveCount(0)
+  await expect(today.getByRole('region', { name: '近 30 日表现' })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: '组合历史收益' })).toHaveCount(0)
-  await page.setViewportSize({ width: 1280, height: 800 })
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((value) => document.documentElement.dataset.theme = value, theme)
+    for (const width of [560, 800, 1280, 1440, 1600, 1920]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect.poll(() => today.evaluate((panel) => {
+        const chart = panel.querySelector('.watch-chart-panel')!
+        return panel.getBoundingClientRect().width - chart.getBoundingClientRect().width
+      })).toBeLessThan(4)
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    }
+  }
 })
 
 test('收益历史：支持预设周期、自定义日期、曲线与收益日历', async ({ page }) => {

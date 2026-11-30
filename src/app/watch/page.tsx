@@ -1,5 +1,5 @@
-// 看盘：当日组合收益曲线（分钟级）+ 实时估值摘要 + 近 30 日表现快照
-import { getWatchData, loadBenchmarkSeries } from '@/lib/queries'
+// 看盘：当日组合收益曲线（分钟级）、分组表现与实时估值
+import { loadEngineState } from '@/lib/queries'
 import { getSession } from '@/lib/session'
 import { prisma } from '@/lib/db'
 import { scopedDb } from '@/lib/scoped'
@@ -14,8 +14,6 @@ import { dailyTradeActivities, hasDailyPositionActivity, isCurrentDailyTrade, tr
 import { positionKey } from '@/lib/engine/ledger'
 import { parseWatchClassFilter, parseWatchSort } from '@/lib/engine/watch-filter'
 import { isPortfolioAssetClass } from '@/lib/asset-classification'
-import { BENCHMARK_INDICES, DEFAULT_BENCHMARK_SYMBOL, type LoadedBenchmark } from '@/lib/engine/benchmark'
-import { performancePresetRange } from '@/lib/engine/period-performance'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,37 +24,14 @@ export default async function WatchPage({
 }) {
   const [ctx, sp] = await Promise.all([getSession(), searchParams])
   if (!ctx) return <SetupScreen />
-  const [watchData, assets] = await Promise.all([
-    getWatchData(ctx),
+  const [state, assets] = await Promise.all([
+    loadEngineState(ctx),
     scopedDb(prisma, ctx).asset.findMany({ select: { id: true, strategyGroup: true } }),
   ])
-  if (!watchData) return <SetupScreen />
-
-  const state = watchData.state
-  const { settledStatus, settledGapCount } = watchData.settlement
   const rates = { USDCNY: state.currencyRates.USD, HKDCNY: state.currencyRates.HKD }
   const now = new Date()
-  const snapshotRange = performancePresetRange('LAST_30_DAYS', now)
-  const firstSnapshotIndex = watchData.series.findIndex((point) => point.date >= snapshotRange.startDate)
-  const compactHistorySeries = firstSnapshotIndex === -1
-    ? watchData.series.slice(-1)
-    : watchData.series.slice(Math.max(0, firstSnapshotIndex - 1))
-  // 只加载默认基准；看盘不再承担多基准和任意区间分析，完整比较进入复盘。
-  const [benchmarkPoints, strategyQuotes] = await Promise.all([
-    compactHistorySeries.length > 0
-      ? loadBenchmarkSeries(
-        DEFAULT_BENCHMARK_SYMBOL,
-        new Date(new Date(`${snapshotRange.startDate}T00:00:00Z`).getTime() - 10 * 86400000),
-        now,
-      )
-      : [],
-    loadStrategyDayQuotes(state, now),
-  ])
+  const strategyQuotes = await loadStrategyDayQuotes(state, now)
   const strategyDay = prepareStrategyDay(state, new Map(assets.map((asset) => [asset.id, asset.strategyGroup])), strategyQuotes, now)
-  const benchmarkMeta = BENCHMARK_INDICES.find((item) => item.symbol === DEFAULT_BENCHMARK_SYMBOL)
-  const benchmark: LoadedBenchmark | null = benchmarkMeta && benchmarkPoints.length >= 2
-    ? { ...benchmarkMeta, points: benchmarkPoints }
-    : null
   const mergedPositions = mergePositionsByAsset(state.valued.filter((position) => isPortfolioAssetClass(position.asset.cls)))
   // 报价冷启动可能仍是上一交易日。预先带上当前窗口内各场交易调整，供客户端新报价按日匹配。
   const assetsById = new Map(state.assets.map((asset) => [asset.id, asset]))
@@ -142,22 +117,10 @@ export default async function WatchPage({
       staticValueCny={staticValueCny}
       staticInvestableValueCny={staticInvestableValueCny}
       staticRows={staticRows}
-      historySeries={compactHistorySeries.map((point) => ({
-        date: point.date,
-        netWorth: point.investable,
-        contributions: point.contributions,
-        valuationStatus: point.valuationStatus,
-        valuationCoverage: point.valuationCoverage,
-        latestValuationDate: point.latestValuationDate,
-        valuationGaps: point.valuationGaps,
-      }))}
-      currentContributions={watchData.currentContributions}
       initialSort={parseWatchSort(sp.sort)}
       initialQuery={sp.q ?? ''}
       initialClass={parseWatchClassFilter(sp.cls)}
       initialOnlyExcluded={sp.excl === '1'}
-      benchmark={benchmark}
-      historyHasGap={settledStatus === 'PARTIAL' || settledStatus === 'NO_UPDATE' || settledGapCount > 0}
     />
   )
 }
