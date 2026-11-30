@@ -201,8 +201,8 @@ export interface PendingSettlement {
  * 净资产口径：份额在申报日已扣减、现金腿尚未生效，中间的差值即在途资金，
  * 由调用方（估值/快照）按当日汇率折人民币后并入总资产与可自由投资。
  */
-export function pendingSettlementsAt(txs: LedgerTx[], asOf: Date): PendingSettlement[] {
-  const cutoff = endOfDay(asOf).getTime()
+export function pendingSettlementsAt(txs: LedgerTx[], asOf: Date, exactTime = false): PendingSettlement[] {
+  const cutoff = (exactTime ? asOf : endOfDay(asOf)).getTime()
   const byId = new Map(txs.map((t) => [t.id, t] as const))
   const result: PendingSettlement[] = []
   for (const leg of txs) {
@@ -241,8 +241,8 @@ export interface PendingFundPurchase {
  * 申购待确认是账本中的 BUY 事件派生视图：不猜净值或份额，仅以已划出申购金额保持财富守恒。
  * 官方净值确认后，原流水被冲正并替换为有份额的正式 BUY，本派生项自然消失。
  */
-export function pendingFundPurchasesAt(txs: LedgerTx[], asOf: Date): PendingFundPurchase[] {
-  const cutoff = endOfDay(asOf).getTime()
+export function pendingFundPurchasesAt(txs: LedgerTx[], asOf: Date, exactTime = false): PendingFundPurchase[] {
+  const cutoff = (exactTime ? asOf : endOfDay(asOf)).getTime()
   return txs
     .filter((tx) => (
       !tx.voidedAt

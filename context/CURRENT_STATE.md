@@ -28,6 +28,8 @@ last_verified: 2026-11-28
 
 ## 最近完成
 
+- 桌面自选日报输入（2026-11-30，本地）：新增只读会话接口 `/api/desktop/daily-report-snapshot`。指定日期按家庭作用域读取账本、行情及汇率，回放场次起末持仓并提供相邻两场美股。客户端按市场交易日或北京归属日重算收益与排名。自选日期暂不含分钟序列。
+
 - 躺平居士数据接口（2026-11-28，已部署）：新增 `GET /api/creator/v1/daily-snapshots`，按固定账户的可投资资产范围、北京日期和截点重放正式账本/历史行情，返回首日/普通日、休市/待估值状态及可重取的内容版本；缺证据不发布 ready。采用独立配置的可撤销哈希凭证，授权人须保持 OWNER/ADMIN，拒绝普通会话/全局 Key 与跨配置、跨家庭访问；只返回公开简称/操作别名，统一 private/no-store。无 schema、财务或快照写入；应用版本 `a8b17c7` 已推送部署，真实导出仍默认关闭，尚未配置生产起始日/凭证。[接口、评审与计划](../docs/creator-daily-snapshots.md) · [虚构联调响应](../docs/creator-daily-snapshots.examples.json) · [发布记录](../docs/releases/2026-11-28-creator-daily-snapshots.md)。
   - 验证：本机772项单测、生产构建、209项完整隔离浏览器回归、UTC/纽约时区定向测试通过；远端 unit 756项/build/postgres-contract/e2e 209项全通过。公网 creator401/no-store、原日报真实会话200/注销401、账本与备份摘要一致及审计链通过，临时会话已撤销。
 

@@ -2,7 +2,8 @@ import { test, expect } from '@playwright/test'
 import { PrismaClient } from '@prisma/client'
 import path from 'node:path'
 
-const routes = ['/api/desktop/glance', '/api/desktop/tasks', '/api/desktop/daily-report']
+const rawReport = '/api/desktop/daily-report-snapshot'
+const routes = ['/api/desktop/glance', '/api/desktop/tasks', '/api/desktop/daily-report', rawReport]
 
 test('桌面接口 Cookie 契约及禁止全局 Key', async ({ request, playwright }) => {
   for (const route of routes) {
@@ -31,6 +32,7 @@ test('Bearer 会话独立待办、切换家庭与服务端注销', async ({ play
   const db = new PrismaClient({ datasourceUrl: `file:${path.resolve('prisma/e2e.db')}` })
   const email = `desktop-e2e-${Date.now()}@test.local`
   const familyIds: string[] = []
+  const reportSymbol = 'USDLYSNAP'
   let userId: string | undefined
   try {
     const registration = await client.post('/api/auth/register', { data: { email, password: 'desktop-e2e-password' } })
@@ -61,6 +63,35 @@ test('Bearer 会话独立待办、切换家庭与服务端注销', async ({ play
         netWorth: { netWorth: 0, investable: 0, dayPnl: null, dayPct: null },
         valuation: { status: 'UNAVAILABLE', asOfDate: null, quoteAsOf: null, syncedAt: expect.any(String), coveragePct: null },
       })
+      const account = await db.account.create({ data: { familyId: familyIds[0], name: '日报历史证券', type: 'BROKERAGE' } })
+      const asset = await db.asset.create({ data: {
+        familyId: familyIds[0], symbol: reportSymbol, name: '跨午夜美股', cls: 'STOCK', currency: 'USD',
+      } })
+      await db.transaction.createMany({ data: [
+        { type: 'BUY', occurredAt: new Date('2020-11-25T14:45:00Z'), quantity: 10, price: 10 },
+        { type: 'BUY', occurredAt: new Date('2020-11-27T16:50:00Z'), quantity: 1, price: 11 },
+        { type: 'SELL', occurredAt: new Date('2020-11-30T15:00:00Z'), quantity: 11, price: 12 },
+      ].map((row) => ({ ...row, type: row.type as 'BUY' | 'SELL', accountId: account.id, assetId: asset.id, familyId: familyIds[0] })) })
+      await db.priceBar.createMany({ data: [
+        { date: new Date('2020-11-25T00:00:00Z'), close: 10 },
+        { date: new Date('2020-11-27T00:00:00Z'), close: 12 },
+      ].map((row) => ({ ...row, symbol: reportSymbol, source: 'TEST-CLOSE' })) })
+      const historical = await bearer.get(`${rawReport}?date=2020-11-27&familyId=untrusted`)
+      expect(historical.status()).toBe(200)
+      expect(await historical.json()).toMatchObject({
+        ok: true, scope: taskData.scope, snapshot: {
+          date: '2020-11-27',
+          assets: [{
+            id: asset.id, us: true,
+            sessions: [
+              { day: '2020-11-26', startQty: 10, endQty: 10, previousClose: 10, close: null },
+              { day: '2020-11-27', startQty: 10, endQty: 11, previousClose: 10, close: 12 },
+            ],
+            operations: [{ exchangeDay: '2020-11-27', beijingDay: '2020-11-28', type: 'BUY', quantity: 1 }],
+          }],
+        },
+      })
+      expect((await bearer.get(`${rawReport}?date=2020-02-31`)).status()).toBe(400)
       const second = await bearer.post('/api/family', { data: { name: '桌面契约乙家' } })
       expect(second.status()).toBe(200)
       familyIds.push((await second.json()).familyId)
@@ -75,6 +106,7 @@ test('Bearer 会话独立待办、切换家庭与服务端注销', async ({ play
     const user = userId ? { id: userId } : await db.user.findUnique({ where: { email } })
     if (user) await db.session.deleteMany({ where: { userId: user.id } })
     await db.familySpace.deleteMany({ where: { id: { in: familyIds } } })
+    await db.priceBar.deleteMany({ where: { symbol: reportSymbol } })
     if (user) await db.user.delete({ where: { id: user.id } })
     await db.$disconnect()
     await client.dispose()
