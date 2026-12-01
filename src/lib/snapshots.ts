@@ -1,6 +1,6 @@
 // 财富轨迹快照：按日回放账本 + 历史行情估值 + 负债余额 + 净投入，落库为 Snapshot 行
 import type { Prisma, PrismaClient } from '@prisma/client'
-import { foldTransactions, foldTransactionsAt, pendingFundPurchasesAt, pendingSettlementsAt, roundMoney, type LedgerTx } from './engine/ledger'
+import { createHistoricalValuationReplay, isSettlementPendingAt, pendingFundPurchaseCandidates, pendingSettlementCandidates, roundMoney, type LedgerTx } from './engine/ledger'
 import { valuePositions } from './engine/valuation'
 import { totalLiabilities, type LiabilityEntryInput } from './engine/liabilities'
 import { cumulativeContributions, dailyNetFlows } from './engine/attribution'
@@ -10,7 +10,7 @@ import { cnyRateFor, fxRateAtFactory } from './market/fx'
 import { isPortfolioAssetClass } from './asset-classification'
 import type { ValuationGap, ValuationStatus } from './engine/valuation-status'
 import { fundConfirmationDate, isQdiiFund } from './engine/fund-order'
-import { dateKeyAt } from './engine/watch-market'
+import { beijingDayEnd, dateKeyAt } from './engine/watch-market'
 import { tradingDayCutoff, tradingMarketClosed } from './engine/trading-day'
 import { assetTracksGoldBenchmark } from './market/gold'
 
@@ -89,11 +89,15 @@ export function computeWealthSeries(
     }
   }
   const money = market ? roundMoney : Math.round
+  const valuationPositionsAt = createHistoricalValuationReplay(txs)
+  const purchases = pendingFundPurchaseCandidates(txs)
+  const settlements = pendingSettlementCandidates(txs)
 
   return dates.map((date, i) => {
     const valuationDate = date.toISOString().slice(0, 10)
-    const cutoff = market ? tradingDayCutoff(valuationDate) : date
-    const positions = market ? foldTransactionsAt(txs, cutoff) : foldTransactions(txs, date)
+    const cutoff = market ? tradingDayCutoff(valuationDate) : beijingDayEnd(date)
+    const cutoffMs = cutoff.getTime()
+    const positions = valuationPositionsAt(cutoff)
     const valued = valuePositions(positions, assetMap, (symbol) => priceAt(symbol, date), currencyRate, date)
     let assetsTotal = 0
     let investable = 0
@@ -102,9 +106,10 @@ export function computeWealthSeries(
       investable += v.investable
     }
     // 在途资产：赎回未到账 + 只已知金额、净值份额待确认的申购（ADR-012 / ADR-019）
-    const pendingPurchases = pendingFundPurchasesAt(txs, cutoff, market)
+    const pendingPurchases = purchases.filter((purchase) => purchase.orderedAt.getTime() <= cutoffMs)
     const inTransit = roundMoney(
-      pendingSettlementsAt(txs, cutoff, market).reduce((s, p) => s + p.amount * currencyRate(p.currency, date), 0)
+      settlements.filter((settlement) => isSettlementPendingAt(settlement, cutoffMs))
+        .reduce((s, p) => s + p.amount * currencyRate(p.currency, date), 0)
       + pendingPurchases.reduce((s, p) => s + p.amount * currencyRate(p.currency, date), 0),
     )
     assetsTotal += inTransit

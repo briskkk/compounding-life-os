@@ -21,6 +21,8 @@ export interface Position {
   lastValuationAt: Date | null
 }
 
+export type PositionForValuation = Omit<Position, 'availableQty' | 'vestedQty' | 'unvestedQty'>
+
 export const positionKey = (accountId: string, assetId: string) => `${accountId}:${assetId}`
 
 export function emptyPosition(accountId: string, assetId: string): Position {
@@ -180,9 +182,50 @@ function replayTransactions(txs: LedgerTx[], cutoff: number | null, asOfMs: numb
       pos.availableQty = roundMoney(pos.availableQty * factor)
     }
   }
-  return [...map.values()].filter(
-    (p) => Math.abs(p.quantity) > 1e-9 || p.manualValue != null || p.realizedPnl !== 0,
-  )
+  return [...map.values()].filter(hasPositionValue)
+}
+
+function hasPositionValue(p: PositionForValuation): boolean {
+  return Math.abs(p.quantity) > 1e-9 || p.manualValue != null || p.realizedPnl !== 0
+}
+
+/** 逐日估值按递增截点推进账本。可用份额按确认日另算，不参与历史金额估值。 */
+export function createHistoricalValuationReplay(txs: LedgerTx[]) {
+  const active = txs.filter((tx) => !tx.voidedAt)
+  const adjustments = new Map<string, LedgerTx[]>()
+  // 每笔拆分保留输入顺序与分步舍入，和单点回放一致。
+  for (const tx of active) {
+    const factor = tx.price ?? 0
+    if (tx.type !== 'SHARE_ADJUSTMENT' || !Number.isFinite(factor) || factor <= 0) continue
+    const key = positionKey(tx.accountId, tx.assetId)
+    const entries = adjustments.get(key) ?? []
+    entries.push(tx)
+    adjustments.set(key, entries)
+  }
+  active.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime())
+  const positions = new Map<string, Position>()
+  let next = 0
+
+  return (cutoffAt: Date): PositionForValuation[] => {
+    const cutoff = cutoffAt.getTime()
+    while (next < active.length && active[next].occurredAt.getTime() <= cutoff) {
+      const tx = active[next++]
+      const key = positionKey(tx.accountId, tx.assetId)
+      const pos = positions.get(key) ?? emptyPosition(tx.accountId, tx.assetId)
+      applyTransaction(pos, tx, tx.assetClass)
+      positions.set(key, pos)
+    }
+    const result: PositionForValuation[] = []
+    for (const [key, pos] of positions) {
+      let quantity = pos.quantity
+      for (const tx of adjustments.get(key) ?? []) {
+        if (tx.occurredAt.getTime() > cutoff) quantity = roundMoney(quantity * Number(tx.price))
+      }
+      const adjusted = { ...pos, quantity }
+      if (hasPositionValue(adjusted)) result.push(adjusted)
+    }
+    return result
+  }
 }
 
 /** 在途资金派生项：赎回已申报、结算腿（现金到账）发生在 asOf 之后的资金。 */
@@ -204,14 +247,16 @@ export interface PendingSettlement {
  */
 export function pendingSettlementsAt(txs: LedgerTx[], asOf: Date, exactTime = false): PendingSettlement[] {
   const cutoff = (exactTime ? asOf : endOfDay(asOf)).getTime()
+  return pendingSettlementCandidates(txs).filter((settlement) => isSettlementPendingAt(settlement, cutoff))
+}
+
+export function pendingSettlementCandidates(txs: LedgerTx[]): PendingSettlement[] {
   const byId = new Map(txs.map((t) => [t.id, t] as const))
   const result: PendingSettlement[] = []
   for (const leg of txs) {
     if (leg.voidedAt || !leg.internal || !leg.settleOfId || leg.type !== 'DEPOSIT') continue
-    if (leg.occurredAt.getTime() <= cutoff) continue // 已到账
     const sell = byId.get(leg.settleOfId)
     if (!sell || sell.voidedAt || sell.type !== 'SELL') continue
-    if (sell.occurredAt.getTime() > cutoff) continue // 赎回尚未申报（未来单），不算在途
     result.push({
       sellTxId: leg.settleOfId,
       sellAssetId: sell.assetId ?? null,
@@ -224,6 +269,10 @@ export function pendingSettlementsAt(txs: LedgerTx[], asOf: Date, exactTime = fa
     })
   }
   return result
+}
+
+export function isSettlementPendingAt(settlement: PendingSettlement, cutoff: number): boolean {
+  return settlement.soldAt != null && settlement.soldAt.getTime() <= cutoff && settlement.settlementDate.getTime() > cutoff
 }
 
 /** 只已知申购金额、尚未得到官方净值与确认份额的场外基金申购。 */
@@ -244,6 +293,10 @@ export interface PendingFundPurchase {
  */
 export function pendingFundPurchasesAt(txs: LedgerTx[], asOf: Date, exactTime = false): PendingFundPurchase[] {
   const cutoff = (exactTime ? asOf : endOfDay(asOf)).getTime()
+  return pendingFundPurchaseCandidates(txs).filter((purchase) => purchase.orderedAt.getTime() <= cutoff)
+}
+
+export function pendingFundPurchaseCandidates(txs: LedgerTx[]): PendingFundPurchase[] {
   return txs
     .filter((tx) => (
       !tx.voidedAt
@@ -254,7 +307,6 @@ export function pendingFundPurchasesAt(txs: LedgerTx[], asOf: Date, exactTime = 
       && tx.price == null
       && tx.amount > 0
       && tx.navDate != null
-      && tx.occurredAt.getTime() <= cutoff
     ))
     .map((tx) => ({
       buyTxId: tx.id ?? `${tx.accountId}:${tx.assetId}:${tx.occurredAt.getTime()}`,

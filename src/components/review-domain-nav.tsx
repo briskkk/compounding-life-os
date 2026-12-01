@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import { PendingNavLink } from '@/components/pending-nav-link'
 import { cx } from '@/lib/format'
 import {
   reviewContextQuery,
@@ -83,15 +83,15 @@ export function ReviewDomainNav({ active, params }: { active: ReviewDomainView; 
   return (
     <nav className="workflow-domain-nav" aria-label="复盘视图">
       {REVIEW_DOMAIN_VIEWS.map((view) => (
-        <Link
+        <PendingNavLink
           key={view.key}
           href={reviewDomainHref(view.key, context, performance)}
-          prefetch={false}
+          aria-label={view.label}
           aria-current={view.key === active ? 'page' : undefined}
           className={cx(view.key === active && 'is-active')}
         >
           <strong>{view.label}</strong>
-        </Link>
+        </PendingNavLink>
       ))}
     </nav>
   )

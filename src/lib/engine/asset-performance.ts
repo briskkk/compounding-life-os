@@ -1,5 +1,5 @@
-import { foldTransactions, foldTransactionsAt, pendingFundPurchasesAt, type LedgerTx } from './ledger'
-import { dateKeyAt } from './watch-market'
+import { createHistoricalValuationReplay, pendingFundPurchaseCandidates, type LedgerTx, type PositionForValuation } from './ledger'
+import { beijingDayEnd, dateKeyAt } from './watch-market'
 import type { AssetInfo } from './types'
 import type { ValuationGap, ValuationStatus } from './valuation-status'
 import { tradingDayCutoff, tradingDayKey, tradingMarketClosed } from './trading-day'
@@ -141,7 +141,9 @@ export function buildAssetPerformanceSeries({
   let lastPriceStatus: ValuationStatus | undefined
   let previousCurrencyRate: number | null = null
   let cumulativeFlow = 0
-  let positions: ReturnType<typeof foldTransactions> = []
+  const valuationPositionsAt = createHistoricalValuationReplay(txs)
+  const purchases = asset.cls === 'FUND' ? pendingFundPurchaseCandidates(txs) : []
+  let positions: PositionForValuation[] = []
   let pendingFundAmount = 0
   const result: AssetPerformancePoint[] = []
 
@@ -152,11 +154,10 @@ export function buildAssetPerformanceSeries({
     // 持仓只会在流水日变化。无流水日复用上一日的账本折叠结果，
     // 但价格、汇率和估值状态仍逐日计算，不改变收益观测口径。
     if (index === 0 || dailyTxs.length > 0) {
-      const cutoff = market ? tradingDayCutoff(date) : replayDate
-      positions = market ? foldTransactionsAt(txs, cutoff) : foldTransactions(txs, cutoff)
-      pendingFundAmount = asset.cls === 'FUND'
-        ? pendingFundPurchasesAt(txs, cutoff, market).reduce((sum, purchase) => sum + purchase.amount, 0)
-        : 0
+      const cutoff = market ? tradingDayCutoff(date) : beijingDayEnd(replayDate)
+      positions = valuationPositionsAt(cutoff)
+      pendingFundAmount = purchases.filter((purchase) => purchase.orderedAt <= cutoff)
+        .reduce((sum, purchase) => sum + purchase.amount, 0)
     }
     while (priceIndex < sortedPrices.length && sortedPrices[priceIndex].date <= date) {
       lastMarketNav = sortedPrices[priceIndex].nav

@@ -110,6 +110,25 @@ export function currentTradingDayReturn(inputs: Awaited<ReturnType<typeof loadTr
   return latestTradingDayReturn(tradingDayPortfolio(inputs))
 }
 
+/** 仅装配组合表现，供不展示逐资产归因的页面使用。 */
+export async function loadPortfolioPerformance(state: EngineState, period: ReviewPeriod) {
+  const now = new Date()
+  const inputs = await loadTradingDayInputs(state, now)
+  const series = tradingDayPortfolio(inputs)
+  const marketDay = latestTradingDayReturn(series)
+  const range = tradingDayReviewRange(marketDay?.date ?? inputs.today, period, now)
+  const performance = performanceBetween(series, range.startDate, range.endDate, range.label)
+  const endPoint = performance.curve.at(-1)
+  return {
+    series,
+    marketDay,
+    performance,
+    valuationCoverage: endPoint?.valuationCoverage ?? null,
+    latestValuationDate: endPoint?.latestValuationDate ?? null,
+    valuationGapCount: endPoint?.valuationGaps?.length ?? 0,
+  }
+}
+
 export function tradingDayReviewInputs(
   inputs: Awaited<ReturnType<typeof loadTradingDayInputs>>,
   period: ReviewPeriod,
@@ -118,10 +137,7 @@ export function tradingDayReviewInputs(
 ) {
   const portfolioSeries = tradingDayPortfolio(inputs)
   const activeDay = latestTradingDayReturn(portfolioSeries)?.date ?? inputs.today
-  const reportNow = new Date(tradingDayStamp(activeDay))
-  const explicitMonth = period === 'THIS_MONTH' && selection?.month && selection.month !== activeDay.slice(0, 7)
-  const explicitDay = period === 'THIS_DAY' && selection?.date && selection.date > activeDay
-  const range = reviewRange(period, explicitMonth || explicitDay ? now : reportNow, selection?.month, selection?.date)
+  const range = tradingDayReviewRange(activeDay, period, now, selection)
   const relevant = reviewRelevantAssetIds(inputs.ledger, range.startDate, range.endDate)
   const eligible = new Set(inputs.assets.map((asset) => asset.id))
   const transactions = inputs.ledger.filter((tx) => eligible.has(tx.assetId) && relevant.has(tx.assetId))
@@ -139,4 +155,16 @@ export function tradingDayReviewInputs(
     }),
   }))
   return { range, portfolioSeries, assets, transactions, rateAt: inputs.rateAt, cutoff: tradingDayCutoff(range.endDate) }
+}
+
+export function tradingDayReviewRange(
+  activeDay: string,
+  period: ReviewPeriod,
+  now: Date,
+  selection?: { month?: string; date?: string },
+) {
+  const reportNow = new Date(tradingDayStamp(activeDay))
+  const explicitMonth = period === 'THIS_MONTH' && selection?.month && selection.month !== activeDay.slice(0, 7)
+  const explicitDay = period === 'THIS_DAY' && selection?.date && selection.date > activeDay
+  return reviewRange(period, explicitMonth || explicitDay ? now : reportNow, selection?.month, selection?.date)
 }

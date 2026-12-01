@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { foldTransactions, type LedgerTx } from '@/lib/engine/ledger'
+import { createHistoricalValuationReplay, foldTransactions, foldTransactionsAt, type LedgerTx } from '@/lib/engine/ledger'
 
 const D = (s: string) => new Date(s)
 
@@ -18,6 +18,28 @@ function tx(partial: Partial<LedgerTx> & Pick<LedgerTx, 'type'>): LedgerTx {
 }
 
 describe('账本折叠（移动平均成本）', () => {
+  it('逐日估值与单点回放得到相同的持仓金额、复权数量和手工估值', () => {
+    const transactions = [
+      tx({ type: 'SHARE_ADJUSTMENT', quantity: 1.234567, price: 2.319847, occurredAt: D('2025-01-06') }),
+      tx({ type: 'BUY', quantity: 2.123456, price: 9, occurredAt: D('2025-01-02') }),
+      tx({ type: 'SELL', quantity: 1, price: 10, fee: 1, occurredAt: D('2025-01-02') }),
+      tx({ type: 'SHARE_ADJUSTMENT', quantity: 2, price: 1.234567, occurredAt: D('2025-01-04') }),
+      tx({ type: 'VALUATION', accountId: 'acc2', amount: 123, occurredAt: D('2025-01-03') }),
+      tx({ type: 'SELL', quantity: 10, price: 7, occurredAt: D('2025-01-07') }),
+      tx({ type: 'SHARE_ADJUSTMENT', quantity: 8, price: 8, occurredAt: D('2025-01-08'), voidedAt: D('2025-01-09') }),
+    ]
+    const replay = createHistoricalValuationReplay(transactions)
+    for (const cutoff of ['01', '02', '03', '05', '06', '07', '10']) {
+      const date = D(`2025-01-${cutoff}T23:59:59.999Z`)
+      const persisted = foldTransactionsAt(transactions, date)
+      const valuation = replay(date)
+      const amountFields = ({ accountId, assetId, quantity, costBasis, realizedPnl, manualValue, lastValuationAt }: (typeof valuation)[number]) => (
+        { accountId, assetId, quantity, costBasis, realizedPnl, manualValue, lastValuationAt }
+      )
+      expect(valuation.map(amountFields)).toEqual(persisted.map(amountFields))
+    }
+  })
+
   it.each([0, 2])('基金确认份额舍入后，成本仍按实际成交金额加 %s 元费用累计', (fee) => {
     const [position] = foldTransactions([
       tx({ type: 'BUY', assetClass: 'FUND', quantity: 489.30, price: 2.0437, amount: 1000, fee }),

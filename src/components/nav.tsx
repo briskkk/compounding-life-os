@@ -1,9 +1,9 @@
 'use client'
 
-import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { cx } from '@/lib/format'
 import { TerminalIcon, type TerminalIconName } from '@/components/terminal-icon'
+import { PendingNavLink } from '@/components/pending-nav-link'
 
 export const NAV_GROUPS: Array<{
   label: string
@@ -50,19 +50,17 @@ export function Nav({ mobile = false, hidden = false }: { mobile?: boolean; hidd
           {group.links.filter((link) => !mobile || ['/', '/positions', '/watch', '/review'].includes(link.href)).map((link) => {
             const active = link.href === activeHref
             return (
-              <Link
+              <PendingNavLink
                 key={link.href}
                 href={link.href}
                 title={link.label}
-                // 所有页面都是 force-dynamic（每次请求都要重放账本与行情），预取只会
-                // 造成重复服务端渲染，并与写入后的刷新竞争载荷，因此关闭预取。
-                prefetch={false}
+                aria-label={link.label}
                 aria-current={active ? 'page' : undefined}
                 className={cx('terminal-nav-item', active && 'is-active')}
               >
                 <TerminalIcon name={link.icon} />
-                <span>{link.label}</span>
-              </Link>
+                <span className="terminal-nav-label">{link.label}</span>
+              </PendingNavLink>
             )
           })}
         </section>

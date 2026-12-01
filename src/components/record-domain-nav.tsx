@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import { PendingNavLink } from '@/components/pending-nav-link'
 import { cx } from '@/lib/format'
 
 export type RecordDomainView = 'transactions' | 'plans' | 'calendar' | 'imports'
@@ -14,15 +14,15 @@ export function RecordDomainNav({ active }: { active: RecordDomainView }) {
   return (
     <nav className="workflow-domain-nav" aria-label="记录视图">
       {RECORD_DOMAIN_VIEWS.map((view) => (
-        <Link
+        <PendingNavLink
           key={view.key}
           href={view.href}
-          prefetch={false}
+          aria-label={view.label}
           aria-current={view.key === active ? 'page' : undefined}
           className={cx(view.key === active && 'is-active')}
         >
           <strong>{view.label}</strong>
-        </Link>
+        </PendingNavLink>
       ))}
     </nav>
   )

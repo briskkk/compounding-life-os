@@ -1,11 +1,11 @@
 // 估值：持仓 × 价格来源 → 市值；同时给出「可自由投资」口径的切分
-import type { Position } from './ledger'
+import type { Position, PositionForValuation } from './ledger'
 import type { AssetInfo, PriceSource } from './types'
 import { isInvestableAsset } from '../asset-classification'
 import { goldUsesMarketQuote } from '../market/gold'
 import type { DailyTradeActivity } from './daily-trades'
 
-export interface ValuedPosition extends Position {
+interface ValuationFields {
   dailyActivity?: DailyTradeActivity
   asset: AssetInfo
   price: number | null
@@ -18,16 +18,18 @@ export interface ValuedPosition extends Position {
   unrealizedPct: number | null
 }
 
+export interface ValuedPosition extends Position, ValuationFields {}
+
 export type PriceFn = (symbol: string) => number | undefined
 export type CurrencyRateFn = (currency: string, date?: Date) => number
 
-export function valuePosition(
-  pos: Position,
+export function valuePosition<T extends PositionForValuation>(
+  pos: T,
   asset: AssetInfo,
   priceOf: PriceFn,
   currencyRate: CurrencyRateFn = () => 1,
   asOfDate?: Date,
-): ValuedPosition {
+): T & ValuationFields {
   let price: number | null = null
   let priceSource: PriceSource = 'FACE'
   let value = 0
@@ -83,13 +85,13 @@ export function valuePosition(
   return { ...pos, asset, price, priceSource, value, investable, costCny, realizedCny, unrealized, unrealizedPct }
 }
 
-export function valuePositions(
-  positions: Position[],
+export function valuePositions<T extends PositionForValuation>(
+  positions: T[],
   assets: Map<string, AssetInfo>,
   priceOf: PriceFn,
   currencyRate: CurrencyRateFn = () => 1,
   asOfDate?: Date,
-): ValuedPosition[] {
+): (T & ValuationFields)[] {
   return positions
     .filter((p) => assets.has(p.assetId))
     .map((p) => valuePosition(p, assets.get(p.assetId)!, priceOf, currencyRate, asOfDate))

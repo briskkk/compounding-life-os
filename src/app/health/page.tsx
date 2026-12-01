@@ -1,5 +1,7 @@
 import Link from 'next/link'
-import { getDashboard } from '@/lib/queries'
+import { loadEngineState } from '@/lib/queries'
+import { getSession } from '@/lib/session'
+import { loadPortfolioPerformance } from '@/lib/services/trading-day-performance'
 import { prisma } from '@/lib/db'
 import { scopedDb } from '@/lib/scoped'
 import { verifyChain } from '@/lib/audit'
@@ -33,15 +35,18 @@ const SEVERITY_LABEL: Record<Severity, string> = {
 }
 
 export default async function DataHealthPage() {
-  const dashboard = await getDashboard('THIS_MONTH')
-  if (!dashboard) return <SetupScreen />
-  const db = scopedDb(prisma, dashboard.ctx)
-  const [accounts, latestSnapshot, failedImports, allocationTargetCount, chain, refreshLogs, reconciliationLogs, fundEvents, settlementConfirmations] = await Promise.all([
+  const ctx = await getSession()
+  if (!ctx) return <SetupScreen />
+  const db = scopedDb(prisma, ctx)
+  const statePromise = loadEngineState(ctx)
+  const [state, { valuationCoverage, valuationGapCount }, accounts, latestSnapshot, failedImports, allocationTargetCount, chain, refreshLogs, reconciliationLogs, fundEvents, settlementConfirmations] = await Promise.all([
+    statePromise,
+    statePromise.then((state) => loadPortfolioPerformance(state, 'THIS_MONTH')),
     db.account.findMany({ orderBy: { createdAt: 'asc' } }),
     db.snapshot.findFirst({ orderBy: { date: 'desc' } }),
     db.importBatch.findMany({ where: { failedCount: { gt: 0 } }, orderBy: { createdAt: 'desc' }, take: 10 }),
     db.allocationTarget.count(),
-    verifyChain(prisma, dashboard.ctx.familyId),
+    verifyChain(prisma, ctx.familyId),
     db.auditLog.findMany({ where: { action: 'REFRESH', entity: 'PriceBar' }, orderBy: { createdAt: 'desc' }, take: 10 }),
     db.auditLog.findMany({ where: { action: 'RECONCILE', entity: 'Account' }, orderBy: { createdAt: 'desc' }, take: 100 }),
     db.transaction.findMany({
@@ -57,7 +62,6 @@ export default async function DataHealthPage() {
     db.auditLog.findMany({ where: { action: 'FUND_SETTLEMENT_CONFIRMED', entity: 'Transaction' }, select: { entityId: true } }),
   ])
   const issues: HealthIssue[] = []
-  const state = dashboard.state
 
   const missingQuotes = state.valued.filter((position) => (
     Math.abs(position.quantity) > 1e-9
@@ -116,14 +120,14 @@ export default async function DataHealthPage() {
     })
   }
 
-  if (dashboard.review.valuationGapCount > 0 && missingQuotes.length === 0) {
+  if (valuationGapCount > 0 && missingQuotes.length === 0) {
     issues.push({
       id: 'period-valuation-gaps',
       severity: 'WARNING',
       category: '期间估值',
-      title: `本月收益序列含 ${dashboard.review.valuationGapCount} 个估值缺口`,
+      title: `本月收益序列含 ${valuationGapCount} 个估值缺口`,
       detail: '当前行情可用，但本月部分历史时点沿用了旧价格或缺少收盘价；收益复盘会明确显示覆盖率。',
-      metric: fmtPct(dashboard.review.valuationCoverage),
+      metric: fmtPct(valuationCoverage),
       href: '/review',
       action: '查看复盘',
     })
@@ -313,7 +317,7 @@ export default async function DataHealthPage() {
         <div className="health-status-main">
           <span>当前判断</span>
           <h2>{healthState}</h2>
-          <p>检查时间 {fmtDate(new Date())} · 估值覆盖 {fmtPct(dashboard.review.valuationCoverage)} · 审计链 {chain.ok ? '完整' : '异常'}</p>
+          <p>检查时间 {fmtDate(new Date())} · 估值覆盖 {fmtPct(valuationCoverage)} · 审计链 {chain.ok ? '完整' : '异常'}</p>
         </div>
         <div className="health-status-counts">
           <div><strong className="num">{blocking}</strong><span>需处理</span></div>
@@ -351,7 +355,7 @@ export default async function DataHealthPage() {
         <aside className="health-evidence-panel">
           <header><h2>检查依据</h2></header>
           <div className="health-evidence-list">
-            <div><span>组合估值覆盖</span><strong className="num">{fmtPct(dashboard.review.valuationCoverage)}</strong><small>{dashboard.review.valuationGapCount} 项缺口</small></div>
+            <div><span>组合估值覆盖</span><strong className="num">{fmtPct(valuationCoverage)}</strong><small>{valuationGapCount} 项缺口</small></div>
             <div><span>最近快照</span><strong className="num">{latestSnapshot ? fmtDate(latestSnapshot.date) : '—'}</strong><small>{latestSnapshotAge == null ? '尚无快照' : latestSnapshotAge === 0 ? '今天已生成' : `${latestSnapshotAge} 天前`}</small></div>
             <div><span>审计链</span><strong>{chain.ok ? '完整' : '异常'}</strong><small>{chain.count} 条记录已校验</small></div>
             <div><span>行情源运行记录</span><strong>{providerStats.length > 0 ? `${providerStats.length} 个源` : '尚无请求'}</strong><small><Link href="/health/market" className="text-accent">查看持久化日度证据</Link></small></div>
@@ -373,8 +377,8 @@ export default async function DataHealthPage() {
           <small className="num">06:30 · 16:30 · 22:30</small>
         </summary>
         <div className="health-maintenance-body">
-          {dashboard.ctx.role === 'VIEWER' && <ReadOnlyNotice what="可以查看行情任务与检查依据，但不能手动补齐行情或重建快照" />}
-          {dashboard.ctx.role !== 'VIEWER' && (
+          {ctx.role === 'VIEWER' && <ReadOnlyNotice what="可以查看行情任务与检查依据，但不能手动补齐行情或重建快照" />}
+          {ctx.role !== 'VIEWER' && (
             <section className="health-repair-strip">
               <div><strong title="服务器按市场收盘时段自动增量刷新；人工修复不会改写交易流水">需要时手动补齐</strong></div>
               <HealthRepairActions />
@@ -404,7 +408,7 @@ export default async function DataHealthPage() {
             const settlementConfirmed = confirmedSettlementIds.has(tx.id)
             const settlementDue = tx.settlementDate != null && tx.settlementDate.getTime() <= Date.now()
             if (!isEstimate && (!isSettlement || settlementConfirmed)) return null
-            return <article key={tx.id}><div><span>{isEstimate ? tx.navSource === 'PENDING' ? '份额待确认' : '待官方净值' : settlementDue ? '待确认到账' : '等待到账日'}</span><strong>{tx.asset.name}</strong><small>{tx.account.name} · 交易 {fmtDate(tx.occurredAt)}{tx.settlementDate ? ` · 预计到账 ${fmtDate(tx.settlementDate)}` : ''}</small></div><b className="num">{fmtCNY(Number(tx.amount))}</b><div>{isEstimate && <Link href={`/fund-confirmations?transaction=${tx.id}`} className="text-[13px] text-accent">核对份额</Link>}{!isEstimate && isSettlement && settlementDue && dashboard.ctx.role !== 'VIEWER' && <ConfirmFundSettlementButton id={tx.id} />}</div></article>
+            return <article key={tx.id}><div><span>{isEstimate ? tx.navSource === 'PENDING' ? '份额待确认' : '待官方净值' : settlementDue ? '待确认到账' : '等待到账日'}</span><strong>{tx.asset.name}</strong><small>{tx.account.name} · 交易 {fmtDate(tx.occurredAt)}{tx.settlementDate ? ` · 预计到账 ${fmtDate(tx.settlementDate)}` : ''}</small></div><b className="num">{fmtCNY(Number(tx.amount))}</b><div>{isEstimate && <Link href={`/fund-confirmations?transaction=${tx.id}`} className="text-[13px] text-accent">核对份额</Link>}{!isEstimate && isSettlement && settlementDue && ctx.role !== 'VIEWER' && <ConfirmFundSettlementButton id={tx.id} />}</div></article>
           })}
         </div>
       </section>

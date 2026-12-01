@@ -2,14 +2,13 @@ import Link from 'next/link'
 import { Empty, Panel } from '@/components/ui'
 import { TableScroll } from '@/components/table-scroll'
 import { prisma } from '@/lib/db'
-import { scopedDb } from '@/lib/scoped'
-import type { DashboardData } from '@/lib/queries'
+import { scopedDb, type FamilyCtx } from '@/lib/scoped'
+import type { EngineState } from '@/lib/queries'
 import { alignBenchmark, BENCHMARK_INDICES } from '@/lib/engine/benchmark'
-import { performanceBetween } from '@/lib/engine/period-performance'
+import { performanceBetween, type PerformancePoint } from '@/lib/engine/period-performance'
 import { cx, fmtCNY, fmtPct } from '@/lib/format'
 
-export async function OverviewInvestmentAccounts({ dashboard }: { dashboard: DashboardData }) {
-  const { state, ctx } = dashboard
+export async function OverviewInvestmentAccounts({ ctx, state }: { ctx: FamilyCtx; state: EngineState }) {
   const accounts = await scopedDb(prisma, ctx).account.findMany({ select: { id: true, name: true } })
   const valueByAccount = new Map<string, number>()
   for (const position of state.valued) {
@@ -55,7 +54,7 @@ export async function OverviewInvestmentAccounts({ dashboard }: { dashboard: Das
   )
 }
 
-export async function OverviewAnnualReturns({ series }: { series: DashboardData['investmentSeries'] }) {
+export async function OverviewAnnualReturns({ series }: { series: PerformancePoint[] }) {
   // 年度对比用历史估值点。当前实时估算仍在顶部的投资摘要和区间曲线中展示。
   const points = series.filter(({ valuationStatus }) => valuationStatus !== 'LIVE')
   const years = [...new Set(points.map(({ date }) => date.slice(0, 4)))].reverse()

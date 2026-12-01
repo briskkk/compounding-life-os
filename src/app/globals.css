@@ -8989,7 +8989,7 @@ kbd {
 
 .terminal-frame.is-collapsed .terminal-brand-copy,
 .terminal-frame.is-collapsed .terminal-nav-group > p,
-.terminal-frame.is-collapsed .terminal-nav-item span,
+.terminal-frame.is-collapsed .terminal-nav-label,
 .terminal-frame.is-collapsed .terminal-health > span:nth-child(2),
 .terminal-frame.is-collapsed .terminal-health > svg,
 .terminal-frame.is-collapsed .terminal-user > div,
@@ -9380,7 +9380,7 @@ kbd {
 
   .terminal-frame.is-collapsed .terminal-brand-copy { display: flex; }
   .terminal-frame.is-collapsed .terminal-nav-group > p { display: block; }
-  .terminal-frame.is-collapsed .terminal-nav-item span { display: inline; }
+  .terminal-frame.is-collapsed .terminal-nav-label { display: inline; }
   .terminal-frame.is-collapsed .terminal-health > span:nth-child(2),
   .terminal-frame.is-collapsed .terminal-user > div { display: flex; }
   .terminal-frame.is-collapsed .terminal-health > svg,

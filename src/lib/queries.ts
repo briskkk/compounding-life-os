@@ -17,9 +17,9 @@ import { aggregate, type Metrics } from './engine/metrics'
 import { portfolioMoments, type ClassWeights } from './engine/covariance'
 import { currentGoalCapital } from './engine/goal-scope'
 import { monthsBetween, projectFireScenarios, type FireProjectionInput, type FireProjectionResult } from './engine/projection'
-import { annualized, dailyNetFlows, xirr, xirrFlowsFromTxs } from './engine/attribution'
+import { dailyNetFlows } from './engine/attribution'
 import { totalLiabilities, type LiabilityEntryInput } from './engine/liabilities'
-import { quoteSmartSWR, providerLabel, historySmart } from './market'
+import { quoteSmartSWR, historySmart } from './market'
 import { cachedQuoteSWR } from './market/cache'
 import { BENCHMARK_INDICES, type BenchmarkPoint, type LoadedBenchmark } from './engine/benchmark'
 import { cnyRateFor, fxRateAtFactory, fxRatesForCurrenciesSWR } from './market/fx'
@@ -37,9 +37,6 @@ import type { ValuationGap, ValuationStatus } from './engine/valuation-status'
 import { loadAssetPriceSeries, loadLatestPersistedQuotes, loadPriceSeries, priceAtFn, priceObservationAtFn } from './market/persist'
 import { computeWealthSeries } from './snapshots'
 import { fundConfirmationDate, isQdiiFund } from './engine/fund-order'
-import { buildReviewResult, type ReviewPeriod, type ReviewResult } from './engine/review'
-import { performanceBetween, type PerformancePoint } from './engine/period-performance'
-import { latestTradingDayReturn, loadTradingDayInputs, tradingDayReviewInputs } from './services/trading-day-performance'
 import { buildDataSettlementState, type DataSettlementState } from './engine/data-settlement'
 import type { LiveDayReturn } from './engine/returns-calendar'
 import { observeLivePortfolio } from './engine/live-portfolio'
@@ -393,32 +390,6 @@ function snapshotValuationFields(snapshot: {
   }
 }
 
-export interface Attribution {
-  contributions: number // 可投资组合累计净投入
-  gain: number // 可投资收益 = 可自由投资资产 − 净投入
-  twrCumulative: number | null
-  twrAnnualized: number | null
-  xirr: number | null
-}
-
-export interface DashboardData {
-  ctx: FamilyCtx
-  familyName: string
-  state: EngineState
-  series: SeriesPoint[]
-  investmentSeries: PerformancePoint[]
-  marketDay: string | null
-  marketDayPnl: number | null
-  marketDayPnlPct: number | null
-  delta30d: number | null
-  attribution: Attribution
-  goals: GoalView[]
-  quotes: { symbol: string; name: string; price: number; prevClose: number; changePct: number; source: string; asOf: string }[]
-  provider: string
-  period: ReviewPeriod
-  review: ReviewResult
-}
-
 export interface WatchData {
   state: EngineState
   series: SeriesPoint[]
@@ -641,110 +612,31 @@ export async function getWatchData(ctxOverride?: FamilyCtx): Promise<WatchData |
   }
 }
 
-export async function getDashboard(period: ReviewPeriod = 'THIS_MONTH'): Promise<DashboardData | null> {
-  const ctx = await getSession()
-  if (!ctx) return null
-  const db = scopedDb(prisma, ctx)
-  const [family, state, snaps] = await Promise.all([
-    prisma.familySpace.findUnique({ where: { id: ctx.familyId } }),
-    loadEngineState(ctx),
-    db.snapshot.findMany({ orderBy: { date: 'asc' } }),
-  ])
-  const series: SeriesPoint[] = snaps.map((s) => ({
-    date: s.date.toISOString().slice(0, 10),
-    netWorth: Number(s.netWorth),
-    investable: Number(s.investable),
-    contributions: Number(s.contributions),
-    assets: Number(s.assets),
-    liabilities: Number(s.liabilities),
-    ...snapshotValuationFields(s),
-  }))
-  // 追加实时「今日」点
-  const rates = { USDCNY: state.currencyRates.USD, HKDCNY: state.currencyRates.HKD }
-  const currencyRate = (cur: string) => (cur === 'USD' ? rates.USDCNY : cur === 'HKD' ? rates.HKDCNY : 1)
-  const portfolioTxs = state.ledgerTxs.filter((tx) => isPortfolioAssetClass(tx.assetClass))
-  const flows = dailyNetFlows(portfolioTxs, currencyRate)
-  const normalizedContributions = contributionsAtDates(series, flows)
-  series.forEach((point, index) => {
-    point.contributions = Math.round(normalizedContributions[index])
+export async function loadHouseholdWealthSeries(ctx: FamilyCtx, state: EngineState) {
+  const snapshots = await scopedDb(prisma, ctx).snapshot.findMany({
+    orderBy: { date: 'asc' },
+    select: { date: true, netWorth: true, investable: true },
   })
-  const contributionsNow = [...flows.values()].reduce((a, b) => a + b, 0)
-  const existingToday = series.at(-1)?.date === dateKeyAt(new Date()) ? series.at(-1) : null
-  const livePoint: SeriesPoint = {
+  const rates = state.currencyRates
+  const currencyRate = (currency: string) => currency === 'USD' ? rates.USD : currency === 'HKD' ? rates.HKD : 1
+  const flows = dailyNetFlows(state.ledgerTxs.filter((tx) => isPortfolioAssetClass(tx.assetClass)), currencyRate)
+  const dates = snapshots.map((snapshot) => ({ date: snapshot.date.toISOString().slice(0, 10) }))
+  const contributions = contributionsAtDates(dates, flows)
+  const series = snapshots.map((snapshot, index) => ({
+    date: dates[index].date,
+    netWorth: Number(snapshot.netWorth),
+    investable: Number(snapshot.investable),
+    contributions: Math.round(contributions[index]),
+  }))
+  const today = {
     date: dateKeyAt(new Date()),
     netWorth: Math.round(state.netWorth),
     investable: Math.round(state.investable),
-    contributions: Math.round(contributionsNow),
-    assets: Math.round(state.metrics.netWorth),
-    liabilities: Math.round(state.liabilitiesTotal),
-    valuationStatus: existingToday?.valuationStatus === 'CLOSED' || existingToday?.valuationStatus === 'FLOW_ONLY'
-      ? existingToday.valuationStatus
-      : 'LIVE',
-    valuationCoverage: existingToday?.valuationCoverage ?? null,
-    latestValuationDate: existingToday?.latestValuationDate ?? dateKeyAt(new Date()),
-    valuationGaps: existingToday?.valuationGaps ?? [],
+    contributions: Math.round([...flows.values()].reduce((sum, amount) => sum + amount, 0)),
   }
-  // 快照重建可能已经写入今日数据；实时点应覆盖今日快照，避免财富轨迹出现同日双点。
-  if (series.at(-1)?.date === livePoint.date) series[series.length - 1] = livePoint
-  else series.push(livePoint)
-
-  const ago30 = snaps.length > 30 ? Number(snaps[snaps.length - 30].netWorth) : null
-  const now = new Date()
-  const [goals, inputs] = await Promise.all([loadGoals(ctx, state), loadTradingDayInputs(state, now)])
-  const { range, portfolioSeries: investmentSeries, assets, transactions, rateAt } = tradingDayReviewInputs(inputs, period, now)
-  const review = buildReviewResult({
-    portfolioSeries: investmentSeries,
-    assets: assets.map((asset) => ({ ...asset, style: null })),
-    transactions,
-    startDate: range.startDate,
-    endDate: range.endDate,
-    label: range.label,
-    rateAt,
-  })
-
-  const marketDay = latestTradingDayReturn(investmentSeries)
-  const end = marketDay?.date ?? investmentSeries.at(-1)?.date
-  const endpoint = investmentSeries.find((point) => point.date === end)
-  const performance = performanceBetween(investmentSeries, investmentSeries[0]?.date ?? '', end ?? '')
-  const days = performance.basisDate && end
-    ? (Date.parse(end) - Date.parse(performance.basisDate)) / 86400000
-    : 0
-  const attribution: Attribution = {
-    contributions: Math.round(endpoint?.contributions ?? 0),
-    gain: Math.round((performance.endNetWorth ?? 0) - (endpoint?.contributions ?? 0)),
-    twrCumulative: performance.pct,
-    twrAnnualized: performance.pct != null ? annualized(performance.pct, days) : null,
-    xirr: xirr(xirrFlowsFromTxs(portfolioTxs.filter((tx) => tx.occurredAt <= now), rateAt), state.investable, now),
-  }
-
-  const nameBySymbol = new Map(state.assets.map((a) => [a.symbol, a.name]))
-  const quotes = [...state.quotes.values()].map((q) => ({
-    symbol: q.symbol,
-    name: nameBySymbol.get(q.symbol) ?? q.symbol,
-    price: q.priceCny,
-    prevClose: q.prevCloseCny,
-    changePct: q.changePct,
-    source: q.source,
-    asOf: q.asOf,
-  }))
-
-  return {
-    ctx,
-    familyName: family?.name ?? '家庭空间',
-    state,
-    series,
-    investmentSeries,
-    marketDay: marketDay?.date ?? null,
-    marketDayPnl: marketDay?.dailyAmount ?? null,
-    marketDayPnlPct: marketDay?.dailyPct ?? null,
-    delta30d: ago30 != null ? state.netWorth - ago30 : null,
-    attribution,
-    goals,
-    quotes,
-    provider: providerLabel(),
-    period,
-    review,
-  }
+  if (series.at(-1)?.date === today.date) series[series.length - 1] = today
+  else series.push(today)
+  return series
 }
 
 export { getSessionOrThrow }

@@ -1,9 +1,12 @@
 // 总览按家庭资产与投资表现分视图，沿用同一账本、快照与复盘引擎。
 import Link from 'next/link'
-import { getDashboard, type DashboardData } from '@/lib/queries'
+import { loadEngineState, loadGoals, loadHouseholdWealthSeries, type EngineState } from '@/lib/queries'
+import { getSession } from '@/lib/session'
+import { loadPortfolioPerformance } from '@/lib/services/trading-day-performance'
 import { prisma } from '@/lib/db'
-import { scopedDb } from '@/lib/scoped'
+import { scopedDb, type FamilyCtx } from '@/lib/scoped'
 import { Empty, SetupScreen, ScopeLabel } from '@/components/ui'
+import { PendingNavLink } from '@/components/pending-nav-link'
 import { HouseholdCompositionChart, OverviewPerformanceChart, WealthChart } from '@/components/charts'
 import { OverviewAnnualReturns, OverviewInvestmentAccounts } from '@/components/overview-book-details'
 import { wealthScope } from '@/lib/wealth-scope'
@@ -81,36 +84,37 @@ function taskDetail(task: OverviewTask): string {
 export default async function OverviewPage({ searchParams }: {
   searchParams: Promise<{ view?: string; period?: string }>
 }) {
-  const { view, period: periodParam } = await searchParams
+  const [ctx, { view, period: periodParam }] = await Promise.all([getSession(), searchParams])
+  if (!ctx) return <SetupScreen />
   const selectedPeriod = periodFrom(periodParam)
   // 旧版周、月、季链接继续打开投资表现。
   const isInvestment = view === 'investment' || (view == null && selectedPeriod != null)
   const period = selectedPeriod ?? 'THIS_MONTH'
-  const d = await getDashboard(period)
-  if (!d) return <SetupScreen />
+  const state = loadEngineState(ctx)
 
   return (
     <div className="page-shell overview-dashboard">
       <header className="overview-page-header">
         <h1>总览</h1>
-        {d.ctx.role !== 'VIEWER' && <Link href="/transactions#new-entry" className="overview-entry-action">＋ 录入流水</Link>}
+        {ctx.role !== 'VIEWER' && <Link href="/transactions#new-entry" className="overview-entry-action">＋ 录入流水</Link>}
       </header>
       <nav className="workflow-domain-nav" aria-label="总览视图">
-        <Link href="/" prefetch={false} aria-current={!isInvestment ? 'page' : undefined} className={cx(!isInvestment && 'is-active')}>家庭资产</Link>
-        <Link href={isInvestment && selectedPeriod && periodParam ? periodHref(periodParam) : '/?view=investment'} prefetch={false} aria-current={isInvestment ? 'page' : undefined} className={cx(isInvestment && 'is-active')}>投资表现</Link>
+        <PendingNavLink href="/" aria-label="家庭资产" aria-current={!isInvestment ? 'page' : undefined} className={cx(!isInvestment && 'is-active')}>家庭资产</PendingNavLink>
+        <PendingNavLink href={isInvestment && selectedPeriod && periodParam ? periodHref(periodParam) : '/?view=investment'} aria-label="投资表现" aria-current={isInvestment ? 'page' : undefined} className={cx(isInvestment && 'is-active')}>投资表现</PendingNavLink>
       </nav>
-      {isInvestment ? <InvestmentOverview d={d} period={period} /> : <HouseholdOverview d={d} />}
+      {isInvestment ? <InvestmentOverview ctx={ctx} statePromise={state} period={period} /> : <HouseholdOverview ctx={ctx} statePromise={state} />}
     </div>
   )
 }
 
-async function HouseholdOverview({ d }: { d: DashboardData }) {
-  const db = scopedDb(prisma, d.ctx)
+async function HouseholdOverview({ ctx, statePromise }: { ctx: FamilyCtx; statePromise: Promise<EngineState> }) {
+  const db = scopedDb(prisma, ctx)
 
   const now = new Date()
   const currentMonth = dateKeyAt(now).slice(0, 7)
   const monthStart = new Date(`${currentMonth}-01T00:00:00+08:00`)
-  const [accountCount, registeredAssetCount, monthTxs, reconcileLogs, accounts, planRows, monthBuys, planReviews] = await Promise.all([
+  const [state, accountCount, registeredAssetCount, monthTxs, reconcileLogs, accounts, planRows, monthBuys, planReviews] = await Promise.all([
+    statePromise,
     db.account.count(),
     db.asset.count({ where: { cls: { not: 'CASH' } } }),
     db.transaction.findMany({
@@ -133,10 +137,11 @@ async function HouseholdOverview({ d }: { d: DashboardData }) {
     }),
   ])
 
+  const [series, goals] = await Promise.all([loadHouseholdWealthSeries(ctx, state), loadGoals(ctx, state)])
   const setupSteps = [
     { done: accountCount > 0, title: '建立账户', why: '银行卡、券商或房产，资产需要托管位置', href: '/accounts#new-account', action: '新建账户 →' },
     { done: registeredAssetCount > 0, title: '登记资产', why: '股票、基金代码自动识别行情，房产等走手动估值', href: '/accounts?view=assets#new-asset', action: '登记资产 →' },
-    { done: d.state.txCount > 0, title: '录入首笔流水', why: '手工录入一笔，或用 CSV 批量导入历史', href: '/transactions#new-entry', action: '录入流水 →' },
+    { done: state.txCount > 0, title: '录入首笔流水', why: '手工录入一笔，或用 CSV 批量导入历史', href: '/transactions#new-entry', action: '录入流水 →' },
   ]
   const setupDone = setupSteps.every((step) => step.done)
 
@@ -174,29 +179,29 @@ async function HouseholdOverview({ d }: { d: DashboardData }) {
     navSource: buy.navSource,
   }))
 
-  const m = d.state.metrics
-  const householdAssets = m.netWorth + d.state.inTransit
+  const m = state.metrics
+  const householdAssets = m.netWorth + state.inTransit
   const accountNames = new Map(accounts.map(({ id, name }) => [id, name]))
-  const holdings = d.state.valued.filter(({ value }) => value !== 0).sort((a, b) => b.value - a.value)
+  const holdings = state.valued.filter(({ value }) => value !== 0).sort((a, b) => b.value - a.value)
   const householdComposition = [
     { label: '现金', value: m.liquidity.cash, color: C.inkFaint, holdings: holdings.filter(({ asset }) => asset.cls === 'CASH') },
     { label: '投资资产', value: m.liquidity.market, color: C.info, holdings: holdings.filter(({ asset }) => asset.cls !== 'CASH' && isInvestableAsset(asset)) },
     { label: '低流动性资产', value: m.liquidity.illiquid, color: C.violet, holdings: holdings.filter(({ asset }) => asset.cls !== 'CASH' && !isInvestableAsset(asset)) },
-    { label: '在途资金', value: d.state.inTransit, color: C.amber, holdings: [] },
+    { label: '在途资金', value: state.inTransit, color: C.amber, holdings: [] },
   ].filter(({ value, holdings }) => value !== 0 || holdings.length > 0)
-  const wealthChartSeries = compactRecentSeries(d.series.map((point) => ({
+  const wealthChartSeries = compactRecentSeries(series.map((point) => ({
     date: point.date,
     netWorth: point.netWorth,
     investable: point.investable,
     contributions: point.contributions,
   })))
 
-  const primaryGoal = d.goals[0]
+  const primaryGoal = goals[0]
 
   const tasks = buildOverviewTasks({
-    pendingFundPurchases: d.state.pendingFundPurchases.map((item) => ({
-      assetName: d.state.assets.find((asset) => asset.id === item.assetId)?.name ?? '基金申购',
-      amount: item.amount * (d.state.currencyRates[item.currency as keyof typeof d.state.currencyRates] ?? 1),
+    pendingFundPurchases: state.pendingFundPurchases.map((item) => ({
+      assetName: state.assets.find((asset) => asset.id === item.assetId)?.name ?? '基金申购',
+      amount: item.amount * (state.currencyRates[item.currency as keyof typeof state.currencyRates] ?? 1),
       navDate: item.navDate.toISOString().slice(0, 10),
     })),
     plans: investmentPlanInputs,
@@ -235,16 +240,16 @@ async function HouseholdOverview({ d }: { d: DashboardData }) {
           <div className="overview-balance-metrics">
             <div>
               <ScopeLabel scope="NET_WORTH" />
-              <strong className="num" data-testid="overview-net-worth">{fmtCNY(d.state.netWorth)}</strong>
+              <strong className="num" data-testid="overview-net-worth">{fmtCNY(state.netWorth)}</strong>
               <small>含房产与长期资产</small>
             </div>
             <div data-testid="overview-liabilities">
               <Link href="/accounts">负债 →</Link>
-              <strong className="num">{fmtCNY(d.state.liabilitiesTotal)}</strong>
+              <strong className="num">{fmtCNY(state.liabilitiesTotal)}</strong>
             </div>
             <div>
               <span title="负债占家庭总资产的比例">负债率</span>
-              <strong className="num">{fmtPct(householdAssets > 0 ? d.state.liabilitiesTotal / householdAssets : null)}</strong>
+              <strong className="num">{fmtPct(householdAssets > 0 ? state.liabilitiesTotal / householdAssets : null)}</strong>
             </div>
           </div>
         </section>
@@ -268,8 +273,8 @@ async function HouseholdOverview({ d }: { d: DashboardData }) {
             <HouseholdCompositionChart
               groups={householdComposition.map(({ label, value, color }) => ({ label, value, color }))}
               assets={householdAssets}
-              liabilities={d.state.liabilitiesTotal}
-              netWorth={d.state.netWorth}
+              liabilities={state.liabilitiesTotal}
+              netWorth={state.netWorth}
             />
             <div className="overview-asset-groups">
               <div className="overview-asset-group-head" aria-hidden="true">
@@ -358,16 +363,16 @@ async function HouseholdOverview({ d }: { d: DashboardData }) {
                 {' · '}预计达成 <b className="num">{targetMonth(primaryGoal.projection.estimatedFireMonths)}</b>
                 {' · '}所需月投入 <b className="num">{fmtCNY(primaryGoal.projection.requiredMonthly)}</b>
               </p>
-              {d.goals.length > 1 && <Link className="overview-goal-more" href="/goals">另有 {d.goals.length - 1} 个既有目标</Link>}
+              {goals.length > 1 && <Link className="overview-goal-more" href="/goals">另有 {goals.length - 1} 个既有目标</Link>}
             </>
           )}
         </div>
       </div>
 
       <ValuationSourceSummary
-        items={mergePositionsByAsset(d.state.valued).map((position) => ({
+        items={mergePositionsByAsset(state.valued).map((position) => ({
           priceSource: position.priceSource,
-          marketSource: d.state.quotes.get(position.asset.symbol)?.source,
+          marketSource: state.quotes.get(position.asset.symbol)?.source,
           value: position.value,
         }))}
       />
@@ -375,13 +380,15 @@ async function HouseholdOverview({ d }: { d: DashboardData }) {
   )
 }
 
-function InvestmentOverview({ d, period }: { d: DashboardData; period: ReviewPeriod }) {
-  const valuationRows = mergePositionsByAsset(d.state.valued.filter(({ asset }) => isInvestableAsset(asset)))
-  const performance = d.review.performance
+async function InvestmentOverview({ ctx, statePromise, period }: { ctx: FamilyCtx; statePromise: Promise<EngineState>; period: ReviewPeriod }) {
+  const state = await statePromise
+  const { series, marketDay, performance, valuationCoverage, latestValuationDate, valuationGapCount } =
+    await loadPortfolioPerformance(state, period)
+  const valuationRows = mergePositionsByAsset(state.valued.filter(({ asset }) => isInvestableAsset(asset)))
   const periodLabel = performance.label
   const reviewHref = `/review?period=${period}`
   const allocationByClass = new Map<AssetClass, number>()
-  for (const position of d.state.valued) {
+  for (const position of state.valued) {
     if (position.investable <= 0.005) continue
     allocationByClass.set(
       position.asset.cls,
@@ -391,7 +398,7 @@ function InvestmentOverview({ d, period }: { d: DashboardData; period: ReviewPer
   const allocationRows = [...allocationByClass.entries()]
     .map(([key, value]) => ({ key, label: ASSET_CLASS_LABEL[key], value, color: CLASS_COLORS[key] }))
     .sort((a, b) => b.value - a.value)
-  const allocationTotal = allocationRows.reduce((sum, item) => sum + item.value, 0) + d.state.inTransit
+  const allocationTotal = allocationRows.reduce((sum, item) => sum + item.value, 0) + state.inTransit
   const largestInvestablePosition = valuationRows.reduce<(typeof valuationRows)[number] | null>((largest, position) => {
     if (position.asset.cls === 'CASH' || position.investable <= 0.005) return largest
     return !largest || position.investable > largest.investable ? position : largest
@@ -402,18 +409,16 @@ function InvestmentOverview({ d, period }: { d: DashboardData; period: ReviewPer
         weight: allocationTotal > 0 ? largestInvestablePosition.investable / allocationTotal : 0,
       }
     : null
-  const valuationCoverage = d.review.valuationCoverage
-  const latestValuationDate = d.review.latestValuationDate
 
   // 数据质量结论：除缺口外还要看估值日是否落后于已取得的最新行情交易日，
   // 否则“数据已更新”会在行情已更新的情况下持续显示为正常。
   const valuationNotice = (() => {
-    if (d.review.valuationGapCount > 0) {
-      return { warning: true, label: `${d.review.valuationGapCount} 项数据待更新` }
+    if (valuationGapCount > 0) {
+      return { warning: true, label: `${valuationGapCount} 项数据待更新` }
     }
     const heldAssets = [...new Map(valuationRows.map((position) => [position.asset.symbol, position.asset])).values()]
     const quoteDates = heldAssets
-      .map((asset) => d.state.quotes.get(asset.symbol)?.tradingDate)
+      .map((asset) => state.quotes.get(asset.symbol)?.tradingDate)
       .filter((value): value is string => Boolean(value && value <= dateKeyAt(new Date())))
       .sort()
     const newestQuoteDate = quoteDates.length > 0 ? quoteDates[quoteDates.length - 1] : null
@@ -453,8 +458,8 @@ function InvestmentOverview({ d, period }: { d: DashboardData; period: ReviewPer
           <div className="overview-investment-summary" role="region" aria-label="投资摘要">
             <div className="overview-balance-primary">
               <ScopeLabel scope="INVESTABLE" />
-              <strong className="num" data-testid="overview-investable">{fmtCNY(d.state.investable)}</strong>
-              {d.state.inTransit > 0 && <small>含在途 {fmtCNY(d.state.inTransit)}</small>}
+              <strong className="num" data-testid="overview-investable">{fmtCNY(state.investable)}</strong>
+              {state.inTransit > 0 && <small>含在途 {fmtCNY(state.inTransit)}</small>}
             </div>
             <div className="overview-performance-metrics">
               <div>
@@ -470,11 +475,11 @@ function InvestmentOverview({ d, period }: { d: DashboardData; period: ReviewPer
                 <strong className="num">{money(performance.netFlow, true)}</strong>
               </div>
             </div>
-            <div className="overview-book-day" data-testid="overview-today-pnl" data-amount={d.marketDayPnl?.toFixed(2)}>
+            <div className="overview-book-day" data-testid="overview-today-pnl" data-amount={marketDay?.dailyAmount?.toFixed(2)}>
               <ScopeLabel scope="MARKET_DAY_PNL" />
-              {d.marketDay && <time className="num" dateTime={d.marketDay}>{d.marketDay}</time>}
-              <strong className={cx('num', (d.marketDayPnl ?? 0) > 0 && 'text-up', (d.marketDayPnl ?? 0) < 0 && 'text-down')}>
-                {money(d.marketDayPnl, true)} · {fmtPct(d.marketDayPnlPct, { sign: true })}
+              {marketDay && <time className="num" dateTime={marketDay.date}>{marketDay.date}</time>}
+              <strong className={cx('num', (marketDay?.dailyAmount ?? 0) > 0 && 'text-up', (marketDay?.dailyAmount ?? 0) < 0 && 'text-down')}>
+                {money(marketDay?.dailyAmount ?? null, true)} · {fmtPct(marketDay?.dailyPct ?? null, { sign: true })}
               </strong>
               <Link href="/watch">看盘 →</Link>
             </div>
@@ -490,8 +495,8 @@ function InvestmentOverview({ d, period }: { d: DashboardData; period: ReviewPer
           <span>估值日 <b className="num">{latestValuationDate ?? '—'}</b></span>
           <span>估值覆盖 <b className="num">{fmtPct(valuationCoverage)}</b></span>
           <span>
-            {d.review.valuationGapCount > 0
-              ? <><b className="num">{d.review.valuationGapCount}</b> 项估值缺口<Link href="/health">数据健康 →</Link></>
+            {valuationGapCount > 0
+              ? <><b className="num">{valuationGapCount}</b> 项估值缺口<Link href="/health">数据健康 →</Link></>
               : <Link href="/health">数据健康 →</Link>}
           </span>
         </section>
@@ -518,8 +523,8 @@ function InvestmentOverview({ d, period }: { d: DashboardData; period: ReviewPer
         </details>
       </section>
 
-      <OverviewInvestmentAccounts dashboard={d} />
-      <OverviewAnnualReturns series={d.investmentSeries} />
+      <OverviewInvestmentAccounts ctx={ctx} state={state} />
+      <OverviewAnnualReturns series={series} />
 
       <div className="overview-secondary-grid">
         <div className="overview-compact-panel">
@@ -527,19 +532,19 @@ function InvestmentOverview({ d, period }: { d: DashboardData; period: ReviewPer
             <div><h2>可投资资产构成</h2></div>
             <Link href="/positions">查看持仓 →</Link>
           </div>
-          {allocationRows.length === 0 && d.state.inTransit <= 0 ? <Empty>暂无可投资资产</Empty> : (
+          {allocationRows.length === 0 && state.inTransit <= 0 ? <Empty>暂无可投资资产</Empty> : (
             <>
               <div className="overview-allocation-track" aria-label="可投资资产构成">
                 {allocationRows.map((item) => (
                   <i key={item.key} style={{ width: `${allocationTotal > 0 ? item.value / allocationTotal * 100 : 0}%`, background: item.color }} />
                 ))}
-                {d.state.inTransit > 0 && <i style={{ width: `${d.state.inTransit / allocationTotal * 100}%`, background: C.amber }} />}
+                {state.inTransit > 0 && <i style={{ width: `${state.inTransit / allocationTotal * 100}%`, background: C.amber }} />}
               </div>
               <div className="overview-allocation-list">
                 {allocationRows.map((item) => (
                   <div key={item.key}><i style={{ background: item.color }} /><span>{item.label}</span><strong className="num">{fmtCNY(item.value)}</strong><em className="num">{fmtPct(allocationTotal > 0 ? item.value / allocationTotal : 0)}</em></div>
                 ))}
-                {d.state.inTransit > 0 && <div><i style={{ background: C.amber }} /><span>在途资金</span><strong className="num">{fmtCNY(d.state.inTransit)}</strong><em className="num">{fmtPct(allocationTotal > 0 ? d.state.inTransit / allocationTotal : 0)}</em></div>}
+                {state.inTransit > 0 && <div><i style={{ background: C.amber }} /><span>在途资金</span><strong className="num">{fmtCNY(state.inTransit)}</strong><em className="num">{fmtPct(allocationTotal > 0 ? state.inTransit / allocationTotal : 0)}</em></div>}
               </div>
               <p className="overview-allocation-note">
                 构成按可投资资产口径；最大可投资持仓 {concentration ? `${concentration.name} ${fmtPct(concentration.weight)}` : '暂无非现金持仓'}
@@ -554,21 +559,21 @@ function InvestmentOverview({ d, period }: { d: DashboardData; period: ReviewPer
             <Link href="/accounts?view=calendar">资金日历 →</Link>
           </div>
           <div className="overview-state-list">
-            <Link href="/accounts?view=calendar" className={d.state.pendingSettlements.length + d.state.pendingFundPurchases.length > 0 ? 'is-info' : 'is-ok'}>
-              <i aria-hidden="true" /><span className="num">{d.state.inTransit > 0 ? fmtCNY(d.state.inTransit) : '已结清'}</span><strong>{d.state.pendingSettlements.length + d.state.pendingFundPurchases.length > 0 ? `${d.state.pendingSettlements.length + d.state.pendingFundPurchases.length} 笔在途` : '当前无在途资产'}</strong>
+            <Link href="/accounts?view=calendar" className={state.pendingSettlements.length + state.pendingFundPurchases.length > 0 ? 'is-info' : 'is-ok'}>
+              <i aria-hidden="true" /><span className="num">{state.inTransit > 0 ? fmtCNY(state.inTransit) : '已结清'}</span><strong>{state.pendingSettlements.length + state.pendingFundPurchases.length > 0 ? `${state.pendingSettlements.length + state.pendingFundPurchases.length} 笔在途` : '当前无在途资产'}</strong>
             </Link>
-            <Link href="/fund-confirmations" className={d.state.pendingFundPurchases.length > 0 ? 'is-warning' : 'is-ok'}>
-              <i aria-hidden="true" /><span className="num">{d.state.pendingFundPurchases.length}</span><strong>{d.state.pendingFundPurchases.length > 0 ? '笔基金份额待确认' : '无待确认基金份额'}</strong>
+            <Link href="/fund-confirmations" className={state.pendingFundPurchases.length > 0 ? 'is-warning' : 'is-ok'}>
+              <i aria-hidden="true" /><span className="num">{state.pendingFundPurchases.length}</span><strong>{state.pendingFundPurchases.length > 0 ? '笔基金份额待确认' : '无待确认基金份额'}</strong>
             </Link>
           </div>
         </div>
       </div>
 
-      {d.state.pendingSettlements.length > 0 && (
+      {state.pendingSettlements.length > 0 && (
         <section className="overview-transit-list" aria-label="赎回在途">
-          {d.state.pendingSettlements.map((item) => {
-            const assetName = d.state.assets.find((asset) => asset.id === item.sellAssetId)?.name ?? '基金赎回'
-            const rate = d.state.currencyRates[item.currency as keyof typeof d.state.currencyRates] ?? 1
+          {state.pendingSettlements.map((item) => {
+            const assetName = state.assets.find((asset) => asset.id === item.sellAssetId)?.name ?? '基金赎回'
+            const rate = state.currencyRates[item.currency as keyof typeof state.currencyRates] ?? 1
             return (
               <div key={item.sellTxId}>
                 <span>赎回在途</span><strong>{assetName}</strong>
@@ -583,7 +588,7 @@ function InvestmentOverview({ d, period }: { d: DashboardData; period: ReviewPer
       <ValuationSourceSummary
         items={valuationRows.map((position) => ({
           priceSource: position.priceSource,
-          marketSource: d.state.quotes.get(position.asset.symbol)?.source,
+          marketSource: state.quotes.get(position.asset.symbol)?.source,
           value: position.value,
         }))}
       />
