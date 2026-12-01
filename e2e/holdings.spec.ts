@@ -262,19 +262,42 @@ test('看盘页：资产排序、详情跳转与当前资产流水录入', async
   await expect(page.getByRole('button', { name: '删除资产' })).toHaveCount(0)
 })
 
-test('资产详情：五个区间共用逐日收益表，长区间可翻页，休市显示沿用净值', async ({ page }) => {
+test('资产详情：收益明细默认近30日，短周期仍可切换，休市显示沿用净值', async ({ page }) => {
   await page.goto('/positions')
   await page.getByRole('link', { name: '易方达消费行业', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '产品持仓与公告' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '盘中估值' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '估值状态' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '资金计划' })).toHaveCount(0)
+  await expect(page.getByText('实时覆盖')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '刷新产品资料' })).toHaveCount(0)
+
+  const facts = page.locator('.holding-facts')
+  for (const label of ['持有数量', '人民币成本', '未实现盈亏', '组合占比', '每份平均成本', '当前持仓市值']) {
+    await expect(facts.getByText(label, { exact: true })).toBeVisible()
+  }
+  await expect.poll(() => facts.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(6)
+  await expect.poll(() => page.locator('.holding-summary').evaluate((element) => parseFloat(getComputedStyle(element).paddingTop))).toBeLessThanOrEqual(16)
+
   await page.setViewportSize({ width: 360, height: 800 })
   const history = page.getByRole('region', { name: '资产历史收益', exact: true })
   const periods = history.getByRole('group', { name: /收益查询周期/ })
-  await expect(periods.getByRole('button')).toHaveText(['本周', '本月', '本年', '全部', '自定义'])
-  await periods.getByRole('button', { name: '全部' }).click()
+  await expect(periods.getByRole('button')).toHaveText(['近30日', '本周', '本月', '本年', '全部', '自定义'])
+  await expect(periods.getByRole('button', { name: '近30日' })).toHaveAttribute('aria-pressed', 'true')
 
   const details = history.getByRole('region', { name: '收益明细', exact: true })
   const table = details.getByRole('region', { name: '逐日收益表' })
   const rows = table.locator('tbody tr')
-  await expect(rows).toHaveCount(10)
+  await expect.poll(() => rows.count()).toBeGreaterThanOrEqual(30)
+  await expect.poll(() => table.locator('tbody td').first().evaluate((element) => parseFloat(getComputedStyle(element).paddingTop))).toBeLessThanOrEqual(8)
+
+  await periods.getByRole('button', { name: '本周' }).click()
+  await expect(periods.getByRole('button', { name: '本周' })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => rows.count()).toBeLessThan(30)
+  await expect(rows.first()).toBeVisible()
+
+  await periods.getByRole('button', { name: '全部' }).click()
+  await expect(rows).toHaveCount(30)
   for (const theme of ['light', 'dark']) {
     await page.evaluate((value) => { document.documentElement.dataset.theme = value }, theme)
     await expect.poll(() => table.evaluate((element) => {

@@ -41,6 +41,8 @@ test('只读账号：写入入口一律以统一提示说明，不静默消失',
   await page.goto('/accounts')
   await expect(notice).toHaveCount(1)
   await expect(notice).toContainText('不能新建或修改')
+  await expect(page.getByRole('heading', { name: '资金计划' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /添加计划/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /新建账户|添加计划/ })).toHaveCount(0)
 
   // 对账页：可看凭证与差额，不能追加证据

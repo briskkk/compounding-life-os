@@ -15,28 +15,13 @@ import { summarizeAccountPositions, type AccountPositionSummary } from '@/lib/en
 import type { ValuedPosition } from '@/lib/engine/valuation'
 import { isPortfolioAssetClass } from '@/lib/asset-classification'
 import { buildCashCalendar, type CashCalendarEvent } from '@/lib/engine/cash-calendar'
-import { CashPlanForm, DeleteCashPlanButton } from '@/components/cash-plan-form'
 import { TableScroll } from '@/components/table-scroll'
 import { investmentPlanMatchesBuy, type InvestmentPlanInput } from '@/lib/engine/investment-plan'
 import { dateKeyAt } from '@/lib/engine/watch-market'
 import { loadTradingDayPositions } from '@/lib/services/trading-day-positions'
-import { HashOpenDetails } from '@/components/hash-open-details'
 import { AssetDomainNav } from '@/components/asset-domain-nav'
 
 export const dynamic = 'force-dynamic'
-
-/** 资金计划的方向与重复节奏：只影响计划本身的展示，不参与账本口径。 */
-const CASH_PLAN_DIRECTION_LABEL: Record<string, string> = {
-  INFLOW: '计划流入',
-  OUTFLOW: '计划流出',
-  MILESTONE: '仅提醒',
-}
-
-const CASH_PLAN_RECURRENCE_LABEL: Record<string, string> = {
-  NONE: '不重复',
-  MONTHLY: '每月',
-  YEARLY: '每年',
-}
 
 type AccountView = 'overview' | 'assets' | 'liabilities' | 'calendar'
 
@@ -176,11 +161,10 @@ export default async function AccountsPage({
   const db = scopedDb(prisma, ctx)
   const selectedMonth = monthKey(sp.month)
   const calendarWindow = monthWindow(selectedMonth)
-  const [state, accounts, assets, cashPlans, investmentPlans] = await Promise.all([
+  const [state, accounts, assets, investmentPlans] = await Promise.all([
     loadEngineState(ctx),
     db.account.findMany({ include: { settlementAccount: true }, orderBy: { createdAt: 'asc' } }),
     db.asset.findMany({ orderBy: { createdAt: 'asc' } }),
-    db.cashPlan.findMany({ include: { account: true }, orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }] }),
     db.investmentPlan.findMany({
       include: { account: true, assets: { include: { asset: true }, orderBy: { createdAt: 'asc' } } },
       orderBy: [{ status: 'asc' }, { createdAt: 'asc' }],
@@ -313,12 +297,12 @@ export default async function AccountsPage({
     liabilities: '查看由负债条目推导的余额，并记录放款、还款或调整。',
     calendar: '按日查看账本里实际发生的买入、卖出与赎回到账。',
   }
-  const headerAction: Record<AccountView, { href: string; label: string }> = {
-    overview: { href: '#new-cash-plan', label: '添加计划' },
+  const headerAction: Partial<Record<AccountView, { href: string; label: string }>> = {
     assets: { href: '#new-asset', label: '登记资产' },
     liabilities: { href: '#new-liability', label: '登记负债' },
     calendar: { href: '/transactions#new-entry', label: '录入流水' },
   }
+  const headerActionForView = headerAction[activeView]
 
   return (
     <div className="page-shell">
@@ -331,9 +315,9 @@ export default async function AccountsPage({
               <div><div className="text-[14px] text-ink-faint"><ScopeLabel scope="PORTFOLIO_ASSETS" /></div><div className="num mt-2 whitespace-nowrap text-[34px] text-ink">{fmtCNY(totalAssets)}</div></div>
               <Link href="/investment-plans" className="inline-flex min-h-11 shrink-0 items-center text-[14px] whitespace-nowrap text-accent">定投管理 →</Link>
             </>}
-            {canWrite && (
-              <Link href={headerAction[activeView].href} className="inline-flex min-h-11 shrink-0 items-center rounded-lg bg-accent px-5 text-[14px] font-medium whitespace-nowrap text-bg">
-                ＋ {headerAction[activeView].label}
+            {canWrite && headerActionForView && (
+              <Link href={headerActionForView.href} className="inline-flex min-h-11 shrink-0 items-center rounded-lg bg-accent px-5 text-[14px] font-medium whitespace-nowrap text-bg">
+                ＋ {headerActionForView.label}
               </Link>
             )}
           </div>
@@ -448,46 +432,6 @@ export default async function AccountsPage({
                 </TableScroll>
               )}
             </Panel>
-
-            <Panel title="资金计划" bodyClassName="p-0">
-              {cashPlans.length === 0 ? (
-                <Empty action={{ href: '#new-cash-plan', label: '添加计划' }}>暂无资金计划</Empty>
-              ) : (
-                <div className="divide-y divide-line/60">
-                  {cashPlans.map((plan) => (
-                    <div key={plan.id} className="flex items-center justify-between gap-4 px-4 py-3">
-                      <div className="min-w-0">
-                        <div className="text-sm text-ink">{plan.title}</div>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-ink-faint">
-                          <Tag tone={plan.direction === 'INFLOW' ? 'accent' : plan.direction === 'OUTFLOW' ? 'dim' : 'info'}>
-                            {CASH_PLAN_DIRECTION_LABEL[plan.direction]}
-                          </Tag>
-                          <span className="num">{fmtDate(plan.dueDate)}</span>
-                          <span>{CASH_PLAN_RECURRENCE_LABEL[plan.recurrence]}</span>
-                          {plan.account && <span>· {plan.account.name}</span>}
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-3">
-                        {plan.direction !== 'MILESTONE' && <span className="num text-ink">{fmtCNY(Number(plan.amountCny))}</span>}
-                        {canWrite && <DeleteCashPlanButton id={plan.id} />}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </Panel>
-
-            {canWrite && (
-              <HashOpenDetails
-                id="new-cash-plan"
-                className="ledger-entry-workspace"
-                summary={<><span>添加资金计划</span><small>保险、奖金、缴费或提醒</small></>}
-              >
-                <div className="action-workspace-body">
-                  <CashPlanForm accounts={accounts.map((account) => ({ id: account.id, name: account.name }))} />
-                </div>
-              </HashOpenDetails>
-            )}
 
             <div className={cx('grid grid-cols-1 items-start gap-3', canWrite && 'xl:grid-cols-2')}>
               <Panel title="资金结算关系">

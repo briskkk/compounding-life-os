@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ASSET_HISTORY_DETAIL_DAYS,
+  assetHistoryDetailDefaultRange,
   performanceBetween,
   performancePresetRange,
   periodPerformance,
@@ -77,6 +79,18 @@ describe('阶段收益', () => {
     expect(performancePresetRange('LAST_30_DAYS', now).startDate).toBe('2026-07-07')
     expect(performancePresetRange('LAST_YEAR', now).startDate).toBe('2025-08-05')
     expect(performancePresetRange('ALL', now, '2024-01-02').startDate).toBe('2024-01-02')
+  })
+
+  it('资产收益明细默认取近30日，历史更短时展示全部可用日', () => {
+    const today = '2026-12-01'
+    const long = assetHistoryDetailDefaultRange('2024-01-02', today, today)
+    expect(long).toEqual({ label: '近30日', startDate: '2026-11-02', endDate: today })
+    const span = Math.round((Date.parse(`${long.endDate}T00:00:00Z`) - Date.parse(`${long.startDate}T00:00:00Z`)) / 86400000) + 1
+    expect(span).toBe(ASSET_HISTORY_DETAIL_DAYS)
+
+    const short = assetHistoryDetailDefaultRange('2026-11-20', today, today)
+    expect(short).toEqual({ label: '近30日', startDate: '2026-11-20', endDate: today })
+    expect(assetHistoryDetailDefaultRange('', '', today).endDate).toBe(today)
   })
 
   it('无快照的日期范围不沿用范围外旧数据', () => {

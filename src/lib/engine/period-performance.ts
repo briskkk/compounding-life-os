@@ -118,6 +118,38 @@ export function performancePresetRange(
   return { label: PRESET_LABELS[preset], startDate, endDate }
 }
 
+/** 资产详情收益明细默认展示的自然日数（含首尾）。 */
+export const ASSET_HISTORY_DETAIL_DAYS = 30
+
+/**
+ * 资产详情收益明细的默认区间。
+ * 可用历史不少于 30 个自然日时取近 30 日；更短则展示全部可用日。
+ * 用户之后点选的本周、本月等预设不经过这里。
+ */
+export function assetHistoryDetailDefaultRange(
+  earliestDate: string,
+  latestDate: string,
+  today: string,
+): PerformanceRange {
+  const rolling = performancePresetRange(
+    'LAST_30_DAYS',
+    new Date(`${today}T12:00:00+08:00`),
+    earliestDate || undefined,
+  )
+  if (!earliestDate || !latestDate) {
+    return { label: '近30日', startDate: rolling.startDate, endDate: rolling.endDate }
+  }
+  const endDate = latestDate < rolling.endDate ? latestDate : rolling.endDate
+  const spanDays = Math.round(
+    (Date.parse(`${latestDate}T00:00:00Z`) - Date.parse(`${earliestDate}T00:00:00Z`)) / 86400000,
+  ) + 1
+  if (spanDays < ASSET_HISTORY_DETAIL_DAYS) {
+    return { label: '近30日', startDate: earliestDate, endDate }
+  }
+  const startDate = rolling.startDate < earliestDate ? earliestDate : rolling.startDate
+  return { label: '近30日', startDate, endDate }
+}
+
 function emptyResult(label: string): PeriodPerformanceResult {
   return {
     label,

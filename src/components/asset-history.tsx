@@ -3,23 +3,26 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import type { AssetPerformancePoint } from '@/lib/engine/asset-performance'
 import {
+  assetHistoryDetailDefaultRange,
   performanceBetween,
   performancePresetRange,
   type PerformanceCurvePoint,
+  type PerformancePreset,
 } from '@/lib/engine/period-performance'
 import { cx, fmtCNY, fmtMoney, fmtQty, toneOf } from '@/lib/format'
 import { btnCls, btnGhostCls, inputCls } from './fields'
 import { PortfolioReturnChart } from './charts'
 import { TableScroll } from './table-scroll'
 
-const PRESETS = [
+const PRESETS: { value: PerformancePreset; label: string }[] = [
+  { value: 'LAST_30_DAYS', label: '近30日' },
   { value: 'THIS_WEEK', label: '本周' },
   { value: 'THIS_MONTH', label: '本月' },
   { value: 'THIS_YEAR', label: '本年' },
   { value: 'ALL', label: '全部' },
-] as const
+]
 
-const PAGE_SIZE = 10
+const DETAIL_PAGE_SIZE = 30
 type DateRange = { startDate: string; endDate: string }
 
 function signedPct(value: number): string {
@@ -58,13 +61,15 @@ export function AssetHistory({
 }) {
   const earliestDate = series[1]?.date ?? '' // 第一个点是首笔流水前的计算基准。
   const latestDate = series.at(-1)?.date ?? ''
-  const [preset, setPreset] = useState<(typeof PRESETS)[number]>(PRESETS[1])
+  const [preset, setPreset] = useState(PRESETS[0])
   const [draft, setDraft] = useState<DateRange | null>(null)
   const [customRange, setCustomRange] = useState<DateRange | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [page, setPage] = useState(1)
 
-  const presetRange = performancePresetRange(preset.value, new Date(`${today}T00:00:00Z`), earliestDate)
+  const presetRange = preset.value === 'LAST_30_DAYS'
+    ? assetHistoryDetailDefaultRange(earliestDate, latestDate, today)
+    : performancePresetRange(preset.value, new Date(`${today}T12:00:00+08:00`), earliestDate)
   const range = customRange
     ? { label: '自定义', ...customRange }
     : { ...presetRange, label: preset.label }
@@ -74,10 +79,10 @@ export function AssetHistory({
     [earliestDate, startDate, range.endDate, range.label, series],
   )
   const snapshotByDate = useMemo(() => new Map(series.map((point) => [point.date, point])), [series])
-  const pageCount = Math.ceil(Math.max(0, performance.curve.length - 1) / PAGE_SIZE)
+  const pageCount = Math.ceil(Math.max(0, performance.curve.length - 1) / DETAIL_PAGE_SIZE)
   const currentPage = Math.max(1, Math.min(page, pageCount))
-  const pageEnd = performance.curve.length - (currentPage - 1) * PAGE_SIZE
-  const rows = performance.curve.slice(Math.max(1, pageEnd - PAGE_SIZE), pageEnd).reverse()
+  const pageEnd = performance.curve.length - (currentPage - 1) * DETAIL_PAGE_SIZE
+  const rows = performance.curve.slice(Math.max(1, pageEnd - DETAIL_PAGE_SIZE), pageEnd).reverse()
 
   function applyCustomRange(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -244,7 +249,7 @@ export function AssetHistory({
                 role="img"
                 aria-label={`${assetName} 从 ${performance.startDate} 至 ${performance.endDate}，累计收益率 ${pct == null ? '无法计算' : signedPct(pct)}，收益金额 ${amount == null ? '无法计算' : fmtCNY(amount, { sign: true })}`}
               >
-                <PortfolioReturnChart data={performance.curve} />
+                <PortfolioReturnChart data={performance.curve} height={200} />
               </div>
             </div>
           ) : (
