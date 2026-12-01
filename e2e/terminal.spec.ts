@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
+import { PrismaClient } from '@prisma/client'
+import path from 'node:path'
 
 /** 复用已有页面的开合状态。 */
 async function expandHistorySection(page: Page, title: '收益率曲线' | '收益日历') {
@@ -286,6 +288,37 @@ test('收益历史：最近交易日与看盘使用同一天的组合收益', as
   await today.click()
   const dialog = page.locator('.returns-day-dialog')
   await expect(dialog.getByText(/实时估算|部分估值|已结算/).first()).toBeVisible()
+})
+
+test('收益日历：待确认基金在交易日标虚线，周末仍可查看明细', async ({ page }) => {
+  const db = new PrismaClient({ datasourceUrl: `file:${path.resolve('prisma/e2e.db')}` })
+  let pendingId: string | undefined
+  try {
+    const { familyId } = await db.member.findFirstOrThrow({ where: { user: { email: 'e2e@test.local' } } })
+    const asset = await db.asset.findFirstOrThrow({ where: { familyId, symbol: '110022' } })
+    const account = await db.account.findFirstOrThrow({ where: { familyId, name: '天天基金' } })
+    const pending = await db.transaction.create({ data: {
+      familyId, assetId: asset.id, accountId: account.id, type: 'BUY', amount: 100,
+      occurredAt: new Date('2025-03-07T02:00:00Z'), navDate: new Date('2025-03-06T16:00:00Z'), navSource: 'PENDING',
+    } })
+    pendingId = pending.id
+
+    await page.goto('/positions/returns?month=2025-03#history-calendar')
+    await expandHistorySection(page, '收益日历')
+    const friday = page.locator('button[data-date="2025-03-07"]')
+    await expect(friday).toHaveCSS('border-top-style', 'dashed')
+    await expect(friday).toHaveAttribute('title', /易方达消费行业/)
+    for (const date of ['2025-03-08', '2025-03-09']) {
+      const weekend = page.locator(`button[data-date="${date}"]`)
+      await expect(weekend).toHaveAccessibleName(/无收益观察，无新估值/)
+      await expect(weekend).not.toHaveCSS('border-top-style', 'dashed')
+    }
+    await page.locator('button[data-date="2025-03-08"]').click()
+    await expect(page.locator('.returns-day-gaps li')).toHaveText(['易方达消费行业缺少官方估值'])
+  } finally {
+    if (pendingId) await db.transaction.delete({ where: { id: pendingId } })
+    await db.$disconnect()
+  }
 })
 
 test('收益历史：基准指数可选（沪深300/上证指数/创业板指/科创50）', async ({ page }) => {
