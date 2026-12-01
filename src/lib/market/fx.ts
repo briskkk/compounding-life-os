@@ -384,13 +384,29 @@ export function fxRateAt(
   return pair === 'USDCNY' ? live.USDCNY : live.HKDCNY
 }
 
+/** 折算可回落；汇兑收益观察要求当日和此前都有存档汇率。 */
+export function fxValuation(series: FxSeriesMap, live: { USDCNY: number; HKDCNY: number }) {
+  const rateAt = (currency: string, date?: Date) => fxRateAt(series, live, currency, date)
+  const dates = new Map([...series].map(([pair, item]) => [pair, new Set(item.times.slice(1))]))
+  function fxChangedAt(currency: string, date: Date) {
+    const pair = currency === 'USD' ? 'USDCNY' : currency === 'HKD' ? 'HKDCNY' : null
+    const day = Date.parse(`${dateKeyAt(date)}T00:00:00Z`)
+    return pair != null && dates.get(pair)?.has(day) === true
+      && Math.abs(rateAt(currency, date) - rateAt(currency, new Date(day - 86400000))) >= 1e-12
+  }
+  return { rateAt, fxChangedAt }
+}
+
 /** 生成快照重建用的按日汇率函数：RateBar 当日优先，缺失回落最近可用，再无回落实时/最后真实汇率。 */
 export async function fxRateAtFactory(
   db: PrismaClient,
   currencies: Iterable<string>,
 ): Promise<(currency: string, date?: Date) => number> {
-  if (!requiresForeignExchange(currencies)) return () => 1
-  const series = await loadFxSeries(db)
-  const live = await fxRates(db)
-  return (currency: string, date?: Date) => fxRateAt(series, live, currency, date)
+  return (await loadFxValuation(db, currencies)).rateAt
+}
+
+export async function loadFxValuation(db: PrismaClient, currencies: Iterable<string>): Promise<ReturnType<typeof fxValuation>> {
+  if (!requiresForeignExchange(currencies)) return { rateAt: () => 1, fxChangedAt: () => false }
+  const [series, live] = await Promise.all([loadFxSeries(db), fxRates(db)])
+  return fxValuation(series, live)
 }

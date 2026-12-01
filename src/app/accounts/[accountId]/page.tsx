@@ -136,7 +136,7 @@ export default async function AccountDetailPage({ params }: { params: Promise<{ 
 
       <dl className={styles.metrics}>
         <AccountMetric label="账户资产" primary value={<span className="text-ink">{fmtCNY(summary.valueCny)}</span>} hint="人民币折算口径" />
-        <AccountMetric label={session.date ? `交易日盈亏 · ${session.date}` : "交易日盈亏"} value={<DeltaAmount value={session.byAccount.get(account.id) ?? null} />} hint="含当日成交与账本费用 · 需有效昨收" />
+        <AccountMetric label={session.date ? `交易日盈亏 · ${session.date}` : "交易日盈亏"} value={<DeltaAmount value={session.byAccount.get(account.id) ?? null} />} hint={session.partialAccounts.has(account.id) ? "部分持仓待估值" : "含现金利息、汇兑和账本费用"} />
         <AccountMetric label="未实现盈亏" value={<DeltaAmount value={summary.unrealizedCny} />} />
         <AccountMetric label="本账户现金" value={<span className="text-accent">{fmtCNY(summary.cashCny)}</span>} hint={sharedCashCny > 0 ? `另关联共享现金 ${fmtCNY(sharedCashCny)}` : '仅统计本账户持有现金'} />
         <AccountMetric label="投资组合占比" value={<span className="text-info">{fmtPct(accountWeight)}</span>} hint={`${summary.holdingCount} 项当前持仓`} />

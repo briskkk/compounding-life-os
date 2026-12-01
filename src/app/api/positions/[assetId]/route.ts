@@ -72,7 +72,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ asse
     .filter((v) => Math.abs(v.quantity) > 1e-9)
     .find((v) => v.assetId === asset.id)
   const position = mergedPosition ? buildPositionItem(mergedPosition, state.quotes.get(asset.symbol), now, {
-    date: session.date, mark: session.byAsset.get(asset.id),
+    date: session.date, mark: session.byAsset.get(asset.id), partial: session.partialAssets.has(asset.id),
   }) : null
 
   // 买卖点：有效 BUY/SELL 流水按日期升序

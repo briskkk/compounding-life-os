@@ -1,10 +1,13 @@
 // 组合风险指标：最大回撤 / 年化波动率 / 夏普比率
 // 输入为 TWR 曲线（period-performance 的 curve），与历史收益同口径、同区间。
 
+import { annualized } from './attribution'
+
 export interface RiskCurvePoint {
   date: string // YYYY-MM-DD
-  pct: number // 区间累计收益率（相对期初基准）
+  pct: number | null // 区间累计收益率（相对期初基准）
   dailyPct: number | null // 当日收益率；期初基准点为 null
+  returnBasisDate?: string
 }
 
 export interface RiskMetrics {
@@ -20,12 +23,15 @@ export const RISK_FREE_ANNUAL = 0.02
 
 export function riskMetrics(curve: RiskCurvePoint[], riskFreeAnnual: number = RISK_FREE_ANNUAL): RiskMetrics {
   const empty: RiskMetrics = { maxDrawdown: null, volatility: null, sharpe: null }
-  if (curve.length < 2) return empty
+  const ending = curve.at(-1)
+  if (curve.length < 2 || ending?.pct == null) return empty
+  const validCurve = curve.filter((point): point is RiskCurvePoint & { pct: number } => point.pct != null)
+  if (validCurve.length < 2 || validCurve.some(({ pct }) => pct <= -1 || !Number.isFinite(pct))) return empty
 
   // 最大回撤：累计净值曲线（1 + pct）相对历史峰值的最大跌幅
   let peak = 1
   let maxDrawdown = 0
-  for (const point of curve) {
+  for (const point of validCurve) {
     const level = 1 + point.pct
     if (level > peak) peak = level
     const drawdown = level / peak - 1
@@ -39,14 +45,14 @@ export function riskMetrics(curve: RiskCurvePoint[], riskFreeAnnual: number = RI
   const variance = dailyReturns.reduce((sum, r) => sum + (r - mean) ** 2, 0) / (dailyReturns.length - 1)
   const volatility = Math.sqrt(variance) * Math.sqrt(TRADING_DAYS)
 
-  // 夏普：区间累计收益按实际天数年化后减无风险利率，再除以年化波动率
-  const totalReturn = curve[curve.length - 1].pct
-  const days = (new Date(`${curve[curve.length - 1].date}T00:00:00Z`).getTime() - new Date(`${curve[0].date}T00:00:00Z`).getTime()) / 86400000
-  let sharpe: number | null = null
-  if (volatility > 0 && days > 0 && totalReturn > -1) {
-    const annualizedReturn = Math.pow(1 + totalReturn, 365 / days) - 1
-    sharpe = (annualizedReturn - riskFreeAnnual) / volatility
-  }
-
+  // 夏普与年化 TWR 使用首末有效观察的时间边界。
+  const firstReturn = curve.find((point) => point.dailyPct != null)!
+  const lastReturn = curve.findLast((point) => point.dailyPct != null)!
+  const startDate = firstReturn.returnBasisDate ?? curve[0].date
+  const days = (Date.parse(lastReturn.date) - Date.parse(startDate)) / 86400000
+  const annualizedReturn = annualized(ending.pct, days)
+  const sharpe = annualizedReturn != null && volatility > 0
+    ? (annualizedReturn - riskFreeAnnual) / volatility
+    : null
   return { maxDrawdown, volatility, sharpe }
 }

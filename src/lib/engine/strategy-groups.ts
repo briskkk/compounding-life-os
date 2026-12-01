@@ -28,7 +28,19 @@ export interface StrategyDayGroup {
 
 type Contribution = { group?: string; holding: StrategyDayHolding; baseline: number | null }
 
-export function summarizeStrategyDay(contributions: Contribution[], portfolioPnl: number | null) {
+export interface GroupDayReturn {
+  name: string
+  amount: number | null
+  pct: number | null
+  partial: boolean
+}
+
+export function summarizeStrategyDay(
+  contributions: Contribution[],
+  portfolioPnl: number | null,
+  groupReturns?: GroupDayReturn[],
+) {
+  const returnsByName = new Map(groupReturns?.map((item) => [item.name, item]))
   const byGroup = new Map<string, Contribution[]>()
   for (const contribution of contributions) {
     const name = strategyName(contribution.group)
@@ -40,7 +52,8 @@ export function summarizeStrategyDay(contributions: Contribution[], portfolioPnl
   const groups: StrategyDayGroup[] = [...byGroup].map(([name, members]) => {
     const holdings = members.map(({ holding }) => holding)
     const observed = members.filter(({ holding }) => holding.pnl != null)
-    const partial = holdings.some(({ status }) => status === 'waiting-nav' || status === 'missing' || status === 'manual')
+    const groupReturn = returnsByName.get(name)
+    const partial = groupReturn?.partial === true || holdings.some(({ status }) => status === 'waiting-nav' || status === 'missing' || status === 'manual')
     const amount = portfolioPnl != null && observed.length > 0
       ? roundMoney(observed.reduce((sum, { holding }) => sum + (holding.pnl ?? 0), 0))
       : null
@@ -49,8 +62,8 @@ export function summarizeStrategyDay(contributions: Contribution[], portfolioPnl
       name,
       value: roundMoney(holdings.reduce((sum, holding) => sum + holding.value, 0)),
       weight: 0,
-      pnl: amount,
-      pct: amount != null && baseline > 0 ? amount / baseline : null,
+      pnl: groupReturns ? groupReturn?.amount ?? null : amount,
+      pct: groupReturns ? groupReturn?.pct ?? null : amount != null && baseline > 0 ? amount / baseline : null,
       partial,
       estimated: holdings.some(({ status }) => status === 'estimate'),
       simulated: holdings.some(({ status }) => status === 'simulated'),

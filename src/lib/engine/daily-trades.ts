@@ -54,7 +54,7 @@ export function dailyTradeActivities(
   for (const tx of txs) {
     const asset = assets.get(tx.assetId)
     if (!asset || !eligible(tx) || asset.cls === 'CASH' || asset.cls === 'REAL_ESTATE') continue
-    if (asset.manual && !assetTracksGoldBenchmark(asset)) continue
+    if (asset.manual && !assetTracksGoldBenchmark(asset) && !(marketDay && asset.cls === 'GOLD')) continue
     const tradingDate = tradingDateFor(asset.symbol)
     if (!tradingDate || transactionTradingDate(tx, asset) !== tradingDate
       || (marketDay == null
@@ -67,11 +67,14 @@ export function dailyTradeActivities(
     const rate = rateFor(asset.currency)
     let quantityDelta = 0
     let cashFlowCny = 0
-    // 与账本成本/已实现盈亏同源：成交数量 × 成交价；手续费单独扣除。
+    // 使用实际基金成交额。平台确认份额的舍入不改变成交支出。
     if (tx.type === 'BUY' || tx.type === 'SELL') {
       const sign = tx.type === 'BUY' ? 1 : -1
       quantityDelta = sign * quantity
-      cashFlowCny = roundMoney((-sign * quantity * tx.price! - tx.fee) * rate)
+      const gross = marketDay != null && asset.cls === 'FUND' && tx.amount > 0
+        ? tx.amount
+        : quantity * tx.price!
+      cashFlowCny = roundMoney((-sign * gross - tx.fee) * rate)
     } else {
       cashFlowCny = roundMoney((tx.type === 'FEE' ? -tx.amount : tx.amount - tx.fee) * rate)
     }

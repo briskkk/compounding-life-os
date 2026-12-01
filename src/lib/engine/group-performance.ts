@@ -22,7 +22,7 @@ export function combineAssetPerformanceSeries(
     const marketValue = market.reduce((sum, item) => sum + Math.abs(item.point.netWorth), 0)
     const pricedValue = priced.reduce((sum, item) => sum + Math.abs(item.point.netWorth), 0)
     const observations = active.filter(({ point }) => point.valuationStatus === 'SETTLED' || point.valuationStatus === 'LIVE'
-      || (point.valuationStatus === 'PARTIAL' && point.valuationCoverage === 1))
+      || point.valuationStatus === 'PARTIAL')
     const live = observations.some((item) => item.point.valuationStatus === 'LIVE')
     const complete = market.every((item) => item.point.valuationStatus === 'SETTLED'
       || item.point.valuationStatus === 'LIVE' || item.point.valuationStatus === 'CLOSED')

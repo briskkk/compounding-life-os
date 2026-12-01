@@ -1,13 +1,12 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { loadBenchmarkSeries, loadEngineState } from '@/lib/queries'
 import { apiReadAuthCtx } from '@/lib/services/api-auth'
-import { annualized, xirr, xirrFlowsFromTxs } from '@/lib/engine/attribution'
+import { xirr } from '@/lib/engine/attribution'
 import { performanceBetween, performancePresetRange } from '@/lib/engine/period-performance'
 import { riskMetrics } from '@/lib/engine/risk'
-import { isPortfolioAssetClass } from '@/lib/asset-classification'
 import { alignBenchmark, BENCHMARK_INDICES, DEFAULT_BENCHMARK_SYMBOL } from '@/lib/engine/benchmark'
-import { REPORT_DAY_MS, tradingDayStamp } from '@/lib/engine/trading-day'
-import { latestTradingDayReturn, loadTradingDayInputs, tradingDayPortfolio } from '@/lib/services/trading-day-performance'
+import { scopeTradingDayLedger } from '@/lib/engine/trading-day'
+import { latestTradingDayReturn, loadTradingDayInputs, tradingDayPortfolio, tradingDayXirrFlows, tradingDayXirrTerminalValue } from '@/lib/services/trading-day-performance'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -39,12 +38,12 @@ export async function GET(req: NextRequest) {
   const performance = performanceBetween(series, range.startDate, endDate, range.label)
   const endpoint = series.find((point) => point.date === endDate)
   const contributionsNow = endpoint?.contributions ?? 0
-  const lastTwr = performance.pct
-  const days = performance.basisDate && asOfDate
-    ? (tradingDayStamp(asOfDate) - tradingDayStamp(performance.basisDate)) / REPORT_DAY_MS
-    : 0
-  const portfolioTxs = state.ledgerTxs.filter((tx) => isPortfolioAssetClass(tx.assetClass) && tx.occurredAt <= now)
-  const xirrValue = xirr(xirrFlowsFromTxs(portfolioTxs, inputs.rateAt), state.investable, now)
+  const ledger = scopeTradingDayLedger(inputs.ledger, new Set(inputs.assets.map((asset) => asset.id)))
+  const xirrValue = xirr(
+    tradingDayXirrFlows(ledger, state.ledgerTxs, inputs.rateAt, now),
+    tradingDayXirrTerminalValue(state, now),
+    now,
+  )
   const risk = riskMetrics(performance.curve)
   const requestedBenchmark = req.nextUrl.searchParams.get('benchmark')
   const benchmarkSymbol = BENCHMARK_INDICES.some((item) => item.symbol === requestedBenchmark)
@@ -61,10 +60,15 @@ export async function GET(req: NextRequest) {
     dateBasis: 'market',
     asOfDate,
     contributions: Math.round(contributionsNow),
-    investmentReturn: Math.round((performance.endNetWorth ?? 0) - contributionsNow),
-    twrCumulative: lastTwr,
-    twrAnnualized: lastTwr != null ? annualized(lastTwr, days) : null,
+    investmentReturn: Math.round(performance.amount ?? 0),
+    twrCumulative: performance.pct,
+    twrAnnualized: performance.annualizedPct,
+    twrBasisDate: performance.twrBasisDate,
+    twrAsOfDate: performance.twrAsOfDate,
+    twrStatus: performance.twrStatus,
     xirr: xirrValue,
+    xirrStatus: xirrValue == null ? 'UNAVAILABLE' : 'AVAILABLE',
+    xirrAsOf: now.toISOString(),
     maxDrawdown: risk.maxDrawdown,
     annualizedVolatility: risk.volatility,
     benchmarkSymbol,

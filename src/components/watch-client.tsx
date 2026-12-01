@@ -26,6 +26,7 @@ import { TableScroll } from './table-scroll'
 import { SortHeader } from './sort-header'
 import { MarketIndexBoard } from './market-index-board'
 import { StrategyGroups } from './strategy-groups'
+import type { GroupDayReturn } from '@/lib/engine/strategy-groups'
 import { hasWatchDayPrice, summarizeWatchGroups, watchHoldingValue, type StaticRow, type WatchHolding } from '@/lib/engine/watch-holdings'
 import { strategyName } from '@/lib/engine/strategy-allocation'
 import type { QuoteKind } from '@/lib/market/provider'
@@ -57,6 +58,7 @@ export function WatchClient({
   staticValueCny,
   staticInvestableValueCny,
   staticRows,
+  groupReturns,
   initialSort,
   initialQuery,
   initialPortfolio,
@@ -68,6 +70,7 @@ export function WatchClient({
   staticValueCny: number
   staticInvestableValueCny: number
   staticRows: StaticRow[]
+  groupReturns: GroupDayReturn[]
   initialSort: HoldingSort
   initialQuery: string
   initialPortfolio: string | null
@@ -255,7 +258,7 @@ export function WatchClient({
   const hasDailyTrades = rows.some((row) => row.dailyActivity != null)
   const totalPnl = report?.dailyAmount ?? null
   const dayPct = report?.dailyPct ?? null
-  const strategyGroups = useMemo(() => summarizeWatchGroups(rows, staticRows, totalPnl), [rows, staticRows, totalPnl])
+  const strategyGroups = useMemo(() => summarizeWatchGroups(rows, staticRows, totalPnl, groupReturns), [rows, staticRows, totalPnl, groupReturns])
 
   const { chartData, residual, selectedPoints } = useMemo(() => {
     const curveHoldings: CurveHolding[] = rows.map((holding) => ({

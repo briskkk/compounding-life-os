@@ -149,6 +149,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ as
     prices: trading.navPoints(asset.symbol),
     to: now,
     currencyRate: (date) => trading.rateAt(asset.currency, date),
+    currencyRateChanged: (date) => trading.fxChangedAt(asset.currency, date),
     basis: 'market',
   })
 

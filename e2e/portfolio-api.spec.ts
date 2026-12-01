@@ -260,10 +260,17 @@ test.describe('/api/performance', () => {
     expect(json.asOfDate).toBe(json.curve.at(-1)?.date)
     expect(Number.isInteger(json.contributions)).toBeTruthy()
     expect(Number.isInteger(json.investmentReturn)).toBeTruthy()
-    // 种子数据有完整历史：TWR / XIRR / 风险指标均可计算
+    // 种子数据有完整日线，TWR 与风险指标可计算。
     expect(typeof json.twrCumulative).toBe('number')
+    expect(json.twrStatus).toBe('AVAILABLE')
+    expect(json.twrBasisDate < json.twrAsOfDate).toBe(true)
+    const elapsedDays = (Date.parse(json.twrAsOfDate) - Date.parse(json.twrBasisDate)) / 86400000
+    expect(json.twrAnnualized).toBeCloseTo((1 + json.twrCumulative) ** (365 / elapsedDays) - 1)
+    expect(Number.isFinite(Date.parse(json.xirrAsOf))).toBe(true)
     expect(typeof json.twrAnnualized).toBe('number')
-    expect(typeof json.xirr).toBe('number')
+    // 房产现金腿跨出可投资范围。原现金流不再产生求解区间内的 XIRR。
+    expect(json.xirr).toBeNull()
+    expect(json.xirrStatus).toBe('UNAVAILABLE')
     expect(typeof json.maxDrawdown).toBe('number')
     expect(typeof json.annualizedVolatility).toBe('number')
     expect(json.benchmarkSymbol).toBe('sh000300')

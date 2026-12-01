@@ -61,7 +61,7 @@ test('今日买入与清仓：行情明细、账本成交和已实现收益一�
 
     await page.goto(`/accounts/${account.id}`)
     await expect(page.locator('tbody tr').filter({ has: page.getByRole('link', { name, exact: true }) }).first()).toContainText(amountText(expected))
-    await expect(page.getByText('含当日成交与账本费用 · 需有效昨收')).toBeVisible()
+    await expect(page.getByText('含现金利息、汇兑和账本费用')).toBeVisible()
     await page.setViewportSize({ width: 1280, height: 900 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.screenshot({ path: test.info().outputPath('account-daily-trades.png'), fullPage: true })
@@ -75,11 +75,14 @@ test('今日买入与清仓：行情明细、账本成交和已实现收益一�
     const item = items.positions.find((item: { assetId: string }) => item.assetId === asset.id)
     expect(item.dayPnl).toBeCloseTo(expected)
     expect(item.dayPnlDate).toBe(today)
+    expect(item.dayPnlStatus).toBe('OBSERVED')
     expect(exportedRow.盈亏交易日).toBe(today)
     const mobile = await (await page.request.get('/api/mobile/summary')).json()
     // 账户详情的响应字段与移动端保持同一个计算入口。
     expect(mobile.accounts.find((item: { id: string }) => item.id === account.id).dayPnl).toBeCloseTo(expected)
-    expect(mobile.accounts.find((item: { id: string }) => item.id === account.id).dayPnlDate).toBe(today)
+    expect(mobile.accounts.find((item: { id: string }) => item.id === account.id)).toMatchObject({
+      dayPnlDate: today, dayPnlStatus: 'OBSERVED',
+    })
     expect(mobile.positions.find((item: { assetId: string }) => item.assetId === asset.id).dayPnl).toBeCloseTo(expected)
 
     await page.goto('/watch')

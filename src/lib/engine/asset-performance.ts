@@ -99,6 +99,7 @@ export function buildAssetPerformanceSeries({
   prices,
   to = new Date(),
   currencyRate = 1,
+  currencyRateChanged,
   basis = 'beijing',
 }: {
   asset: AssetInfo
@@ -106,6 +107,7 @@ export function buildAssetPerformanceSeries({
   prices: AssetNavPoint[]
   to?: Date
   currencyRate?: AssetCurrencyRate
+  currencyRateChanged?: (date: Date) => boolean
   basis?: 'beijing' | 'market'
 }): AssetPerformancePoint[] {
   const market = basis === 'market'
@@ -207,9 +209,9 @@ export function buildAssetPerformanceSeries({
     }
 
     const hasReturnEvent = dailyTxs.some((tx) => ['DIVIDEND', 'INTEREST', 'FEE', 'VALUATION'].includes(tx.type))
-    const hasCurrencyReturn = previousCurrencyRate != null
-      && Math.abs(dailyRate - previousCurrencyRate) >= 1e-12
-      && Math.abs(netWorth) >= 0.005
+    const hasCurrencyReturn = Math.abs(netWorth) >= 0.005 && (currencyRateChanged
+      ? currencyRateChanged(replayDate)
+      : previousCurrencyRate != null && Math.abs(dailyRate - previousCurrencyRate) >= 1e-12)
     const hasAssetFlow = dailyTxs.some((tx) => Math.abs(transactionFlow(
       tx,
       nav,
@@ -233,7 +235,7 @@ export function buildAssetPerformanceSeries({
         ? Math.abs(quantity) > 1e-9 ? 'PARTIAL' : 'FLOW_ONLY'
         : lastPriceStatus ?? 'SETTLED'
     } else if (hasReturnEvent || hasCurrencyReturn) {
-      valuationStatus = 'PARTIAL'
+      valuationStatus = market && confirmedClosed && lastMarketNav != null ? 'SETTLED' : 'PARTIAL'
     } else if (hasAssetFlow) {
       valuationStatus = 'FLOW_ONLY'
     } else if (confirmedClosed) {

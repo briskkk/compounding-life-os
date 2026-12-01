@@ -285,6 +285,12 @@ test('收益历史：最近交易日与看盘使用同一天的组合收益', as
   expect(calendarAmountText).not.toBeNull()
   expect(Number(calendarAmountText)).toBeCloseTo(Number(watchAmountText), 2)
 
+  const response = await page.request.get(`/api/mobile/returns-calendar?month=${watchDay!.slice(0, 7)}`)
+  expect(response.ok()).toBe(true)
+  const calendar = await response.json()
+  const mobileDay = calendar.days.find((day: { date: string }) => day.date === watchDay)
+  expect(mobileDay?.pnl).toBeCloseTo(Number(watchAmountText), 2)
+
   await today.click()
   const dialog = page.locator('.returns-day-dialog')
   await expect(dialog.getByText(/实时估算|部分估值|已结算/).first()).toBeVisible()

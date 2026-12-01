@@ -20,39 +20,40 @@ function settledTradeIds(txs: AttributionTx[]): Set<string> {
   )
 }
 
-/**
- * 可交易黄金历史流水可能直接录入 BUY/SELL、没有现金结算腿。此时持仓价值
- * 是从组合外进入/离开，应按外部资金流处理；已有结算腿时仍是组合内换仓。
- */
-function standaloneTradeFlow(tx: AttributionTx, settled: Set<string>, rate: number, basis: 'beijing' | 'market'): number {
-  if (tx.id != null && settled.has(tx.id)) return 0
-  if (basis === 'beijing' && tx.assetClass !== 'GOLD') return 0
-  const gross = (tx.amount > 0 ? tx.amount : (tx.quantity ?? 0) * (tx.price ?? 0)) * rate
-  const fee = tx.fee * rate
-  if (tx.type === 'BUY') return gross + fee
-  if (tx.type === 'SELL') return -(gross - fee)
-  return 0
+function externalCashFlows(
+  txs: AttributionTx[],
+  basis: 'beijing' | 'market',
+  select: (tx: AttributionTx) => boolean = () => true,
+) {
+  const settled = settledTradeIds(txs)
+  return txs.flatMap((tx) => {
+    if (tx.internal || tx.voidedAt || !select(tx)) return []
+    const standalone = (basis === 'market' || tx.assetClass === 'GOLD')
+      && (tx.id == null || !settled.has(tx.id))
+    let amount = 0
+    if (tx.type === 'DEPOSIT') amount = tx.amount
+    else if (tx.type === 'WITHDRAW') amount = -tx.amount
+    else if (standalone && (tx.type === 'BUY' || tx.type === 'SELL')) {
+      const gross = tx.amount > 0 ? tx.amount : (tx.quantity ?? 0) * (tx.price ?? 0)
+      amount = tx.type === 'BUY' ? gross + tx.fee : -(gross - tx.fee)
+    }
+    return amount === 0 ? [] : [{ tx, amount }]
+  })
 }
 
-/** 外部净现金流按日聚合：存入为正、取出为负；无结算腿的黄金交易视作组合外转入/转出。 */
+/** 投入为正，回收为负。市场交易日回放纳入无现金结算的买卖。 */
 export function dailyNetFlows(
   txs: AttributionTx[],
   rate: (currency: string, date: Date) => number = () => 1,
   basis: 'beijing' | 'market' = 'beijing',
 ): Map<number, number> {
   const flows = new Map<number, number>()
-  const settled = settledTradeIds(txs)
-  for (const t of txs) {
-    if (t.internal || t.voidedAt) continue
-    const date = basis === 'market' ? t.occurredAt : new Date(`${dateKeyAt(t.occurredAt)}T00:00:00Z`)
-    const r = rate(t.currency ?? 'CNY', date)
-    let amount = 0
-    if (t.type === 'DEPOSIT') amount = t.amount * r
-    else if (t.type === 'WITHDRAW') amount = -t.amount * r
-    else amount = standaloneTradeFlow(t, settled, r, basis)
-    if (Math.abs(amount) >= 0.000001) {
+  for (const { tx, amount } of externalCashFlows(txs, basis)) {
+    const date = basis === 'market' ? tx.occurredAt : new Date(`${dateKeyAt(tx.occurredAt)}T00:00:00Z`)
+    const value = amount * rate(tx.currency ?? 'CNY', date)
+    if (Math.abs(value) >= 0.000001) {
       const key = dayKey(date)
-      flows.set(key, (flows.get(key) ?? 0) + amount)
+      flows.set(key, (flows.get(key) ?? 0) + value)
     }
   }
   return flows
@@ -95,7 +96,8 @@ export function twrSeries(points: WealthPointLike[], flows: Map<number, number>)
 /** 累计收益年化（按实际天数） */
 export function annualized(cumulative: number, days: number): number | null {
   if (days <= 0 || cumulative <= -1) return null
-  return Math.pow(1 + cumulative, 365 / days) - 1
+  const result = Math.pow(1 + cumulative, 365 / days) - 1
+  return Number.isFinite(result) ? result : null
 }
 
 export interface XirrFlow {
@@ -106,7 +108,8 @@ export interface XirrFlow {
 /** XIRR：求解 Σ cfᵢ/(1+r)^tᵢ = 0（二分法），无可行解返回 null */
 export function xirr(flows: XirrFlow[], terminalValue: number, terminalDate: Date): number | null {
   const cf = [...flows, { date: terminalDate, amount: terminalValue }]
-  if (cf.length < 2) return null
+  if (!cf.some(({ amount }) => amount > 0) || !cf.some(({ amount }) => amount < 0)
+    || !flows.some(({ date }) => date < terminalDate) || flows.some(({ date }) => date > terminalDate)) return null
   const t0 = cf.reduce((min, f) => Math.min(min, f.date.getTime()), cf[0].date.getTime())
   const years = (d: Date) => (d.getTime() - t0) / (365 * DAY)
   const npv = (r: number) => cf.reduce((s, f) => s + f.amount / Math.pow(1 + r, years(f.date)), 0)
@@ -125,21 +128,21 @@ export function xirr(flows: XirrFlow[], terminalValue: number, terminalDate: Dat
   return (lo + hi) / 2
 }
 
-/** 由外部现金流构造 XIRR 输入（投入取负号；外币按汇率折人民币） */
+/** 先识别完整账本中的结算关系，再选择期间现金流；XIRR 使用原始发生时刻。 */
 export function xirrFlowsFromTxs(
   txs: AttributionTx[],
   rate: (currency: string, date: Date) => number = () => 1,
+  options: {
+    basis?: 'beijing' | 'market'
+    select?: (tx: AttributionTx) => boolean
+    actualDate?: (tx: AttributionTx) => Date
+  } = {},
 ): XirrFlow[] {
-  const settled = settledTradeIds(txs)
-  return txs
-    .filter((t) => !t.internal && !t.voidedAt)
-    .map((t) => {
-      const r = rate(t.currency ?? 'CNY', t.occurredAt)
-      if (t.type === 'DEPOSIT') return { date: t.occurredAt, amount: -t.amount * r }
-      if (t.type === 'WITHDRAW') return { date: t.occurredAt, amount: t.amount * r }
-      const flow = standaloneTradeFlow(t, settled, r, 'beijing')
-      return Math.abs(flow) >= 0.000001 ? { date: t.occurredAt, amount: -flow } : null
+  return externalCashFlows(txs, options.basis ?? 'beijing', options.select)
+    .map(({ tx, amount }) => {
+      const date = options.actualDate?.(tx) ?? tx.occurredAt
+      return { date, amount: -amount * rate(tx.currency ?? 'CNY', date) }
     })
-    .filter((flow): flow is XirrFlow => flow != null)
+    .filter(({ amount }) => Math.abs(amount) >= 0.000001)
     .sort((a, b) => a.date.getTime() - b.date.getTime())
 }

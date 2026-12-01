@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { prisma } from './db'
 import { scopedDb, type FamilyCtx } from './scoped'
 import { getSession } from './session'
-import { fxRateAtFactory } from './market/fx'
+import { loadFxValuation } from './market/fx'
 import { loadAssetPriceSeries, loadPriceSeries, priceObservationAtFn } from './market/persist'
 import { dateKeyAt } from './engine/watch-market'
 import { buildAssetPerformanceSeries, type AssetNavPoint } from './engine/asset-performance'
@@ -24,14 +24,13 @@ import {
   type SleeveEventPoint,
 } from './engine/investment-history'
 import { isQdiiFund } from './engine/fund-order'
-import { roundMoney } from './engine/ledger'
+import { pendingFundPurchaseCandidates, roundMoney } from './engine/ledger'
 import type { LedgerTx } from './engine/ledger'
-import { xirrFlowsFromTxs } from './engine/attribution'
 import { isInvestableAsset } from './asset-classification'
-import { tradingDayCutoff, tradingDayKey, tradingDayLedger, tradingDayStamp } from './engine/trading-day'
-import { tradingDayPortfolio } from './services/trading-day-performance'
+import { scopeTradingDayLedger, tradingDayCutoff, tradingDayKey, tradingDayLedger, tradingDayStamp } from './engine/trading-day'
+import { tradingDayPortfolio, tradingDayXirrFlows } from './services/trading-day-performance'
 
-const METHOD_VERSION = 'investment-history 0.5'
+const METHOD_VERSION = 'investment-history 0.6'
 
 export interface HistoryScopeOption {
   value: HistoryScope
@@ -152,17 +151,17 @@ export async function getInvestmentHistoryPageData(
   const allAssets = await db.asset.findMany({ orderBy: { createdAt: 'asc' } })
   const rawAssets = allAssets.filter(isInvestableAsset)
   const assetIds = new Set(rawAssets.map((asset) => asset.id))
-  const [txRows, priceMap, rateAt] = await Promise.all([
+  const [allTxRows, priceMap, { rateAt, fxChangedAt }] = await Promise.all([
     db.transaction.findMany({
-      where: { assetId: { in: [...assetIds] } },
       include: { asset: true },
       orderBy: { occurredAt: 'asc' },
     }),
     loadAssetPriceSeries(prisma, rawAssets, 'market'),
-    fxRateAtFactory(prisma, rawAssets.map((asset) => asset.currency)),
+    loadFxValuation(prisma, rawAssets.map((asset) => asset.currency)),
   ])
 
-  const rawLedger: LedgerTx[] = txRows.map((tx) => ({
+  const txRows = allTxRows.filter((tx) => assetIds.has(tx.assetId))
+  const rawLedger: LedgerTx[] = allTxRows.map((tx) => ({
     id: tx.id,
     accountId: tx.accountId,
     assetId: tx.assetId,
@@ -183,7 +182,8 @@ export async function getInvestmentHistoryPageData(
     note: tx.note,
   }))
 
-  const ledgerTxs = tradingDayLedger(rawLedger, rawAssets, now)
+  const marketLedger = tradingDayLedger(rawLedger, allAssets, now)
+  const ledgerTxs = scopeTradingDayLedger(marketLedger, assetIds)
   const todayCutoff = tradingDayCutoff(today)
   const firstTx = ledgerTxs.find((tx) => tx.occurredAt <= todayCutoff)
   const inceptionDate = firstTx ? tradingDayKey(firstTx.occurredAt.getTime()) : today
@@ -278,6 +278,7 @@ export async function getInvestmentHistoryPageData(
         prices: navPoints(asset.symbol, priceMap),
         to: new Date(tradingDayStamp(range.endDate)),
         currencyRate: (date) => rateAt(asset.currency, date),
+        currencyRateChanged: (date) => fxChangedAt(asset.currency, date),
         basis: 'market',
       }),
     }
@@ -285,26 +286,23 @@ export async function getInvestmentHistoryPageData(
 
   const sleeveSeries = tradingDayPortfolio({
     assets: rawAssets,
-    ledger: ledgerTxs,
+    ledger: marketLedger,
     rateAt,
+    fxChangedAt,
     observationAt: priceObservationAtFn(priceMap),
     today: range.endDate,
   })
   const flows = summarizePortfolioFlows(ledgerTxs, range.startDate, range.endDate, (currency, date) => rateAt(currency, date))
-  const rangeIds = new Set(ledgerTxs.filter((tx) => {
-    const date = tradingDayKey(tx.occurredAt.getTime())
-    return date >= range.startDate && date <= range.endDate
-  }).map((tx) => tx.id))
-  const xirrFlows = xirrFlowsFromTxs(
-    rawLedger.filter((tx) => rangeIds.has(tx.id)),
-    (currency, date) => rateAt(currency, date),
-  )
+  const terminalAt = new Date(Math.min(now.getTime(), tradingDayCutoff(range.endDate).getTime()))
+  const xirrFlows = tradingDayXirrFlows(ledgerTxs, rawLedger, rateAt, terminalAt, range)
   const result = investmentHistoryResult({
     range,
     sleeveSeries,
     flows,
     xirrFlows,
-    pendingPurchaseCount: 0,
+    terminalAt,
+    pendingPurchaseCount: pendingFundPurchaseCandidates(ledgerTxs).filter((purchase) =>
+      purchase.orderedAt <= tradingDayCutoff(range.endDate)).length,
     watermark,
   })
   result.metrics.push({

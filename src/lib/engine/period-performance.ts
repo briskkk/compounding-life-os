@@ -1,3 +1,4 @@
+import { annualized } from './attribution'
 import { dateKeyAt } from './watch-market'
 import { isReturnObservation, type ValuationGap, type ValuationStatus } from './valuation-status'
 
@@ -9,6 +10,8 @@ export interface PerformancePoint {
   valuationCoverage?: number | null
   latestValuationDate?: string | null
   valuationGaps?: ValuationGap[]
+  /** 按发生顺序排列，资金流将 valueBefore 立即改变 amount。 */
+  flowValuations?: { valueBefore: number; amount: number }[]
 }
 
 export type PerformancePreset =
@@ -28,11 +31,12 @@ export interface PerformanceRange {
 
 export interface PerformanceCurvePoint {
   date: string
-  pct: number
+  pct: number | null
   amount: number
   dailyPct: number | null
   dailyAmount: number | null
   returnBaseNetWorth?: number
+  returnBasisDate?: string
   /** 累计资金加权收益率（Modified Dietz 逐日链式，出入金按当日中点权重 0.5）。 */
   mwrPct: number
   netWorth: number
@@ -42,11 +46,17 @@ export interface PerformanceCurvePoint {
   valuationGaps?: ValuationGap[]
 }
 
+export type TwrStatus = 'AVAILABLE' | 'NO_OBSERVATION' | 'INVALID_CAPITAL'
+
 export interface PeriodPerformanceResult {
   label: string
   amount: number | null
   pct: number | null
   basisDate: string | null
+  twrBasisDate: string | null
+  twrAsOfDate: string | null
+  twrStatus: TwrStatus
+  annualizedPct: number | null
   startDate: string | null
   endDate: string | null
   baseNetWorth: number | null
@@ -156,6 +166,10 @@ function emptyResult(label: string): PeriodPerformanceResult {
     amount: null,
     pct: null,
     basisDate: null,
+    twrBasisDate: null,
+    twrAsOfDate: null,
+    twrStatus: 'NO_OBSERVATION',
+    annualizedPct: null,
     startDate: null,
     endDate: null,
     baseNetWorth: null,
@@ -166,10 +180,32 @@ function emptyResult(label: string): PeriodPerformanceResult {
   }
 }
 
+/** 有完整时点证据时，资金流之间的每一段独立算收益。 */
+function flowLinkedReturn(
+  valuations: NonNullable<PerformancePoint['flowValuations']>,
+  opening: number,
+  ending: number,
+  flow: number,
+): number | null {
+  if (Math.abs(valuations.reduce((sum, item) => sum + item.amount, 0) - flow) >= 0.005) return null
+  let capital = opening
+  let factor = 1
+  for (const { valueBefore, amount } of [...valuations, { valueBefore: ending, amount: 0 }]) {
+    if (capital === 0 && valueBefore === 0) {
+      capital = amount
+      continue
+    }
+    if (capital <= 0 || valueBefore <= 0) return null
+    factor *= valueBefore / capital
+    capital = valueBefore + amount
+  }
+  return Number.isFinite(factor) ? factor - 1 : null
+}
+
 /**
  * 任意历史区间收益：
  * - 收益金额 = 期末可投资资产 − 期初可投资资产 − 同期净投入
- * - 收益率 = 每日 (Vd − Vd-1 − Fd) / Vd-1 链式复利（TWR）
+ * - TWR 优先链接资金流时点估值；仅有日终估值时沿用日度近似，无法建立正净值链时保留金额。
  * - 资金加权收益率 = 每日 Modified Dietz：(Vd − Vd-1 − Fd) / (Vd-1 + Fd × 0.5) 链式复利；
  *   流水按当日中午记账取权重 0.5，分母非正当日跳过并沿用前值，非收益观察日与 dailyPct 同样记空。
  *
@@ -204,11 +240,14 @@ export function performanceBetween(
   const anchor = points.slice(0, baseIndex + 1).findLast((point) => isReturnObservation(point.valuationStatus)) ?? points[0]
   const baseNetWorth = anchor.netWorth + base.contributions - anchor.contributions
   let observedValue = baseNetWorth
+  let capitalBasisDate = base.contributions === anchor.contributions ? anchor.date : base.date
   let cumulativeAmount = 0
   let hasAmount = false
   let cumulativeFactor = 1
   let mwrCumulativeFactor = 1
-  let validReturnPeriods = 0
+  let twrInvalid = false
+  let twrBasisDate: string | null = null
+  let twrAsOfDate: string | null = null
   const curve: PerformanceCurvePoint[] = [{
     date: base.date,
     pct: 0,
@@ -229,11 +268,25 @@ export function performanceBetween(
     const flow = current.contributions - previous.contributions
     const observesReturn = isReturnObservation(current.valuationStatus)
     const returnBaseNetWorth = observedValue
+    const returnBasisDate = returnBaseNetWorth > 0 ? capitalBasisDate : current.date
     const dailyAmount = observesReturn ? current.netWorth - returnBaseNetWorth - flow : null
-    const dailyPct = dailyAmount != null && returnBaseNetWorth > 0 ? dailyAmount / returnBaseNetWorth : null
-    if (dailyPct != null && Number.isFinite(dailyPct)) {
+    const linked = observesReturn && current.flowValuations?.length
+      ? flowLinkedReturn(current.flowValuations, returnBaseNetWorth, current.netWorth, flow)
+      : null
+    const approximate = dailyAmount != null && returnBaseNetWorth > 0 ? dailyAmount / returnBaseNetWorth : null
+    const candidate = current.flowValuations?.length ? linked : approximate
+    const factor = candidate == null ? null : 1 + candidate
+    const dailyPct = factor != null && factor > 0 && current.netWorth >= 0 && Number.isFinite(factor) ? candidate : null
+    if (dailyPct != null) {
+      twrBasisDate ??= returnBasisDate
+      twrAsOfDate = current.date
       cumulativeFactor *= 1 + dailyPct
-      validReturnPeriods += 1
+      if (!(cumulativeFactor > 0 && Number.isFinite(cumulativeFactor))) twrInvalid = true
+    } else if (observesReturn && (
+      returnBaseNetWorth < 0 || current.netWorth < 0
+      || ((returnBaseNetWorth > 0 || twrAsOfDate != null) && dailyAmount != null && Math.abs(dailyAmount) >= 0.005)
+    )) {
+      twrInvalid = true
     }
     // Modified Dietz：当日净出入金按日中点（权重 0.5）计入分母；分母非正当日跳过，沿用累计值。
     const mwrDenominator = returnBaseNetWorth + flow * 0.5
@@ -241,6 +294,7 @@ export function performanceBetween(
     if (mwrDailyPct != null && Number.isFinite(mwrDailyPct)) {
       mwrCumulativeFactor *= 1 + mwrDailyPct
     }
+    if (dailyAmount != null || flow !== 0) capitalBasisDate = current.date
     if (dailyAmount == null) {
       observedValue += flow
     } else {
@@ -250,11 +304,12 @@ export function performanceBetween(
     }
     curve.push({
       date: current.date,
-      pct: cumulativeFactor - 1,
+      pct: twrInvalid || twrAsOfDate == null ? null : cumulativeFactor - 1,
       amount: cumulativeAmount,
-      dailyPct: dailyPct != null && Number.isFinite(dailyPct) ? dailyPct : null,
+      dailyPct,
       dailyAmount,
       returnBaseNetWorth,
+      returnBasisDate,
       mwrPct: mwrCumulativeFactor - 1,
       netWorth: current.netWorth,
       valuationStatus: current.valuationStatus,
@@ -264,11 +319,19 @@ export function performanceBetween(
     })
   }
 
+  const pct = !twrInvalid && twrAsOfDate ? cumulativeFactor - 1 : null
+  const elapsedDays = twrBasisDate && twrAsOfDate
+    ? (Date.parse(twrAsOfDate) - Date.parse(twrBasisDate)) / 86400000
+    : 0
   return {
     label,
     amount: rangePoints.length === 1 ? 0 : hasAmount ? cumulativeAmount : null,
-    pct: rangePoints.length === 1 ? 0 : validReturnPeriods > 0 ? cumulativeFactor - 1 : null,
+    pct,
     basisDate: base.date,
+    twrBasisDate,
+    twrAsOfDate: twrInvalid ? null : twrAsOfDate,
+    twrStatus: twrInvalid ? 'INVALID_CAPITAL' : twrAsOfDate ? 'AVAILABLE' : 'NO_OBSERVATION',
+    annualizedPct: pct == null ? null : annualized(pct, elapsedDays),
     startDate: firstInRange?.date ?? base.date,
     endDate: end.date,
     baseNetWorth,

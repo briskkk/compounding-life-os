@@ -1,6 +1,6 @@
 import type { DailyTradeActivity } from './daily-trades'
 import type { PriceSource } from './types'
-import { summarizeStrategyDay, type StrategyDayStatus } from './strategy-groups'
+import { summarizeStrategyDay, type GroupDayReturn, type StrategyDayStatus } from './strategy-groups'
 
 export interface WatchHolding {
   assetId: string
@@ -40,6 +40,7 @@ export interface StaticRow {
   sourceLabel?: string
   strategyGroup?: string
   strategyStatus?: 'cash' | 'manual'
+  reportPnl?: number | null
 }
 
 export function watchHoldingValue(holding: WatchHolding, price: number | null = holding.price) {
@@ -55,6 +56,7 @@ export function summarizeWatchGroups(
   holdings: (WatchHolding & { valueCny?: number })[],
   staticRows: StaticRow[],
   portfolioPnl: number | null,
+  groupReturns?: GroupDayReturn[],
 ) {
   return summarizeStrategyDay([
     ...holdings.map((row) => {
@@ -78,8 +80,8 @@ export function summarizeWatchGroups(
       baseline: row.strategyStatus === 'cash' ? row.valueCny : null,
       holding: {
         id: row.assetId, name: row.name, symbol: row.symbol, value: Math.max(0, row.valueCny),
-        pnl: row.strategyStatus === 'cash' ? 0 : null, pct: null, status: row.strategyStatus, closed: false,
+        pnl: row.reportPnl ?? null, pct: null, status: row.strategyStatus, closed: false,
       },
     }] : []),
-  ], portfolioPnl)
+  ], portfolioPnl, groupReturns)
 }

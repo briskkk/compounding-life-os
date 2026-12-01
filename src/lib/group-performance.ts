@@ -1,14 +1,15 @@
 import { prisma } from './db'
 import { scopedDb, type FamilyCtx } from './scoped'
-import { loadEngineState } from './queries'
+import { loadEngineState, type EngineState } from './queries'
 import { isInvestableAsset } from './asset-classification'
 import { assetsForPerformanceScope, filterActiveStrategyScopes, performanceScopes, resolvePerformanceScope } from './engine/performance-scope'
-import { buildAssetPerformanceSeries, type AssetPerformancePoint, type AssetNavPoint } from './engine/asset-performance'
+import { buildAssetPerformanceSeries, type AssetPerformancePoint } from './engine/asset-performance'
 import { combineAssetPerformanceSeries } from './engine/group-performance'
-import type { PerformancePoint } from './engine/period-performance'
+import { performanceBetween, type PerformancePoint } from './engine/period-performance'
 import { strategyName, UNASSIGNED_STRATEGY } from './engine/strategy-allocation'
 import { strategyScopeName } from './review-workspace'
 import type { LedgerTx } from './engine/ledger'
+import type { AssetInfo } from './engine/types'
 import { latestTradingDayReturn, loadTradingDayInputs, tradingDayPortfolio } from './services/trading-day-performance'
 
 interface GroupSeries {
@@ -17,14 +18,77 @@ interface GroupSeries {
   series: PerformancePoint[]
 }
 
-export async function getGroupPerformance(ctx: FamilyCtx, scopeKey: string | undefined, forGroupReview = false) {
-  const db = scopedDb(prisma, ctx)
-  const [rawAssets, state] = await Promise.all([db.asset.findMany(), loadEngineState(ctx)])
+type StrategyAsset = AssetInfo & { strategyGroup?: string | null }
+
+function strategyMembership<T extends StrategyAsset>(state: EngineState, assets: T[]) {
   const tradedIds = new Set(state.ledgerTxs.map((tx) => tx.assetId))
-  const reviewableAssets = rawAssets.filter((asset) => isInvestableAsset(asset) && tradedIds.has(asset.id))
+  const reviewableAssets = assets.filter((asset) => isInvestableAsset(asset) && tradedIds.has(asset.id))
   const heldIds = new Set(state.valued
     .filter((position) => Math.abs(position.quantity) > 1e-9 || position.value > 0)
     .map((position) => position.assetId))
+  return { reviewableAssets, heldIds }
+}
+
+function strategySeries(
+  selected: StrategyAsset[],
+  inputs: Awaited<ReturnType<typeof loadTradingDayInputs>>,
+  to: Date,
+) {
+  const selectedIds = new Set(selected.map((asset) => asset.id))
+  const transactionsByAsset = new Map<string, LedgerTx[]>()
+  for (const tx of inputs.ledger) {
+    if (!selectedIds.has(tx.assetId)) continue
+    const transactions = transactionsByAsset.get(tx.assetId) ?? []
+    transactions.push(tx)
+    transactionsByAsset.set(tx.assetId, transactions)
+  }
+  const membersByGroup = new Map<string, { asset: StrategyAsset; points: AssetPerformancePoint[] }[]>()
+  for (const asset of selected) {
+    const points = buildAssetPerformanceSeries({
+      asset,
+      transactions: transactionsByAsset.get(asset.id) ?? [],
+      prices: inputs.navPoints(asset.symbol),
+      to,
+      currencyRate: (date) => inputs.rateAt(asset.currency, date),
+      currencyRateChanged: (date) => inputs.fxChangedAt(asset.currency, date),
+      basis: 'market',
+    })
+    const key = `strategy:${strategyName(asset.strategyGroup)}`
+    const members = membersByGroup.get(key) ?? []
+    members.push({ asset, points })
+    membersByGroup.set(key, members)
+  }
+  return membersByGroup
+}
+
+function groupSeries(members: { asset: StrategyAsset; points: AssetPerformancePoint[] }[]) {
+  return combineAssetPerformanceSeries(members.map(({ asset, points }) => ({ cls: asset.cls, points })))
+}
+
+export function strategyTradingDayReturns(
+  state: EngineState,
+  assets: StrategyAsset[],
+  inputs: Awaited<ReturnType<typeof loadTradingDayInputs>>,
+  now: Date,
+  date: string,
+) {
+  const { reviewableAssets, heldIds } = strategyMembership(state, assets)
+  const groups = strategySeries(reviewableAssets.filter((asset) => heldIds.has(asset.id)), inputs, now)
+  return [...groups].map(([key, members]) => {
+    const point = performanceBetween(groupSeries(members), date, date).curve.find((item) => item.date === date)
+    return {
+      name: strategyScopeName(key) ?? key,
+      amount: point?.dailyAmount ?? null,
+      pct: point?.dailyPct ?? null,
+      partial: point?.valuationStatus === 'PARTIAL' || point?.valuationStatus === 'NO_UPDATE',
+    }
+  })
+}
+
+export async function getGroupPerformance(ctx: FamilyCtx, scopeKey: string | undefined, forGroupReview = false) {
+  const db = scopedDb(prisma, ctx)
+  const [rawAssets, state] = await Promise.all([db.asset.findMany(), loadEngineState(ctx)])
+  const { reviewableAssets, heldIds } = strategyMembership(state, rawAssets)
   const scopes = filterActiveStrategyScopes(performanceScopes(reviewableAssets), reviewableAssets, heldIds)
     .filter((scope) => scope.key === 'all' || strategyScopeName(scope.key))
   const requestedScope = resolvePerformanceScope(scopes, scopeKey)
@@ -46,36 +110,7 @@ export async function getGroupPerformance(ctx: FamilyCtx, scopeKey: string | und
   const selected = forGroupReview
     ? reviewableAssets.filter((asset) => heldIds.has(asset.id))
     : assetsForPerformanceScope(reviewableAssets, scope, heldIds)
-  const selectedIds = new Set(selected.map((asset) => asset.id))
-  const transactionsByAsset = new Map<string, LedgerTx[]>()
-  for (const tx of inputs.ledger) {
-    if (!selectedIds.has(tx.assetId)) continue
-    const transactions = transactionsByAsset.get(tx.assetId) ?? []
-    transactions.push(tx)
-    transactionsByAsset.set(tx.assetId, transactions)
-  }
-  const assetSeries = selected.map((asset) => {
-    const points: AssetNavPoint[] = inputs.navPoints(asset.symbol)
-    return {
-      asset,
-      points: buildAssetPerformanceSeries({
-        asset: { id: asset.id, symbol: asset.symbol, name: asset.name, cls: asset.cls, manual: asset.manual, currency: asset.currency },
-        transactions: transactionsByAsset.get(asset.id) ?? [],
-        prices: points,
-        to: now,
-        currencyRate: (date) => inputs.rateAt(asset.currency, date),
-        basis: 'market',
-      }),
-    }
-  })
-  const membersByGroup = new Map<string, typeof assetSeries>()
-  for (const item of assetSeries) {
-    const key = `strategy:${strategyName(item.asset.strategyGroup)}`
-    const members = membersByGroup.get(key) ?? []
-    members.push(item)
-    membersByGroup.set(key, members)
-  }
-  const groupSeries = (members: typeof assetSeries) => combineAssetPerformanceSeries(members.map(({ asset, points }) => ({ cls: asset.cls, points })))
+  const membersByGroup = strategySeries(selected, inputs, now)
   const groups: GroupSeries[] = forGroupReview
     ? scopeOptions.filter(({ key }) => key !== 'all').map(({ key, label }) => ({ key, label, series: groupSeries(membersByGroup.get(key) ?? []) }))
     : []

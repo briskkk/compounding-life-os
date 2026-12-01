@@ -131,6 +131,7 @@ export function PortfolioHistory({
           <div className="portfolio-history-period num" aria-live="polite">
             {performance.startDate} — {performance.endDate}
             <small>{observedDays} 个收益交易日{endPoint && ` · 期末${valuationStatusText(endPoint)}`}</small>
+            {performance.twrStatus === 'INVALID_CAPITAL' && <small>区间内缺少可链接的收益率</small>}
           </div>
         )}
       </header>
