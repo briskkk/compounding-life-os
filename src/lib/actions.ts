@@ -1483,7 +1483,7 @@ export async function updateAsset(id: string, input: unknown): Promise<ActionRes
     revalidatePath('/allocation')
     revalidatePath('/watch')
     revalidatePath('/review/groups')
-    revalidatePath('/review/returns')
+    revalidatePath('/positions/returns')
     revalidatePath('/review')
     revalidatePath('/')
     return { ok: true }
@@ -1614,7 +1614,7 @@ export async function updateAssetClassifications(input: unknown): Promise<Action
     revalidatePath('/positions')
     revalidatePath('/allocation')
     revalidatePath('/watch')
-    revalidatePath('/review/returns')
+    revalidatePath('/positions/returns')
     revalidatePath('/review/groups')
     revalidatePath('/review')
     revalidatePath('/accounts')

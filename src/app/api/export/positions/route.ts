@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
   const [state, accounts, assets] = await Promise.all([
     loadEngineState(auth.ctx),
     db.account.findMany({ select: { id: true, name: true } }),
-    db.asset.findMany({ select: { id: true, tags: true } }),
+    db.asset.findMany({ select: { id: true, tags: true, strategyGroup: true } }),
   ])
   const exportedAt = new Date()
   const session = await loadTradingDayPositions(state, exportedAt)
@@ -27,6 +27,8 @@ export async function GET(req: NextRequest) {
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]))
   const params = req.nextUrl.searchParams
   const { rows, accountsByAsset } = buildPositionTable(state.valued, state.quotes, tags, {
+    group: params.get('group') ?? undefined,
+    strategyByAsset: new Map(assets.map(({ id, strategyGroup }) => [id, strategyGroup])),
     tag: params.get('tag') ?? undefined,
     cls: params.get('cls') ?? undefined,
     sort: params.get('sort') ?? undefined,

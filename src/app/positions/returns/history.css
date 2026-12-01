@@ -1,0 +1,100 @@
+.asset-returns-page .asset-returns-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.asset-returns-scope label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  color: var(--color-ink-dim);
+  font-size: 13px;
+}
+
+.asset-returns-scope select {
+  min-height: 44px;
+  min-width: 10rem;
+  max-width: min(100%, 16rem);
+}
+
+.asset-returns-page .portfolio-history-header h2 {
+  margin: 0;
+  font-size: clamp(21px, 2vw, 28px);
+}
+
+.asset-returns-page .portfolio-history-header p {
+  margin-top: 4px;
+}
+
+.asset-returns-page .portfolio-history-period small {
+  display: block;
+  font-size: 12px;
+  color: var(--color-ink-dim);
+}
+
+.asset-returns-page .history-range-controls {
+  margin-top: 12px;
+}
+
+.asset-returns-page .history-metrics {
+  margin-block: 14px;
+  gap: 8px;
+}
+
+.asset-returns-page .history-metrics > div {
+  min-height: 0;
+  padding: 12px 14px;
+}
+
+.asset-returns-page .history-metrics strong {
+  margin-top: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.asset-returns-page .history-chart-surface {
+  margin: 0 0 12px;
+  padding-top: 0;
+  background: var(--color-panel);
+}
+
+.asset-returns-page .history-chart-legend {
+  margin-top: 12px;
+}
+
+.asset-returns-page .asset-history-views {
+  display: grid;
+  gap: 16px;
+}
+
+.asset-history-views > details {
+  min-width: 0;
+  margin-top: 0;
+}
+
+.asset-returns-page .history-metrics strong.text-up { color: var(--color-up); }
+.asset-returns-page .history-metrics strong.text-down { color: var(--color-down); }
+.asset-returns-page .history-metrics strong.text-ink-faint { color: var(--color-ink-faint); }
+
+@media (max-width: 640px) {
+  .asset-returns-page .history-chart-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .asset-returns-page .history-chart-tabs button {
+    padding-inline: 3px;
+    font-size: 12px;
+  }
+}
+
+@media (min-width: 1560px) {
+  .asset-returns-page .asset-history-views {
+    grid-template-columns: minmax(0, 1fr) minmax(520px, .95fr);
+    align-items: start;
+  }
+}

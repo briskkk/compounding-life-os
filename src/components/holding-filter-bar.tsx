@@ -1,36 +1,29 @@
 'use client'
 
-// 看盘实时估值表的筛选条：名称/代码搜索、资产大类、未计入今日盈亏。
+// 看盘实时估值表的筛选条：名称/代码搜索、组合分组、未计入今日盈亏。
 // 与排序一样把状态写进 URL，但用 history.replaceState + popstate 同步，
 // 不触发服务端重新取数（这张表每 30 秒自轮询报价）。
-import type { AssetClass } from '@prisma/client'
 import { cx } from '@/lib/format'
-// 取值与 URL 解析放在纯引擎模块里：'use client' 模块的导出在服务端会编译成客户端引用，
-// 服务端组件（/watch 页面）直接调用会报 "Attempted to call … is on the client"。
-import {
-  WATCH_FILTER_CLASSES,
-  WATCH_OTHER_CLASS,
-  type WatchClassFilter,
-  type WatchFilterValue,
-} from '@/lib/engine/watch-filter'
+import type { WatchFilterValue } from '@/lib/engine/watch-filter'
+import { UNASSIGNED_STRATEGY } from '@/lib/engine/strategy-allocation'
 
 export type HoldingFilterValue = WatchFilterValue
 
 export function HoldingFilterBar({
   value,
-  classCounts,
+  groupCounts,
   matched,
   total,
   onChange,
 }: {
   value: HoldingFilterValue
-  /** 按 chip 统计的标的数；未出现的大类不渲染 chip。 */
-  classCounts: Map<WatchClassFilter, number>
+  /** 按 chip 统计的标的数；未出现的分组不渲染 chip。 */
+  groupCounts: Map<string, number>
   matched: number
   total: number
   onChange: (next: HoldingFilterValue) => void
 }) {
-  const hasFilter = value.query.trim() !== '' || value.classFilter != null || value.onlyExcluded
+  const hasFilter = value.query.trim() !== '' || value.portfolio != null || value.onlyExcluded
 
   function patch(next: Partial<HoldingFilterValue>) {
     onChange({ ...value, ...next })
@@ -53,33 +46,24 @@ export function HoldingFilterBar({
         aria-label="搜索标的名称或代码"
         className="watch-filter-search num"
       />
-      <div className="flex flex-wrap items-center gap-2">
-        {WATCH_FILTER_CLASSES.filter((cls) => (classCounts.get(cls) ?? 0) > 0).map((cls) => (
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+        {[...groupCounts.keys()].sort((a, b) => Number(a === UNASSIGNED_STRATEGY) - Number(b === UNASSIGNED_STRATEGY)
+          || a.localeCompare(b, 'zh-CN')).map((name) => (
           <button
-            key={cls}
+            key={name}
             type="button"
-            aria-pressed={value.classFilter === cls}
-            onClick={() => patch({ classFilter: value.classFilter === cls ? null : cls })}
-            className={cx('watch-filter-chip', value.classFilter === cls && 'is-active')}
+            aria-pressed={value.portfolio === name}
+            onClick={() => patch({ portfolio: value.portfolio === name ? null : name })}
+            className={cx('watch-filter-chip max-w-full [overflow-wrap:anywhere]', value.portfolio === name && 'is-active')}
           >
-            {CLASS_CHIP_LABEL[cls]} <span className="num">({classCounts.get(cls)})</span>
+            {name} <span className="num">({groupCounts.get(name)})</span>
           </button>
         ))}
-        {(classCounts.get(WATCH_OTHER_CLASS) ?? 0) > 0 && (
-          <button
-            type="button"
-            aria-pressed={value.classFilter === WATCH_OTHER_CLASS}
-            onClick={() => patch({ classFilter: value.classFilter === WATCH_OTHER_CLASS ? null : WATCH_OTHER_CLASS })}
-            className={cx('watch-filter-chip', value.classFilter === WATCH_OTHER_CLASS && 'is-active')}
-          >
-            其他 <span className="num">({classCounts.get(WATCH_OTHER_CLASS)})</span>
-          </button>
-        )}
         <button
           type="button"
           aria-pressed={value.onlyExcluded}
           onClick={() => patch({ onlyExcluded: !value.onlyExcluded })}
-          title="只留没有计入今日盈亏的标的：无行情、或行情归属日不是北京今天"
+          title="只留没有计入今日盈亏的标的：所示市场交易日缺少可用估值"
           className={cx('watch-filter-chip', value.onlyExcluded && 'is-active')}
         >
           未计入今日盈亏
@@ -92,7 +76,7 @@ export function HoldingFilterBar({
         {hasFilter && (
           <button
             type="button"
-            onClick={() => onChange({ query: '', classFilter: null, onlyExcluded: false })}
+            onClick={() => onChange({ query: '', portfolio: null, onlyExcluded: false })}
             className="text-[12px] text-ink-faint transition-colors hover:text-ink"
           >
             清除筛选 ×
@@ -101,14 +85,4 @@ export function HoldingFilterBar({
       </div>
     </div>
   )
-}
-
-const CLASS_CHIP_LABEL: Record<AssetClass, string> = {
-  STOCK: '股票',
-  ETF: 'ETF',
-  FUND: '基金',
-  GOLD: '黄金',
-  CASH: '现金',
-  REAL_ESTATE: '房产',
-  HUAWEI_STOCK: '长期持股',
 }

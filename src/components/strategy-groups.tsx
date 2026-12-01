@@ -4,6 +4,7 @@ import { useState, type CSSProperties } from 'react'
 import Link from 'next/link'
 import type { StrategyDayGroup, StrategyDayStatus } from '@/lib/engine/strategy-groups'
 import { fmtCNY, fmtPct, toneOf } from '@/lib/format'
+import '@/app/watch/strategy-groups.css'
 
 type Rectangle = { x: number; y: number; width: number; height: number }
 type Tile = { group: StrategyDayGroup; rect: Rectangle }
@@ -64,6 +65,55 @@ function groupNotes(group: StrategyDayGroup) {
   ].filter(Boolean).join(' · ')
 }
 
+function StrategyHeatmap({ groups, selected, onSelect }: {
+  groups: StrategyDayGroup[]
+  selected?: string
+  onSelect: (name: string) => void
+}) {
+  const bounds = { x: 0, y: 0, width: 600, height: 336 }
+  const tiles = tileGroups(groups.filter(({ value }) => value > 0), bounds)
+  if (tiles.length === 0) return <p className="strategy-empty">当前没有正市值的组合</p>
+  return (
+    <>
+      <div className="strategy-map" role="group" aria-label="组合热力图">
+        {tiles.map(({ group, rect }) => {
+          const { name, pct } = group
+          const intensity = pct == null || pct === 0 ? 0 : Math.min(45, 12 + Math.abs(pct) / 0.05 * 33)
+          const notes = groupNotes(group)
+          const tile = {
+            className: `strategy-tile is-${toneOf(pct)}`,
+            style: {
+              left: `${rect.x / bounds.width * 100}%`,
+              top: `${rect.y / bounds.height * 100}%`,
+              width: `${rect.width / bounds.width * 100}%`,
+              height: `${rect.height / bounds.height * 100}%`,
+              '--heat-strength': `${intensity}%`,
+            } as CSSProperties,
+            'aria-label': [name, `占比 ${fmtPct(group.weight)}`, `当日盈亏 ${dailyAmount(group.pnl)}`, `当日收益率 ${dailyPct(pct)}`, notes].filter(Boolean).join('，'),
+            title: [name, fmtPct(group.weight), dailyAmount(group.pnl), dailyPct(pct), notes].filter(Boolean).join(' · '),
+          }
+          const content = (
+            <span className="strategy-tile-body">
+              <span className="strategy-tile-name">{name}</span>
+              <span className="strategy-tile-return num">{dailyPct(pct)}</span>
+              <span className="strategy-tile-extra num">{fmtPct(group.weight)}<span>{dailyAmount(group.pnl)}</span></span>
+            </span>
+          )
+          return (
+            <button key={name} type="button" {...tile} aria-expanded={selected === name} aria-controls="strategy-day-detail" onClick={() => onSelect(name)}>
+              {content}
+            </button>
+          )
+        })}
+      </div>
+      <div className="strategy-legend">
+        <span>面积为持仓占比</span>
+        <span className="strategy-color-scale"><i className="text-down" />亏损 <i className="text-up" />盈利 <i className="text-ink-faint" />持平或缺数据</span>
+      </div>
+    </>
+  )
+}
+
 export function StrategyGroups({ date, groups, total, unallocatedPnl, requestedGroup }: {
   date?: string
   groups: StrategyDayGroup[]
@@ -81,8 +131,6 @@ export function StrategyGroups({ date, groups, total, unallocatedPnl, requestedG
     if (b.pnl == null) return -1
     return sort === 'descending' ? b.pnl - a.pnl : a.pnl - b.pnl
   })
-  const bounds = { x: 0, y: 0, width: 600, height: 336 }
-  const tiles = tileGroups(groups.filter(({ value }) => value > 0), bounds)
 
   function select(name: string) {
     setChoice({ requestedGroup, selection: selection === name ? null : name })
@@ -108,44 +156,7 @@ export function StrategyGroups({ date, groups, total, unallocatedPnl, requestedG
                 <h3 id="strategy-chart-heading">组合热力图</h3>
                 <span className="num">{fmtCNY(total)}</span>
               </div>
-              {tiles.length > 0 ? (
-                <div className="strategy-map">
-                  {tiles.map(({ group, rect }) => {
-                    const pct = group.pct
-                    const intensity = pct == null || pct === 0 ? 0 : Math.min(45, 12 + Math.abs(pct) / 0.05 * 33)
-                    const active = selected?.name === group.name
-                    return (
-                      <button
-                        key={group.name}
-                        type="button"
-                        className={`strategy-tile is-${toneOf(pct)}`}
-                        style={{
-                          left: `${rect.x / bounds.width * 100}%`,
-                          top: `${rect.y / bounds.height * 100}%`,
-                          width: `${rect.width / bounds.width * 100}%`,
-                          height: `${rect.height / bounds.height * 100}%`,
-                          '--heat-strength': `${intensity}%`,
-                        } as CSSProperties}
-                        aria-label={`${group.name}，占比 ${fmtPct(group.weight)}，当日盈亏 ${dailyAmount(group.pnl)}，当日收益率 ${dailyPct(pct)}`}
-                        aria-expanded={active}
-                        aria-controls="strategy-day-detail"
-                        title={`${group.name} · ${fmtPct(group.weight)} · ${dailyAmount(group.pnl)} · ${dailyPct(pct)}`}
-                        onClick={() => select(group.name)}
-                      >
-                        <span className="strategy-tile-body">
-                          <span className="strategy-tile-name">{group.name}</span>
-                          <span className="strategy-tile-return num">{dailyPct(pct)}</span>
-                          <span className="strategy-tile-extra num">{fmtPct(group.weight)}<span>{dailyAmount(group.pnl)}</span></span>
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
-              ) : <p className="strategy-empty">当前没有正市值的组合</p>}
-              <div className="strategy-legend">
-                <span>面积为持仓占比</span>
-                <span className="strategy-color-scale"><i className="text-down" />亏损 <i className="text-up" />盈利 <i className="text-ink-faint" />持平或缺数据</span>
-              </div>
+              <StrategyHeatmap groups={groups} selected={selected?.name} onSelect={select} />
             </section>
             <section aria-labelledby="strategy-table-heading">
               <div className="strategy-subhead"><h3 id="strategy-table-heading">组合明细</h3></div>
@@ -197,7 +208,7 @@ export function StrategyGroups({ date, groups, total, unallocatedPnl, requestedG
                   <div className="strategy-actions">
                     {selected.holdings.some(({ closed }) => !closed) && <>
                       <Link prefetch={false} href={`/review/groups?scope=${encodeURIComponent(`strategy:${selected.name}`)}${date ? `&month=${date.slice(0, 7)}` : ''}`}>分组复盘</Link>
-                      <Link prefetch={false} href={`/review/returns?scope=${encodeURIComponent(`strategy:${selected.name}`)}${date ? `&month=${date.slice(0, 7)}` : ''}#history-calendar`}>收益日历</Link>
+                      <Link prefetch={false} href={`/positions/returns?scope=${encodeURIComponent(`strategy:${selected.name}`)}${date ? `&month=${date.slice(0, 7)}` : ''}#history-calendar`}>收益日历</Link>
                     </>}
                     <button type="button" onClick={() => {
                       setChoice({ requestedGroup, selection: null })

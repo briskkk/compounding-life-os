@@ -22,7 +22,6 @@ import { dateKeyAt } from '@/lib/engine/watch-market'
 import { loadTradingDayPositions } from '@/lib/services/trading-day-positions'
 import { HashOpenDetails } from '@/components/hash-open-details'
 import { AssetDomainNav } from '@/components/asset-domain-nav'
-import { RecordDomainNav } from '@/components/record-domain-nav'
 
 export const dynamic = 'force-dynamic'
 
@@ -307,7 +306,6 @@ export default async function AccountsPage({
     { view: 'overview', label: '账户概览', count: accounts.length },
     { view: 'assets', label: '资产目录', count: assets.length },
     { view: 'liabilities', label: '负债管理', count: state.liabilities.length },
-    { view: 'calendar', label: '资金日历', count: cashCalendar.events.length },
   ]
   const headerDescription: Record<AccountView, string> = {
     overview: '查看各账户的资产、现金和结算关系。',
@@ -325,12 +323,14 @@ export default async function AccountsPage({
   return (
     <div className="page-shell">
       <PageHeader
-        title="账户中心"
+        title={activeView === 'calendar' ? '资金日历' : '账户中心'}
         description={headerDescription[activeView]}
         right={(
           <div className="flex flex-wrap items-end gap-5">
-            <div><div className="text-[14px] text-ink-faint"><ScopeLabel scope="PORTFOLIO_ASSETS" /></div><div className="num mt-2 whitespace-nowrap text-[34px] text-ink">{fmtCNY(totalAssets)}</div></div>
-            <Link href="/investment-plans" className="inline-flex min-h-11 shrink-0 items-center text-[14px] whitespace-nowrap text-accent">定投管理 →</Link>
+            {activeView !== 'calendar' && <>
+              <div><div className="text-[14px] text-ink-faint"><ScopeLabel scope="PORTFOLIO_ASSETS" /></div><div className="num mt-2 whitespace-nowrap text-[34px] text-ink">{fmtCNY(totalAssets)}</div></div>
+              <Link href="/investment-plans" className="inline-flex min-h-11 shrink-0 items-center text-[14px] whitespace-nowrap text-accent">定投管理 →</Link>
+            </>}
             {canWrite && (
               <Link href={headerAction[activeView].href} className="inline-flex min-h-11 shrink-0 items-center rounded-lg bg-accent px-5 text-[14px] font-medium whitespace-nowrap text-bg">
                 ＋ {headerAction[activeView].label}
@@ -340,13 +340,11 @@ export default async function AccountsPage({
         )}
       />
 
-      {activeView === 'calendar'
-        ? <RecordDomainNav active="calendar" />
-        : <AssetDomainNav active="accounts" />}
+      <AssetDomainNav active={activeView === 'calendar' ? 'calendar' : 'accounts'} />
 
       {!canWrite && <ReadOnlyNotice what="可以查看账户、资产与负债，但不能新建或修改" />}
 
-      <nav className="account-view-nav" aria-label="账户中心视图">
+      {activeView !== 'calendar' && <nav className="account-view-nav" aria-label="账户中心视图">
         {tabs.map((tab) => (
           <Link
             key={tab.view}
@@ -362,7 +360,7 @@ export default async function AccountsPage({
             <span className="num text-[12px] opacity-60">{tab.count}</span>
           </Link>
         ))}
-      </nav>
+      </nav>}
 
       {activeView === 'overview' && (
         <>

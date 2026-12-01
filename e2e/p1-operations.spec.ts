@@ -5,7 +5,7 @@ test('P1 二级工作流从流水与健康中心可进入', async ({ page }) => 
   const recordNav = page.getByRole('navigation', { name: '记录视图' })
   await expect(recordNav.getByRole('link', { name: /交易流水/ })).toHaveAttribute('aria-current', 'page')
   await expect(recordNav.getByRole('link', { name: /定投核对/ })).toHaveAttribute('href', '/investment-plans')
-  await expect(recordNav.getByRole('link', { name: /资金日历/ })).toHaveAttribute('href', '/accounts?view=calendar')
+  await expect(recordNav.getByRole('link', { name: /资金日历/ })).toHaveCount(0)
   await expect(recordNav.getByRole('link', { name: /导入记录/ })).toHaveAttribute('href', '/transactions/imports')
   await expect(page.getByRole('link', { name: '份额确认 →' })).toHaveAttribute('href', '/fund-confirmations')
   await page.getByText('更多流水操作', { exact: true }).click()

@@ -444,42 +444,6 @@ export function PortfolioMoneyChart({ data, dataKey, name, height = 280 }: {
   )
 }
 
-const OVERVIEW_CURVES = [
-  { key: 'pct', label: '收益率', name: '时间加权收益率' },
-  { key: 'amount', label: '累计收益', name: '区间累计投资收益' },
-  { key: 'netWorth', label: '资产走势', name: '可投资资产' },
-] as const
-
-export function OverviewPerformanceChart({ data, hasReturnObservation }: {
-  data: PortfolioReturnDatum[]
-  hasReturnObservation: boolean
-}) {
-  const [curveKey, setCurveKey] = useState<typeof OVERVIEW_CURVES[number]['key']>('pct')
-  const curve = OVERVIEW_CURVES.find(({ key }) => key === curveKey) ?? OVERVIEW_CURVES[0]
-  const hasData = curveKey === 'netWorth' ? data.length >= 2 : hasReturnObservation
-
-  return (
-    <div className="overview-performance-chart">
-      <div className="overview-curve-tabs" role="group" aria-label="投资曲线">
-        {OVERVIEW_CURVES.map(({ key, label }) => (
-          <button key={key} type="button" aria-pressed={key === curveKey} onClick={() => setCurveKey(key)}>
-            {label}
-          </button>
-        ))}
-      </div>
-      <section aria-label={curve.name}>
-        {!hasData ? (
-          <p className="overview-curve-empty">{curveKey === 'netWorth' ? '暂无足够的估值记录' : '暂无足够的收益记录'}</p>
-        ) : curve.key === 'pct' ? (
-          <PortfolioPctChart data={data} height={185} />
-        ) : (
-          <PortfolioMoneyChart data={data} dataKey={curve.key} name={curve.name} height={185} />
-        )}
-      </section>
-    </div>
-  )
-}
-
 export function HouseholdCompositionChart({ groups, assets, liabilities, netWorth }: {
   groups: { label: string; value: number; color: string }[]
   assets: number

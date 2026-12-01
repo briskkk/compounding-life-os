@@ -1,0 +1,150 @@
+.market-index-board {
+  min-width: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--terminal-radius);
+  background: var(--color-panel);
+  padding: 10px 16px 12px;
+}
+
+.market-index-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 4px;
+}
+
+.market-index-header h2 {
+  margin-right: auto;
+  color: var(--color-ink);
+  font-size: 15px;
+}
+
+.market-index-header > span {
+  color: var(--color-ink-faint);
+  font-size: 12px;
+}
+
+.market-index-play {
+  min-height: 34px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  padding: 4px 10px;
+  color: var(--color-ink-dim);
+  font-size: 12px;
+}
+
+.market-index-play:hover {
+  background: var(--color-panel2);
+  color: var(--color-ink);
+}
+
+.market-index-viewport {
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+  border-top: 1px solid var(--color-line);
+}
+
+.market-index-track,
+.market-index-list {
+  display: flex;
+}
+
+.market-index-list {
+  flex: 0 0 auto;
+  width: max-content;
+  min-width: 100%;
+}
+
+.market-index-row {
+  display: grid;
+  flex: 1 0 14.5rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 8px;
+  border-right: 1px solid var(--color-line);
+  padding: 10px 12px 0;
+}
+
+.market-index-name {
+  min-width: 0;
+}
+
+.market-index-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  color: var(--color-ink);
+  font-size: 13px;
+}
+
+.market-index-label > span,
+.market-index-name small {
+  color: var(--color-ink-faint);
+  font-size: 11px;
+}
+
+.market-index-name small {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+}
+
+.market-index-name time {
+  white-space: nowrap;
+}
+
+.market-index-quality {
+  color: var(--color-amber);
+}
+
+.market-index-values {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.market-index-values > strong {
+  display: block;
+  color: var(--color-ink);
+  font-size: 16px;
+}
+
+.market-index-values > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.market-index-values .text-flat {
+  color: var(--color-ink-dim);
+}
+
+@media (max-width: 640px) {
+  .market-index-board {
+    padding-inline: 12px;
+  }
+
+  .market-index-play {
+    min-height: 44px;
+  }
+
+  .market-index-header > span {
+    order: 1;
+    flex-basis: 100%;
+    margin-bottom: 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .market-index-play,
+  .market-index-repeat {
+    display: none;
+  }
+
+  .market-index-viewport {
+    scrollbar-width: thin;
+  }
+}

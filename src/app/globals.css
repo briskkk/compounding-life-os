@@ -1314,8 +1314,7 @@ th {
   white-space: nowrap;
 }
 
-/* 看盘历史收益：收益率曲线与收益日历默认折叠，指标与基准对比始终在首屏可见。
-   与其它折叠工作区（.action-workspace）保持同一套 summary 交互与视觉。 */
+/* 收益历史沿用工作台折叠区的 summary 交互。 */
 .watch-history-details {
   margin-top: 1rem;
   border-block: 1px solid var(--color-line);

@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
 
 const routes = [
-  '/', '/?view=investment', '/positions', '/positions?view=composition', '/accounts', '/allocation',
-  '/watch', '/review/returns', '/review/groups', '/transactions', '/investment-plans',
+  '/', '/positions', '/positions?view=composition', '/accounts', '/allocation',
+  '/watch', '/positions/returns', '/review/groups', '/transactions', '/investment-plans',
   '/transactions/imports', '/review', '/review/history', '/review/decisions',
   '/month-close', '/goals', '/health', '/health/market', '/reconciliation',
   '/fund-confirmations', '/corporate-actions', '/fund-operations', '/audit', '/settings',

@@ -4,6 +4,7 @@ import type { ValuedPosition } from './valuation'
 import type { PositionQuoteView } from './position-view'
 import { isPortfolioAssetClass } from '../asset-classification'
 import { mergePositionsByAsset } from './merge'
+import { strategyName } from './strategy-allocation'
 import { matchesTag } from './groups'
 import { parseHoldingSort, sortHoldings } from './holding-sort'
 import { livePreviousClose } from './portfolio-day'
@@ -15,6 +16,8 @@ export interface PositionFilters {
   tag?: string
   cls?: string
   sort?: string
+  group?: string
+  strategyByAsset?: ReadonlyMap<string, string>
 }
 
 export function buildPositionTable(
@@ -34,6 +37,12 @@ export function buildPositionTable(
   const activeSort = parseHoldingSort(sp.sort)
   const classOrder = POSITION_CLASSES
   const activeClass = classOrder.includes(sp.cls as AssetClass) ? sp.cls as AssetClass : null
+  const groupCounts = new Map<string, number>()
+  for (const row of mergedRows) {
+    const name = strategyName(sp.strategyByAsset?.get(row.assetId))
+    groupCounts.set(name, (groupCounts.get(name) ?? 0) + 1)
+  }
+  const activeGroup = sp.group || null
   // 组合权重（与表格权重列同一分母）先算出来，排序才能按权重重排
   const totalHeld = mergedRows.reduce((sum, position) => sum + position.value, 0)
   const positionRows = mergedRows.map((position) => {
@@ -62,6 +71,7 @@ export function buildPositionTable(
     }
   })
   const filteredRows = positionRows.filter((row) => {
+    if (activeGroup && strategyName(sp.strategyByAsset?.get(row.position.assetId)) !== activeGroup) return false
     if (activeTag && !matchesTag(assetTags.get(row.position.assetId), activeTag)) return false
     if (activeClass && row.position.asset.cls !== activeClass) return false
     return true
@@ -76,7 +86,7 @@ export function buildPositionTable(
     accountsByAsset.set(v.assetId, set)
   }
 
-  return { allRows, mergedRows, activeTag, activeSort, activeClass, totalHeld, rows, accountsByAsset }
+  return { allRows, mergedRows, activeTag, activeSort, activeClass, activeGroup, groupCounts, totalHeld, rows, accountsByAsset }
 }
 
 export type PositionTableRow = ReturnType<typeof buildPositionTable>['rows'][number]

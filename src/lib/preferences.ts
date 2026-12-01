@@ -1,6 +1,22 @@
+export const HISTORY_RANGE_OPTIONS = [
+  { value: 'THIS_WEEK', label: '本周' },
+  { value: 'THIS_MONTH', label: '本月' },
+  { value: 'THIS_YEAR', label: '今年' },
+  { value: 'ALL', label: '全部' },
+] as const
+
+export const DEFAULT_HISTORY_RANGE = 'THIS_YEAR'
+
+export function historyPresetOf(value: string | undefined | null) {
+  if (value === 'LAST_7_DAYS') return 'THIS_WEEK'
+  if (value === 'LAST_30_DAYS') return 'THIS_MONTH'
+  if (value === 'LAST_YEAR') return 'THIS_YEAR'
+  return HISTORY_RANGE_OPTIONS.find((item) => item.value === value)?.value
+}
+
 // 用户偏好：存于 User.preferences（JSON 字符串），结构与解析
 export interface UserPreferences {
-  /** 看盘页历史收益默认区间（PerformancePreset 键） */
+  /** 资产页历史收益默认区间（PerformancePreset 键） */
   defaultRange?: string
 }
 

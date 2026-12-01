@@ -91,6 +91,7 @@
 }
 
 .strategy-tile {
+  text-align: left;
   position: absolute;
   container-type: size;
   padding: 0;

@@ -7,7 +7,7 @@ export function PerformanceScopePicker({ options, value }: { options: { key: str
   const pathname = usePathname()
   const search = useSearchParams()
   return (
-    <label className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-panel px-4 py-3 text-[13px] text-ink-dim">
+    <label>
       收益范围
       <select value={value} onChange={(event) => {
         const next = new URLSearchParams(search.toString())
@@ -15,7 +15,7 @@ export function PerformanceScopePicker({ options, value }: { options: { key: str
         else next.set('scope', event.target.value)
         const query = next.toString()
         router.push(query ? `${pathname}?${query}` : pathname)
-      }} className="min-w-[180px] rounded border border-line bg-panel2 px-3 py-2 text-ink" aria-label="选择收益范围">
+      }} className="rounded border border-line bg-panel2 px-3 py-2 text-ink" aria-label="选择收益范围">
         {options.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
       </select>
     </label>

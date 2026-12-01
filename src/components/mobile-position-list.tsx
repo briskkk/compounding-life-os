@@ -3,14 +3,16 @@ import type { PositionTableRow } from '@/lib/engine/position-table'
 import type { HoldingSort } from '@/lib/engine/holding-sort'
 import { cx, fmtCNYExact, fmtPct, fmtPrice, fmtQty } from '@/lib/format'
 import { isInvestableAsset } from '@/lib/asset-classification'
+import { strategyName } from '@/lib/engine/strategy-allocation'
 import { PositionSortHeader } from './position-sort-header'
 import { PositionSourceTag } from './valuation-source'
 
-export function MobilePositionList({ rows, sort, accountNames, accountsByAsset, marketSources }: {
+export function MobilePositionList({ rows, sort, accountNames, accountsByAsset, strategyByAsset, marketSources }: {
   rows: PositionTableRow[]
   sort: HoldingSort
   accountNames: Map<string, string>
   accountsByAsset: Map<string, Set<string>>
+  strategyByAsset: ReadonlyMap<string, string>
   marketSources: Map<string, string | undefined>
 }) {
   return (
@@ -25,7 +27,7 @@ export function MobilePositionList({ rows, sort, accountNames, accountsByAsset, 
           <li key={p.assetId} className="mobile-holding-item">
             <div className="mobile-holding-heading">
               <Link href={`/positions/${p.assetId}`}>{p.asset.name}</Link>
-              <small className="num">{p.asset.symbol}</small>
+              <small className="num">{p.asset.symbol} · {strategyName(strategyByAsset.get(p.assetId))}</small>
             </div>
             <dl className="mobile-holding-metrics">
               <div><dt>市值</dt><dd className="num">{fmtCNYExact(p.value)}</dd></div>
