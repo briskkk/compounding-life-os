@@ -1,38 +1,10 @@
 'use client'
 
-import { useState, type CSSProperties } from 'react'
+import { useState } from 'react'
 import Link from 'next/link'
 import type { StrategyDayGroup, StrategyDayStatus } from '@/lib/engine/strategy-groups'
 import { fmtCNY, fmtPct, toneOf } from '@/lib/format'
-import '@/app/watch/strategy-groups.css'
-
-type Rectangle = { x: number; y: number; width: number; height: number }
-type Tile = { group: StrategyDayGroup; rect: Rectangle }
-
-function tileGroups(groups: StrategyDayGroup[], rect: Rectangle): Tile[] {
-  if (groups.length === 0) return []
-  if (groups.length === 1) return [{ group: groups[0], rect }]
-  const total = groups.reduce((sum, group) => sum + group.value, 0)
-  let split = 1
-  let left = groups[0].value
-  while (split < groups.length - 1 && left + groups[split].value / 2 < total / 2) {
-    left += groups[split].value
-    split += 1
-  }
-  const share = left / total
-  const first = { ...rect }
-  const second = { ...rect }
-  if (rect.width >= rect.height) {
-    first.width *= share
-    second.x += first.width
-    second.width -= first.width
-  } else {
-    first.height *= share
-    second.y += first.height
-    second.height -= first.height
-  }
-  return [...tileGroups(groups.slice(0, split), first), ...tileGroups(groups.slice(split), second)]
-}
+import { ReturnHeatmap, heatmapNotes } from '@/components/return-heatmap'
 
 const labels: Record<StrategyDayStatus, string> = {
   market: '行情',
@@ -55,63 +27,6 @@ function dailyPct(value: number | null) {
 
 function dailyAmount(value: number | null) {
   return value == null ? '—' : fmtCNY(value, { sign: value !== 0 })
-}
-
-function groupNotes(group: StrategyDayGroup) {
-  return [
-    group.partial ? (group.pnl != null ? '部分覆盖' : '当日数据待补') : null,
-    group.estimated ? '含盘中估算' : null,
-    group.simulated ? '含模拟行情' : null,
-  ].filter(Boolean).join(' · ')
-}
-
-function StrategyHeatmap({ groups, selected, onSelect }: {
-  groups: StrategyDayGroup[]
-  selected?: string
-  onSelect: (name: string) => void
-}) {
-  const bounds = { x: 0, y: 0, width: 600, height: 336 }
-  const tiles = tileGroups(groups.filter(({ value }) => value > 0), bounds)
-  if (tiles.length === 0) return <p className="strategy-empty">当前没有正市值的组合</p>
-  return (
-    <>
-      <div className="strategy-map" role="group" aria-label="组合热力图">
-        {tiles.map(({ group, rect }) => {
-          const { name, pct } = group
-          const intensity = pct == null || pct === 0 ? 0 : Math.min(45, 12 + Math.abs(pct) / 0.05 * 33)
-          const notes = groupNotes(group)
-          const tile = {
-            className: `strategy-tile is-${toneOf(pct)}`,
-            style: {
-              left: `${rect.x / bounds.width * 100}%`,
-              top: `${rect.y / bounds.height * 100}%`,
-              width: `${rect.width / bounds.width * 100}%`,
-              height: `${rect.height / bounds.height * 100}%`,
-              '--heat-strength': `${intensity}%`,
-            } as CSSProperties,
-            'aria-label': [name, `占比 ${fmtPct(group.weight)}`, `当日盈亏 ${dailyAmount(group.pnl)}`, `当日 TWR ${dailyPct(pct)}`, notes].filter(Boolean).join('，'),
-            title: [name, fmtPct(group.weight), dailyAmount(group.pnl), dailyPct(pct), notes].filter(Boolean).join(' · '),
-          }
-          const content = (
-            <span className="strategy-tile-body">
-              <span className="strategy-tile-name">{name}</span>
-              <span className="strategy-tile-return num">{dailyPct(pct)}</span>
-              <span className="strategy-tile-extra num">{fmtPct(group.weight)}<span>{dailyAmount(group.pnl)}</span></span>
-            </span>
-          )
-          return (
-            <button key={name} type="button" {...tile} aria-expanded={selected === name} aria-controls="strategy-day-detail" onClick={() => onSelect(name)}>
-              {content}
-            </button>
-          )
-        })}
-      </div>
-      <div className="strategy-legend">
-        <span>面积为持仓占比</span>
-        <span className="strategy-color-scale"><i className="text-down" />亏损 <i className="text-up" />盈利 <i className="text-ink-faint" />持平或缺数据</span>
-      </div>
-    </>
-  )
 }
 
 export function StrategyGroups({ date, groups, total, unallocatedPnl, requestedGroup }: {
@@ -156,7 +71,7 @@ export function StrategyGroups({ date, groups, total, unallocatedPnl, requestedG
                 <h3 id="strategy-chart-heading">组合热力图</h3>
                 <span className="num">{fmtCNY(total)}</span>
               </div>
-              <StrategyHeatmap groups={groups} selected={selected?.name} onSelect={select} />
+              <ReturnHeatmap groups={groups} selected={selected?.name} onSelect={select} controlsId="strategy-day-detail" />
             </section>
             <section aria-labelledby="strategy-table-heading">
               <div className="strategy-subhead"><h3 id="strategy-table-heading">组合明细</h3></div>
@@ -174,7 +89,7 @@ export function StrategyGroups({ date, groups, total, unallocatedPnl, requestedG
                   <tbody>
                     {ordered.map((group) => {
                       const active = selected?.name === group.name
-                      const notes = groupNotes(group)
+                      const notes = heatmapNotes(group)
                       return (
                         <tr key={group.name} data-selected={active} onClick={() => select(group.name)}>
                           <th scope="row">
@@ -203,7 +118,7 @@ export function StrategyGroups({ date, groups, total, unallocatedPnl, requestedG
                 <header className="strategy-header">
                   <div>
                     <h3 id="strategy-detail-heading">{selected.name} · 当日表现</h3>
-                    <p className="strategy-meta">{[date, groupNotes(selected)].filter(Boolean).join(' · ')}</p>
+                    <p className="strategy-meta">{[date, heatmapNotes(selected)].filter(Boolean).join(' · ')}</p>
                   </div>
                   <div className="strategy-actions">
                     {selected.holdings.some(({ closed }) => !closed) && <>

@@ -9,7 +9,7 @@ export type ReviewStep = 'outcome' | 'attribution' | 'behavior' | 'conclusion'
 export const REVIEW_STEPS: ReadonlyArray<{ value: ReviewStep; label: string; description: string }> = [
   { value: 'outcome', label: '1 · 结果', description: '发生了什么' },
   { value: 'attribution', label: '2 · 归因', description: '为什么发生' },
-  { value: 'behavior', label: '3 · 行为与风险', description: '做得怎么样' },
+  { value: 'behavior', label: '3 · 行为', description: '做得怎么样' },
   { value: 'conclusion', label: '4 · 结论', description: '下期看什么' },
 ]
 

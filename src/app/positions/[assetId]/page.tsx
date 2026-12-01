@@ -30,7 +30,7 @@ import { buildAssetPerformanceSeries } from '@/lib/engine/asset-performance'
 import { dateKeyAt } from '@/lib/engine/watch-market'
 import { tradingDayOf } from '@/lib/engine/trading-day'
 import { loadTradingDayInputs } from '@/lib/services/trading-day-performance'
-import { TableScroll } from '@/components/table-scroll'
+import { CollapsibleTable } from '@/components/collapsible-table'
 import { BreadcrumbEntity } from '@/components/app-shell'
 import { HashOpenDetails } from '@/components/hash-open-details'
 import { TransactionAmountCells, TransactionAmountHeaders } from '@/components/transaction-amounts'
@@ -464,8 +464,10 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ as
           {txs.length === 0 ? (
             <Empty>暂无流水</Empty>
           ) : (
-            <TableScroll label="资产流水明细表">
-              <table className="w-full text-[14px] whitespace-nowrap">
+            <CollapsibleTable
+              label="资产流水明细表"
+              tableClassName="w-full text-[14px] whitespace-nowrap"
+              head={(
                 <thead>
                   <tr className="border-b border-line text-left text-[12px] tracking-wider text-ink-faint">
                     <th className="px-4 py-2.5 font-normal">日期</th>
@@ -478,31 +480,29 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ as
                     <th className="px-4 py-2.5 text-right font-normal">操作</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-line/60">
-                  {txs.map((t) => (
-                    <tr key={t.id} className={cx('transition-colors hover:bg-panel2/50', t.voidedAt && 'opacity-40')}>
-                      <td className="num px-4 py-2 text-ink-dim">{fmtDate(t.occurredAt)}</td>
-                      <td className="px-2 py-2">
-                        <Tag tone="dim">{TX_TYPE_LABEL[t.type]}</Tag>
-                        {t.internal && <span className="ml-1 text-[12px] text-ink-faint">结算</span>}
-                      </td>
-                      <td className="px-2 py-2 text-ink-dim">{t.account.name}</td>
-                      <td className="num px-2 py-2 text-right text-ink-dim">{t.quantity != null ? fmtQty(Number(t.quantity)) : '—'}</td>
-                      <td className="num px-2 py-2 text-right text-ink-dim">{t.price != null ? fmtMoney(Number(t.price), asset.currency) : '—'}</td>
-                      <TransactionAmountCells type={t.type} amount={Number(t.amount)} fee={Number(t.fee)} voidedAt={t.voidedAt} currency={asset.currency} />
-                      <td className="max-w-[140px] truncate px-2 py-2 text-right text-[13px] text-ink-faint">{t.note ?? ''}</td>
-                      <td className="px-4 py-2 text-right">
-                        {t.voidedAt ? (
-                          <span className="text-[12px] text-ink-faint">已冲正</span>
-                        ) : (
-                          ctx.role !== 'VIEWER' && t.type !== 'REVERSAL' && <ReverseButton id={t.id} label={`${TX_TYPE_LABEL[t.type]} ${fmtMoney(Number(t.amount), asset.currency)}`} />
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableScroll>
+              )}
+              rows={txs.map((t) => (
+                <tr key={t.id} className={cx('border-b border-line/60 transition-colors hover:bg-panel2/50', t.voidedAt && 'opacity-40')}>
+                  <td className="num px-4 py-2 text-ink-dim">{fmtDate(t.occurredAt)}</td>
+                  <td className="px-2 py-2">
+                    <Tag tone="dim">{TX_TYPE_LABEL[t.type]}</Tag>
+                    {t.internal && <span className="ml-1 text-[12px] text-ink-faint">结算</span>}
+                  </td>
+                  <td className="px-2 py-2 text-ink-dim">{t.account.name}</td>
+                  <td className="num px-2 py-2 text-right text-ink-dim">{t.quantity != null ? fmtQty(Number(t.quantity)) : '—'}</td>
+                  <td className="num px-2 py-2 text-right text-ink-dim">{t.price != null ? fmtMoney(Number(t.price), asset.currency) : '—'}</td>
+                  <TransactionAmountCells type={t.type} amount={Number(t.amount)} fee={Number(t.fee)} voidedAt={t.voidedAt} currency={asset.currency} />
+                  <td className="max-w-[140px] truncate px-2 py-2 text-right text-[13px] text-ink-faint">{t.note ?? ''}</td>
+                  <td className="px-4 py-2 text-right">
+                    {t.voidedAt ? (
+                      <span className="text-[12px] text-ink-faint">已冲正</span>
+                    ) : (
+                      ctx.role !== 'VIEWER' && t.type !== 'REVERSAL' && <ReverseButton id={t.id} label={`${TX_TYPE_LABEL[t.type]} ${fmtMoney(Number(t.amount), asset.currency)}`} />
+                    )}
+                  </td>
+                </tr>
+              ))}
+            />
           )}
           {hiddenHistoryCount > 0 && (
             <p className="border-t border-line px-4 py-3 text-[12px] text-ink-faint">

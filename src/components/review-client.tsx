@@ -1,13 +1,12 @@
 'use client'
 
-import { strategyName } from '@/lib/engine/strategy-allocation'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useNavigateAfterWrite } from '@/lib/write-navigation'
 import { useMemo, useState, useTransition } from 'react'
 import { savePortfolioReview } from '@/lib/actions'
 import type { ReviewPageData } from '@/lib/review-data'
-import type { ReviewContribution } from '@/lib/engine/review'
+import { ReturnHeatmap } from '@/components/return-heatmap'
 import { cx, fmtCNY, fmtDateTime, fmtPct, toneOf } from '@/lib/format'
 import {
   REVIEW_PERIODS,
@@ -23,7 +22,6 @@ import type { ReactNode } from 'react'
 import { ScopeLabel, ReadOnlyNotice } from '@/components/ui'
 import { useConfirm } from '@/components/confirm-dialog'
 
-type Dimension = 'asset' | 'source' | 'group'
 type AttributionView = 'contribution' | 'timing' | 'evidence'
 type ReviewNotePart = 'facts' | 'judgment' | 'next'
 
@@ -67,14 +65,6 @@ const RECONCILIATION_STATUS = {
   REVIEW: { label: '需核对', className: 'is-review' },
 } as const
 
-const RISK_LABELS: Record<string, string> = {
-  TOP_ONE: '第一大持仓',
-  TOP_THREE: '前三大持仓',
-  CASH: '现金占比',
-  FOREIGN: '外币资产',
-  VALUATION_GAP: '估值缺口',
-}
-
 function tone(value: number | null) {
   return value == null ? 'text-ink-faint' : toneOf(value) === 'up' ? 'text-up' : toneOf(value) === 'down' ? 'text-down' : 'text-ink-dim'
 }
@@ -90,42 +80,6 @@ function Metric({ label, value, detail, className }: {
       <span>{label}</span>
       <strong className={cx('num', className)}>{value}</strong>
       {detail && <small>{detail}</small>}
-    </div>
-  )
-}
-
-function ContributionRows({ rows, selected, onSelect }: {
-  rows: ReviewContribution[]
-  selected: string | null
-  onSelect: (key: string) => void
-}) {
-  const max = Math.max(1, ...rows.map((row) => Math.abs(row.amount)))
-  return (
-    <div className="review-contribution-list">
-      {rows.map((row) => (
-        <button
-          type="button"
-          key={row.key}
-          className={cx('review-contribution-row', selected === row.key && 'is-selected')}
-          onClick={() => onSelect(row.key)}
-          aria-pressed={selected === row.key}
-        >
-          <span className="review-contribution-name">
-            <strong>{row.name}</strong>
-            <small>{row.code}</small>
-          </span>
-          <span className="review-contribution-track" aria-hidden="true">
-            <i
-              className={row.amount >= 0 ? 'is-positive' : 'is-negative'}
-              style={{ width: `${Math.max(2, Math.abs(row.amount) / max * 100)}%` }}
-            />
-          </span>
-          <span className={cx('num review-contribution-number', tone(row.amount))}>
-            {fmtCNY(row.amount, { sign: true })}
-            <small>{fmtPct(row.contributionPct, { sign: true })} 贡献</small>
-          </span>
-        </button>
-      ))}
     </div>
   )
 }
@@ -176,15 +130,12 @@ export function ReviewClient({ data, initialStep }: { data: ReviewPageData; init
   const confirmDialog = useConfirm()
   const [step, setStep] = useState<ReviewStep>(() => REVIEW_STEPS.some((item) => item.value === initialStep) ? initialStep as ReviewStep : 'outcome')
   const [attributionView, setAttributionView] = useState<AttributionView>('contribution')
-  const [dimension, setDimension] = useState<Dimension>('asset')
-  const [selectedAsset, setSelectedAsset] = useState(data.result.assets[0]?.key ?? null)
   const [noteParts, setNoteParts] = useState<ReviewNoteParts>(() => parseReviewNote(data.savedReview?.note ?? ''))
   const [message, setMessage] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()
   const { result, range } = data
   const mwrPct = result.performance.curve.at(-1)?.mwrPct ?? null
   const readOnly = data.ctx.role === 'VIEWER'
-  const selected = result.assets.find((row) => row.key === selectedAsset) ?? null
   const maxDay = Math.max(1, ...result.timing.days.map((day) => Math.abs(day.amount)))
   const reconciliation = RECONCILIATION_STATUS[result.reconciliationStatus]
   const selectedMonth = data.month ?? data.currentMonth
@@ -205,35 +156,6 @@ export function ReviewClient({ data, initialStep }: { data: ReviewPageData; init
       : result.valuationCoverage < 0.999999 ? `估值覆盖 ${fmtPct(result.valuationCoverage)}` : null,
     pendingFundEventCount > 0 ? `${pendingFundEventCount} 笔基金事项待确认` : null,
   ].filter((item): item is string => item != null)
-
-  const rows = useMemo<ReviewContribution[]>(() => {
-    if (dimension === 'asset') return result.assets
-    if (dimension === 'source') {
-      return result.sources.filter((row) => row.key !== 'RECONCILIATION').map((row) => ({
-        ...row,
-        code: row.key,
-        returnPct: null,
-        averageWeight: null,
-        tradeCount: 0,
-        marketAmount: row.key === 'MARKET' ? row.amount : 0,
-        incomeAmount: row.key === 'INCOME' ? row.amount : 0,
-        feeAmount: row.key === 'FEES' ? row.amount : 0,
-      }))
-    }
-    const groups = new Map<string, ReviewContribution>()
-    for (const row of result.assets) {
-      const group = strategyName(data.strategyByAsset.get(row.key))
-      const current = groups.get(group) ?? {
-        key: group, name: group, code: '', amount: 0, contributionPct: null, returnPct: null,
-        averageWeight: null, tradeCount: 0, marketAmount: 0, incomeAmount: 0, feeAmount: 0,
-      }
-      current.amount += row.amount
-      if (row.contributionPct != null) current.contributionPct = (current.contributionPct ?? 0) + row.contributionPct
-      groups.set(group, current)
-    }
-    return [...groups.values()].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
-  }, [dimension, result.assets, result.sources, data.strategyByAsset])
-
 
   function href(next: { period?: string; benchmark?: string; month?: string; date?: string; step?: ReviewStep }) {
     const period = next.period ?? data.period
@@ -322,7 +244,7 @@ export function ReviewClient({ data, initialStep }: { data: ReviewPageData; init
     <div className="review-body">
       <header className="review-header">
         <div>
-          <h1 className="page-title" title="按结果、归因、行为与风险、结论四步完成一次复盘；所选周期与证据状态在四步之间保持可见">周期复盘</h1>
+          <h1 className="page-title" title="按结果、归因、行为、结论四步完成一次复盘；所选周期与证据状态在四步之间保持可见">周期复盘</h1>
         </div>
         <div className="review-range-controls">
           <div className="review-periods" aria-label="复盘周期">
@@ -440,37 +362,15 @@ export function ReviewClient({ data, initialStep }: { data: ReviewPageData; init
 
       <section id="attribution-contribution" className="section-panel review-section" hidden={step !== 'attribution' || attributionView !== 'contribution'}>
         <div className="review-section-heading">
-          <div><span>2.1</span><h2 title="金额贡献与 TWR 百分点分别对账，不把在途或估值差额摊给任何标的">收益归因</h2></div>
-          <div className="review-tabs" role="tablist" aria-label="贡献维度">
-            {([['asset', '按标的'], ['source', '按来源'], ['group', '按组合分组']] as const).map(([key, label]) => (
-              <button key={key} type="button" role="tab" aria-selected={dimension === key} className={dimension === key ? 'is-active' : ''} onClick={() => setDimension(key)}>{label}</button>
-            ))}
-          </div>
+          <div><span>2.1</span><h2 title="面积为期初或期末较大的市值，颜色为该组合区间 TWR。分组与收益率和看盘热力图、分组收益历史相同，不另算一套收益。">分组收益热力图</h2></div>
         </div>
-        <div className="review-contribution-layout">
-          <ContributionRows rows={rows} selected={dimension === 'asset' ? selectedAsset : null} onSelect={(key) => dimension === 'asset' && setSelectedAsset(key)} />
-          <aside className="review-detail-card">
-            {dimension === 'asset' && selected ? (
-              <>
-                <h3>{selected.name}</h3>
-                <p>{selected.code} · {strategyName(data.strategyByAsset.get(selected.key))}</p>
-                <div className="review-detail-grid">
-                  <Metric label="区间贡献" value={fmtCNY(selected.amount, { sign: true })} className={tone(selected.amount)} />
-                  <Metric label="收益率" value={fmtPct(selected.returnPct, { sign: true })} className={tone(selected.returnPct)} />
-                  <Metric label="平均权重" value={fmtPct(selected.averageWeight)} />
-                  <Metric label="交易次数" value={String(selected.tradeCount)} />
-                </div>
-                <div className="review-source-split">
-                  <span>市场与汇率 <b className={cx('num', tone(selected.marketAmount))}>{fmtCNY(selected.marketAmount, { sign: true })}</b></span>
-                  <span>分红利息 <b className={cx('num', tone(selected.incomeAmount))}>{fmtCNY(selected.incomeAmount, { sign: true })}</b></span>
-                  <span>费用 <b className={cx('num', tone(selected.feeAmount))}>{fmtCNY(selected.feeAmount, { sign: true })}</b></span>
-                </div>
-              </>
-            ) : (
-              <><h3 title="这里只比较真实收益来源；待对账差额不参与排名">当前维度已归属</h3></>
-            )}
-          </aside>
-        </div>
+        <ReturnHeatmap
+          groups={data.groupHeatmap}
+          label="分组收益热力图"
+          amountLabel="区间收益"
+          pctLabel="区间 TWR"
+          pendingNote="区间数据待补"
+        />
       </section>
 
       <section id="attribution-evidence" className="section-panel review-section" hidden={step !== 'attribution' || attributionView !== 'evidence'}>
@@ -547,7 +447,7 @@ export function ReviewClient({ data, initialStep }: { data: ReviewPageData; init
 
       <section id="decisions" className="section-panel review-section" hidden={step !== 'behavior'}>
         <div className="review-section-heading">
-          <div><span>3.1</span><h2 title="把建仓、加仓、减仓和清仓放回当时的账本记录，区间后收益仅作事实回看">交易回顾</h2></div>
+          <div><span>3</span><h2 title="把建仓、加仓、减仓和清仓放回当时的账本记录，区间后收益仅作事实回看">交易回顾</h2></div>
         </div>
         <div className="review-stat-grid review-stat-grid-four">
           <Metric label="买入金额" value={fmtCNY(result.behavior.buyAmount)} />
@@ -567,31 +467,6 @@ export function ReviewClient({ data, initialStep }: { data: ReviewPageData; init
               </em>
             </article>
           ))}
-        </div>
-      </section>
-
-      <section id="risk" className="section-panel review-section" hidden={step !== 'behavior'}>
-        <div className="review-section-heading">
-          <div><span>3.2</span><h2 title="复核集中度、现金、外币暴露和估值完整性，不生成自动化投资建议">风险变化</h2></div>
-        </div>
-        <div className="review-risk-layout">
-          <div className="review-risk-table">
-            <div className="review-risk-head"><span>指标</span><span>期初</span><span>期末</span><span>变化</span></div>
-            {result.risks.map((risk) => (
-              <div key={risk.key}><strong>{RISK_LABELS[risk.key]}</strong><span className="num">{fmtPct(risk.start)}</span><span className="num">{fmtPct(risk.end)}</span><span className={cx('num', tone(risk.end - risk.start))}>{fmtPct(risk.end - risk.start, { sign: true })}</span></div>
-            ))}
-          </div>
-          <aside className="review-risk-summary">
-            <Metric label="区间最大回撤" value={fmtPct(result.maxDrawdown)} className="text-down" />
-            <Metric label="最新估值覆盖" value={fmtPct(result.valuationCoverage)} detail={result.latestValuationDate ? `最新估值日 ${result.latestValuationDate}` : '暂无估值日期'} />
-            <Metric label="估值缺口项" value={`${result.valuationGapCount} 项`} />
-            <Metric
-              label="待对账差额"
-              value={fmtCNY(result.reconciliationAmount, { sign: true })}
-              detail={`状态：${reconciliation.label}，不是收益来源`}
-              className="text-ink-dim"
-            />
-          </aside>
         </div>
       </section>
 
@@ -618,7 +493,7 @@ export function ReviewClient({ data, initialStep }: { data: ReviewPageData; init
         <fieldset className="review-note-sections" aria-label="复盘笔记">
           <label>
             <span>已确认事实</span>
-            <textarea value={noteParts.facts} maxLength={4000} onChange={(event) => updateNotePart('facts', event.target.value)} placeholder="只记录页面证据，例如收益来源、净投入、风险变化和未决数据。" disabled={readOnly} />
+            <textarea value={noteParts.facts} maxLength={4000} onChange={(event) => updateNotePart('facts', event.target.value)} placeholder="只记录页面证据，例如分组收益、净投入和未决数据。" disabled={readOnly} />
           </label>
           <label>
             <span>我的判断</span>

@@ -262,7 +262,7 @@ test('看盘页：资产排序、详情跳转与当前资产流水录入', async
   await expect(page.getByRole('button', { name: '删除资产' })).toHaveCount(0)
 })
 
-test('资产详情：收益明细默认近30日，短周期仍可切换，休市显示沿用净值', async ({ page }) => {
+test('资产详情：收益明细默认近30日且只列交易日，明细和流水默认五行', async ({ page }) => {
   await page.goto('/positions')
   await page.getByRole('link', { name: '易方达消费行业', exact: true }).click()
   await expect(page.getByRole('heading', { name: '产品持仓与公告' })).toHaveCount(0)
@@ -288,46 +288,63 @@ test('资产详情：收益明细默认近30日，短周期仍可切换，休市
   const details = history.getByRole('region', { name: '收益明细', exact: true })
   const table = details.getByRole('region', { name: '逐日收益表' })
   const rows = table.locator('tbody tr')
-  await expect.poll(() => rows.count()).toBeGreaterThanOrEqual(30)
+  await expect(rows).toHaveCount(5)
+  await expect(details.getByRole('button', { name: /展开其余 \d+ 条/ })).toBeVisible()
+  await expect(table).not.toContainText('休市')
+  await expect(table).not.toContainText('无新估值')
   await expect.poll(() => table.locator('tbody td').first().evaluate((element) => parseFloat(getComputedStyle(element).paddingTop))).toBeLessThanOrEqual(8)
 
   await periods.getByRole('button', { name: '本周' }).click()
   await expect(periods.getByRole('button', { name: '本周' })).toHaveAttribute('aria-pressed', 'true')
-  await expect.poll(() => rows.count()).toBeLessThan(30)
+  await expect.poll(() => rows.count()).toBeLessThanOrEqual(5)
   await expect(rows.first()).toBeVisible()
+  await expect(table).not.toContainText('休市')
 
   await periods.getByRole('button', { name: '全部' }).click()
-  await expect(rows).toHaveCount(30)
+  await expect(rows).toHaveCount(5)
   for (const theme of ['light', 'dark']) {
     await page.evaluate((value) => { document.documentElement.dataset.theme = value }, theme)
     await expect.poll(() => table.evaluate((element) => {
-      const date = element.querySelector('tbody time')!
-      const amount = element.querySelector('th:nth-child(3)')!
-      const bounds = element.getBoundingClientRect()
-      return bounds.left >= 0 && date.getBoundingClientRect().left >= bounds.left
-        && amount.getBoundingClientRect().right <= bounds.right
-        && document.documentElement.scrollWidth <= innerWidth
+      const row = element.querySelector('tbody tr')
+      if (!row) return false
+      const cells = [...row.querySelectorAll('td')]
+      const tops = cells.map((cell) => cell.getBoundingClientRect().top)
+      const nowrap = cells.every((cell) => getComputedStyle(cell).whiteSpace === 'nowrap')
+      const date = row.querySelector('time')!
+      const status = row.querySelector('.valuation-status')
+      const sameLine = status == null || Math.abs(date.getBoundingClientRect().top - status.getBoundingClientRect().top) < 8
+      return nowrap && Math.max(...tops) - Math.min(...tops) < 2 && sameLine
+        && document.documentElement.scrollWidth <= window.innerWidth + 1
     })).toBe(true)
   }
-  const firstPageDates = await rows.locator('td:first-child time').allTextContents()
-  expect(firstPageDates).toEqual([...firstPageDates].sort().reverse())
-  await details.getByRole('button', { name: '下一页' }).click()
-  await expect(details.getByText(/^第 2 \/ \d+ 页$/)).toBeVisible()
-  const nextDate = await rows.first().locator('td:first-child time').textContent()
-  expect(nextDate! < firstPageDates.at(-1)!).toBe(true)
-  await details.getByRole('button', { name: '上一页' }).click()
-  await expect(rows.first().locator('td:first-child time')).toHaveText(firstPageDates[0])
+  const previewDates = await rows.locator('td:first-child time').allTextContents()
+  expect(previewDates).toEqual([...previewDates].sort().reverse())
+  await details.getByRole('button', { name: /展开其余 \d+ 条/ }).click()
+  await expect.poll(() => rows.count()).toBeGreaterThan(5)
+  const expandedDates = await rows.locator('td:first-child time').allTextContents()
+  expect(expandedDates).toEqual([...expandedDates].sort().reverse())
+  await expect(table).not.toContainText('休市')
+  await expect(table).not.toContainText('无新估值')
+  await details.getByRole('button', { name: '收起', exact: true }).click()
+  await expect(rows).toHaveCount(5)
+  await expect(rows.first().locator('td:first-child time')).toHaveText(previewDates[0])
+
+  const ledger = page.locator('section.section-panel').filter({ has: page.getByRole('heading', { name: '流水明细', exact: true }) })
+  await expect(ledger.locator('tbody tr')).toHaveCount(5)
+  await ledger.getByRole('button', { name: /展开其余 \d+ 条/ }).click()
+  await expect.poll(() => ledger.locator('tbody tr').count()).toBeGreaterThan(5)
+  await ledger.getByRole('button', { name: '收起', exact: true }).click()
+  await expect(ledger.locator('tbody tr')).toHaveCount(5)
 
   await periods.getByRole('button', { name: '自定义' }).click()
   await history.getByLabel('开始日期').fill('2025-03-08')
   await history.getByLabel('结束日期').fill('2025-03-10')
   await history.getByRole('button', { name: '查询' }).click()
-  await expect(rows).toHaveCount(3)
+  await expect(rows).toHaveCount(1)
   await expect(rows.first().locator('td:nth-child(2) time')).toHaveText('2025-03-10')
   await expect(rows.first().locator('td:nth-child(3) strong')).toHaveText(/[+-]?¥[\d,.]+/)
-  await expect(rows.last().locator('td:first-child')).toContainText('休市')
-  await expect(rows.last().locator('td:nth-child(2) time')).toHaveText('2025-03-07')
-  await expect(rows.last().locator('td:nth-child(3)')).toHaveText('—')
+  await expect(table).not.toContainText('休市')
+  await expect(details.getByRole('button', { name: /展开其余/ })).toHaveCount(0)
 })
 
 test('看盘页：滞后的现价报价不覆盖已取得的交易日盈亏', async ({ page }) => {

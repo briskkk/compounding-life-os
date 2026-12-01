@@ -1,7 +1,7 @@
 ---
 status: canonical
 owner: project-maintainers
-last_verified: 2026-11-30
+last_verified: 2026-12-01
 ---
 
 # 已确认决策
@@ -50,6 +50,7 @@ last_verified: 2026-11-30
 | 资金日历只呈现真实账本活动 | 只展示有效 BUY/SELL 与赎回到账在途；定投计划在定投页核对。账户中心不再提供手工资金计划入口，既有 CashPlan 数据与写入动作保留 | [ADR-031](../docs/adr/031-cash-calendar-ledger-activity-only.md)（替代 ADR-029） · [ADR-059](../docs/adr/059-asset-detail-and-cash-plan-surface.md) |
 | 投资收益统计共用市场交易日回放 | 美股按美东场次，上金所夜市归下一场，官方净值归净值日；组合总览、看盘、收益日历、复盘及对应接口共用归期 | [ADR-054](../docs/adr/054-shared-market-trading-day-statistics.md)（扩展 ADR-052） |
 | 投资收益金额按观察日统一汇总 | 日历与长期复盘共用金额序列，账户差额单列，热力图与历史共用分组 TWR | [ADR-060](../docs/adr/060-investment-return-reconciliation.md) |
+| 周期复盘用分组热力图，资产明细只列交易日 | 归因步只保留组合区间热力图、收益分布和对账；行为步只保留交易回顾。收益明细与流水默认 5 行，休市和无新估值不入明细 | [ADR-061](../docs/adr/061-review-heatmap-and-asset-detail-rows.md)（替代 ADR-055 的周期复盘按标的/来源展示，以及 ADR-059 的明细分页条款） |
 | 家庭会计快照与原有独立对账口径采用北京日期 | 美股美东 D 日在北京归属视图计入 D+1；PriceBar 保存交易所交易日，账本保存真实发生时刻 | [ADR-027](../docs/adr/027-beijing-attribution-of-exchange-sessions.md)（适用范围见 ADR-054） |
 
 | 投资日报由客户端提供 | 网页看盘移除日报入口、预览及导图；旧链接跳回看盘；桌面及创作者快照保留 | [ADR-048](../docs/adr/048-retire-web-investment-daily.md) |
