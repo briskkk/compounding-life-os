@@ -45,7 +45,7 @@
   .terminal-main .asset-summary-grid p { grid-column: 1 / -1; margin: 0; }
   .terminal-main .asset-filter-bar { gap: 6px; }
   .terminal-main .asset-filter-bar a { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 10px; }
-  .asset-history .history-range-controls { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .asset-history .history-range-controls { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .asset-history .history-range-button { padding-inline: 4px; }
   .asset-history-details th:nth-child(-n+2) { width: 18%; }
   .asset-history-details th:nth-child(3) { width: 22%; }

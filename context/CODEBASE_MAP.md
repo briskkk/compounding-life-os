@@ -14,7 +14,7 @@ last_verified: 2026-11-30
 | --- | --- | --- |
 | 总览 | `src/app/page.tsx` | `/` 展示家庭资产、净资产走势和流动性构成 |
 | 持仓 | `src/app/positions/page.tsx` | `loadEngineState`；持仓按组合分组筛选，同步展示摘要与市值、权重、成本、未实现盈亏明细；结构视图共享配置目标口径，只整理当前可投资持仓的组合归属，链接至看盘所选分组 |
-| 资产详情 | `src/app/positions/[assetId]/page.tsx` | 价格/净值历史、基金估值、持仓概览、流水与带账本锁的安全编辑/删除 |
+| 资产详情 | `src/app/positions/[assetId]/page.tsx` | 价格/净值历史、持仓概览、近 30 日收益明细、流水与带账本锁的安全编辑/删除 |
 | 看盘 | `src/app/watch/page.tsx` | `loadEngineState`；中美指数行情带、全宽盘中曲线、组合热力图与当日贡献、行情证据和实时估值表（默认 8 项，筛选或显式展开后展示全部）；排序与筛选状态走 `sort`/`q`/`portfolio`/`excl` 深链；`group` 深链选中指定组合；点表格行在曲线上叠加该标的当日盈亏 |
 | 周期复盘 | `src/app/review/page.tsx` | `getReviewPageData`；周/月/季及历史自然月的结果、标的/收益来源/组合归因、行为风险与结构化用户笔记；当前步骤走 `step` 深链，所选周期身份与对账/估值/在途证据由常驻上下文条在四步之间保持可见 |
 | 收益历史 | `src/app/positions/returns/page.tsx` | `getGroupPerformance` + `loadBenchmarks`；全部可投资资产或指定组合，预设/自定义区间、四基准对比、收益率/金额/资产曲线和日/月/年收益日历 |
@@ -74,7 +74,7 @@ Route Handlers：
 ## 服务端边界
 
 - `market/product-holdings.ts`：公开产品持仓契约与Zod校验，独立于研究模型。
-- `market/product-information.ts`：单产品持仓、报告期、行业及公告；缓存/超时与失败保留。`components/product-information.tsx` 与 `app/product-information.css` 仅服务资产详情；`api/positions/[assetId]/information` 先验证当前家庭资产归属。
+- `market/product-information.ts`：单产品持仓、报告期、行业及公告；缓存/超时与失败保留。读取入口为 `api/positions/[assetId]/information`，先验证当前家庭资产归属。资产详情不再挂载该面板（ADR-059）；组件与样式仍留在仓库，供接口契约使用。
 - `market/issuer-holdings.ts`：发行商JSON/XLSX/CSV身份与权重校验；`fund-investments.ts`：报告实际基金/股票持仓表；`product-source.ts`：固定公开源传输与独立缓存。只读取单产品，不递归组合图谱、不保存家庭研究记录。
 - 组合穿透与策略实验室已移除（ADR-042）；旧两表仅保留档案兼容。个人被忽略的 `counterfactual.ts` 不参与正式路由。
 

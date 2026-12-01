@@ -45,29 +45,20 @@ test('目标配置以当前权重预填并可保存为观察基准', async ({ pa
   await expect(page.getByTestId('write-flash')).toContainText('自定义组合目标已清除')
 })
 
-test('资金计划在账户页维护，日历不再承载计划事项', async ({ page }) => {
+test('账户中心不再展示资金计划，定投核对仍可进入', async ({ page }) => {
   await page.goto('/accounts')
-  // 资金计划维护入口已从资金日历移到账户概览（折叠区标题与提交按钮同名，需限定到折叠区）
-  await page.locator('#new-cash-plan > summary').click()
-  await expect(page.getByPlaceholder('例如：保险缴费 / 奖金到账')).toBeVisible()
-  await page.getByPlaceholder('例如：保险缴费 / 奖金到账').fill('E2E 年度保费')
-  await page.getByLabel('金额（人民币）').fill('12000')
-  await page.getByLabel('重复').selectOption('YEARLY')
-  await page.getByRole('button', { name: '添加资金计划' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: '账户中心' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '资金计划' })).toHaveCount(0)
+  await expect(page.getByText('暂无资金计划')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /添加计划/ })).toHaveCount(0)
+  await expect(page.locator('#new-cash-plan')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '定投管理 →' })).toBeVisible()
 
-  await expect(page.getByTestId('write-flash')).toContainText('资金计划已保存')
-  await expect(page.getByText('E2E 年度保费').first()).toBeVisible()
-  await expect(page.getByText('每年').first()).toBeVisible()
-
-  // 日历只呈现账本实际活动：资金计划不占日历格
   await page.goto('/accounts?view=calendar')
-  await expect(page.getByText('E2E 年度保费')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '资金计划' })).toHaveCount(0)
 
-  await page.goto('/accounts')
-  await page.getByRole('button', { name: '移除' }).click()
-  await page.getByTestId('confirm-accept').click()
-  await expect(page.getByTestId('write-flash')).toContainText('计划事项已移除')
-  await expect(page.getByText('E2E 年度保费')).toHaveCount(0)
+  await page.goto('/investment-plans')
+  await expect(page.getByRole('heading', { level: 1, name: '定投核对' })).toBeVisible()
 })
 
 test('资金日历只列账本实际买卖，并可下钻到当日流水', async ({ page }) => {

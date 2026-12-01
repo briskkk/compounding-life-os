@@ -187,7 +187,7 @@ function PortfolioReturnTooltip({ active, payload, label, benchmarkLabel = '基�
 }
 
 /** 任意区间的累计时间加权收益率与扣除净投入后的累计收益金额曲线。 */
-export function PortfolioReturnChart({ data, benchmarkLabel = '基准' }: { data: PortfolioReturnDatum[]; benchmarkLabel?: string }) {
+export function PortfolioReturnChart({ data, benchmarkLabel = '基准', height = 280 }: { data: PortfolioReturnDatum[]; benchmarkLabel?: string; height?: number }) {
   // 显式刻度：窄区间下 recharts 自动刻度格式化后会重名
   let pctLo = 0
   let pctHi = 0
@@ -206,7 +206,7 @@ export function PortfolioReturnChart({ data, benchmarkLabel = '基准' }: { data
   const pctTicks = niceTicks(pctLo, pctHi)
   const amtTicks = niceTicks(amtLo, amtHi)
   return (
-    <ResponsiveContainer width="100%" height={280}>
+    <ResponsiveContainer width="100%" height={height}>
       <ComposedChart data={data} margin={{ top: 10, right: 8, bottom: 0, left: 0 }}>
         <CartesianGrid stroke={C.line} strokeDasharray="2 8" vertical={false} />
         <XAxis
