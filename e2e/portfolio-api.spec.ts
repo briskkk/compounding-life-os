@@ -16,9 +16,9 @@ const APP_ROUTES = [
   '/api/mobile/returns-calendar?month=2026-06',
 ]
 
-function currentMonth(): string {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+function currentMonth(timeZone: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+    .format(new Date()).slice(0, 7)
 }
 
 test.describe('App API 认证（Bearer Token）', () => {
@@ -138,7 +138,7 @@ test.describe('/api/monthly-summary', () => {
       type: 'MORTGAGE',
       monthlyPayment: 9800,
     })
-    // 截至 2026-06-30 的真实余额：放款 220 万 − 17 期月供（2025-02 ~ 2026-06，每月 9800）
+    // 北京时间 6 月末只计 17 期月供，排除 7 月 1 日的还款，即使服务器运行在 UTC。
     expect(json.liabilities[0].remainingAmount).toBe(2033400)
   })
 
@@ -146,21 +146,21 @@ test.describe('/api/monthly-summary', () => {
     const res = await request.get('/api/monthly-summary?month=2026-13', AUTH)
     expect(res.ok()).toBeTruthy()
     const json = await res.json()
-    expect(json.month).toBe(currentMonth())
+    expect(json.month).toBe(currentMonth('Asia/Shanghai'))
   })
 
   test('缺少 month 参数：回落到当前月份', async ({ request }) => {
     const res = await request.get('/api/monthly-summary', AUTH)
     expect(res.ok()).toBeTruthy()
     const json = await res.json()
-    expect(json.month).toBe(currentMonth())
+    expect(json.month).toBe(currentMonth('Asia/Shanghai'))
   })
 
   test('非法 month 参数：回落到当前月份', async ({ request }) => {
     const res = await request.get('/api/monthly-summary?month=abc', AUTH)
     expect(res.ok()).toBeTruthy()
     const json = await res.json()
-    expect(json.month).toBe(currentMonth())
+    expect(json.month).toBe(currentMonth('Asia/Shanghai'))
   })
 
   test('快照之前的月份：liquidAssets 为 0，snapshotDate 为 null', async ({ request }) => {
@@ -185,7 +185,7 @@ test.describe('/api/monthly-trend', () => {
 
     const names = json.months.map((m: { month: string }) => m.month)
     expect(names).toEqual([...names].sort())
-    expect(names.at(-1)).toBe(currentMonth())
+    expect(names.at(-1)).toBe(currentMonth('UTC'))
 
     for (const m of json.months) {
       expect(typeof m.totalIncome).toBe('number')
@@ -204,7 +204,7 @@ test.describe('/api/monthly-trend', () => {
     expect(res.ok()).toBeTruthy()
     const json = await res.json()
     expect(json.months).toHaveLength(3)
-    expect(json.months.at(-1).month).toBe(currentMonth())
+    expect(json.months.at(-1).month).toBe(currentMonth('UTC'))
   })
 
   for (const value of ['0', '25', 'abc']) {

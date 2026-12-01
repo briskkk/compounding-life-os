@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { scopedDb } from '@/lib/scoped'
 import { foldLiability, type LiabilityEntryInput } from '@/lib/engine/liabilities'
+import { dateKeyAt } from '@/lib/engine/watch-market'
 import { apiReadAuthCtx } from '@/lib/services/api-auth'
 
 export const runtime = 'nodejs'
@@ -17,7 +18,7 @@ export const dynamic = 'force-dynamic'
  * 与 Web UI 的 Cookie 会话并行，互不干扰。
  *
  * 返回：
- * - month: 月份标识 YYYY-MM（month 参数非法或越界时回退当前月）
+ * - month: 北京时间 YYYY-MM（month 参数非法或越界时回退当前月）
  * - totalIncome / totalExpense / savedAmount: 月度收支 (来自 SavingsEntry，无记录为 0)
  * - fixedExpenses / fixedExpenseTotal: 固定支出 (当月负债 REPAY 实际还款合计)
  * - liquidAssets: 可动用流动资产 (来自最新 Snapshot.investable，向前回落)
@@ -31,29 +32,17 @@ export async function GET(req: NextRequest) {
 
   // ── 解析参数 ──────────────────────────────────────────
   const monthParam = req.nextUrl.searchParams.get('month')
-  const now = new Date()
+  const monthString = monthParam && /^\d{4}-(0[1-9]|1[0-2])$/.test(monthParam)
+    ? monthParam
+    : dateKeyAt(new Date()).slice(0, 7)
 
-  let year: number
-  let month: number // 0-indexed
-
-  if (monthParam && /^\d{4}-\d{2}$/.test(monthParam)) {
-    const [y, m] = monthParam.split('-').map(Number)
-    if (m >= 1 && m <= 12) {
-      year = y
-      month = m - 1
-    } else {
-      year = now.getFullYear()
-      month = now.getMonth()
-    }
-  } else {
-    year = now.getFullYear()
-    month = now.getMonth()
-  }
-
-  // 月初和月末
-  const monthStart = new Date(year, month, 1)
-  const monthEnd = new Date(year, month + 1, 0, 23, 59, 59, 999)
-  const monthString = `${year}-${String(month + 1).padStart(2, '0')}`
+  // 月份日期按日历计算，真实账本和负债月底截点用北京时间。
+  const firstDate = `${monthString}-01`
+  const lastDay = new Date(`${firstDate}T00:00:00Z`)
+  lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0)
+  const lastDate = lastDay.toISOString().slice(0, 10)
+  const monthStart = new Date(`${firstDate}T00:00:00+08:00`)
+  const monthEnd = new Date(`${lastDate}T23:59:59.999+08:00`)
 
   const auth = await apiReadAuthCtx(req)
   if (!auth.ctx) return NextResponse.json({ error: auth.error }, { status: auth.status })

@@ -408,11 +408,17 @@ test('审计页：哈希链完整', async ({ page }) => {
 test('导航：⌘K 支持 ↑↓/Enter，面包屑可点击并显示实体名', async ({ page }) => {
   // ⌘K 键盘模型：过滤后 ↑↓ 移动激活项，Enter 跳转
   await page.goto('/positions')
-  // 等客户端壳层完成挂载，避免在全量回归的重负载下先于全局 keydown 监听器发键。
-  await expect(page.getByRole('button', { name: '打开页面搜索' })).toBeVisible()
-  await page.keyboard.press('Control+k')
+  const trigger = page.getByRole('button', { name: '打开页面搜索' })
   const search = page.getByLabel('搜索页面')
-  await expect(search).toBeVisible()
+  // SSR 已显示按钮时监听器可能尚未挂载，先验证搜索可交互且 Escape 从全局监听器关闭它。
+  await trigger.click()
+  await expect(search).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await expect(search).toBeHidden()
+
+  await page.keyboard.press('Control+k')
+  await expect(search).toBeFocused()
   await expect(search).toHaveAttribute('role', 'combobox')
   await search.fill('复盘')
   const first = await search.getAttribute('aria-activedescendant')
