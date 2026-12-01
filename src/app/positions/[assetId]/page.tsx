@@ -144,11 +144,13 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ as
     }
   }
 
-  const trading = await loadTradingDayInputs(state, new Date(), asset.id)
+  const now = new Date()
+  const trading = await loadTradingDayInputs(state, now, asset.id)
   const assetHistory = buildAssetPerformanceSeries({
     asset,
     transactions: trading.ledger,
     prices: trading.navPoints(asset.symbol),
+    to: now,
     currencyRate: (date) => trading.rateAt(asset.currency, date),
     basis: 'market',
   })
@@ -214,9 +216,12 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ as
   return (
     <div className="page-shell">
       <BreadcrumbEntity name={asset.name} />
-      <Link href={isLongTermAsset ? '/accounts?view=assets' : '/positions'} className="text-xs tracking-wide text-ink-faint transition-colors hover:text-info">
-        ← {isLongTermAsset ? '返回长期资产目录' : '返回持仓'}
-      </Link>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <Link href={isLongTermAsset ? '/accounts?view=assets' : '/positions'} className="text-xs tracking-wide text-ink-faint transition-colors hover:text-info">
+          ← {isLongTermAsset ? '返回长期资产目录' : '返回持仓'}
+        </Link>
+        <a href="#asset-history" className="inline-flex min-h-11 items-center text-sm text-info hover:underline">收益明细</a>
+      </div>
 
       <section className={cx(
         'grid border-b border-line xl:items-end',
@@ -417,6 +422,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ as
         assetName={asset.name}
         currency={asset.currency}
         series={assetHistory}
+        today={trading.today}
         longTerm={isLongTermAsset}
       />
 

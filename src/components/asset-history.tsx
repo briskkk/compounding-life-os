@@ -6,22 +6,21 @@ import {
   performanceBetween,
   performancePresetRange,
   type PerformanceCurvePoint,
-  type PerformancePreset,
 } from '@/lib/engine/period-performance'
-import { cx, fmtCNY, fmtMoney, fmtQty } from '@/lib/format'
-import { btnCls, inputCls } from './fields'
+import { cx, fmtCNY, fmtMoney, fmtQty, toneOf } from '@/lib/format'
+import { btnCls, btnGhostCls, inputCls } from './fields'
 import { PortfolioReturnChart } from './charts'
 import { TableScroll } from './table-scroll'
 
-const PRESETS: { value: PerformancePreset; label: string }[] = [
+const PRESETS = [
   { value: 'THIS_WEEK', label: '本周' },
   { value: 'THIS_MONTH', label: '本月' },
-  { value: 'THIS_YEAR', label: '今年' },
-  { value: 'LAST_7_DAYS', label: '近 7 日' },
-  { value: 'LAST_30_DAYS', label: '近 30 日' },
-  { value: 'LAST_YEAR', label: '近一年' },
+  { value: 'THIS_YEAR', label: '本年' },
   { value: 'ALL', label: '全部' },
-]
+] as const
+
+const PAGE_SIZE = 10
+type DateRange = { startDate: string; endDate: string }
 
 function signedPct(value: number): string {
   return `${value > 0 ? '+' : ''}${(value * 100).toFixed(2)}%`
@@ -48,60 +47,54 @@ export function AssetHistory({
   assetName,
   currency,
   series,
+  today,
   longTerm = false,
 }: {
   assetName: string
   currency: string
   series: AssetPerformancePoint[]
+  today: string
   longTerm?: boolean
 }) {
-  const earliestDate = series[0]?.date ?? ''
+  const earliestDate = series[1]?.date ?? '' // 第一个点是首笔流水前的计算基准。
   const latestDate = series.at(-1)?.date ?? ''
-  const initialCustomRange = performancePresetRange('LAST_30_DAYS', new Date(), earliestDate)
-  const [preset, setPreset] = useState<PerformancePreset>('THIS_MONTH')
-  const [customOpen, setCustomOpen] = useState(false)
-  const [draftStart, setDraftStart] = useState(initialCustomRange.startDate)
-  const [draftEnd, setDraftEnd] = useState(latestDate || initialCustomRange.endDate)
-  const [customRange, setCustomRange] = useState<{ startDate: string; endDate: string } | null>(null)
+  const [preset, setPreset] = useState<(typeof PRESETS)[number]>(PRESETS[1])
+  const [draft, setDraft] = useState<DateRange | null>(null)
+  const [customRange, setCustomRange] = useState<DateRange | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [page, setPage] = useState(1)
 
+  const presetRange = performancePresetRange(preset.value, new Date(`${today}T00:00:00Z`), earliestDate)
   const range = customRange
     ? { label: '自定义', ...customRange }
-    : performancePresetRange(preset, new Date(), earliestDate)
+    : { ...presetRange, label: preset.label }
+  const startDate = earliestDate && range.startDate < earliestDate ? earliestDate : range.startDate
   const performance = useMemo(
-    () => performanceBetween(series, range.startDate, range.endDate, range.label),
-    [range.endDate, range.label, range.startDate, series],
+    () => performanceBetween(series, earliestDate ? startDate : '', range.endDate, range.label),
+    [earliestDate, startDate, range.endDate, range.label, series],
   )
   const snapshotByDate = useMemo(() => new Map(series.map((point) => [point.date, point])), [series])
-  const recentRows = performance.curve
-    .slice(1)
-    .slice(-20)
-    .reverse()
-    .map((point) => ({ ...point, snapshot: snapshotByDate.get(point.date) }))
-
-  function selectPreset(next: PerformancePreset) {
-    setPreset(next)
-    setCustomRange(null)
-    setCustomOpen(false)
-    setError(null)
-  }
+  const pageCount = Math.ceil(Math.max(0, performance.curve.length - 1) / PAGE_SIZE)
+  const currentPage = Math.max(1, Math.min(page, pageCount))
+  const pageEnd = performance.curve.length - (currentPage - 1) * PAGE_SIZE
+  const rows = performance.curve.slice(Math.max(1, pageEnd - PAGE_SIZE), pageEnd).reverse()
 
   function applyCustomRange(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!draftStart || !draftEnd) {
+    if (!draft?.startDate || !draft.endDate) {
       setError('请选择开始日期和结束日期。')
       return
     }
-    if (draftStart > draftEnd) {
+    if (draft.startDate > draft.endDate) {
       setError('开始日期不能晚于结束日期，请调整后重试。')
       return
     }
-    const next = performanceBetween(series, draftStart, draftEnd, '自定义')
-    if (!next.endDate) {
-      setError('该日期范围内没有资产快照，请选择有记录的日期。')
+    if (draft.endDate < earliestDate || draft.startDate > latestDate) {
+      setError('该区间没有资产记录，请调整日期。')
       return
     }
-    setCustomRange({ startDate: draftStart, endDate: draftEnd })
+    setCustomRange(draft)
+    setPage(1)
     setError(null)
   }
 
@@ -109,11 +102,11 @@ export function AssetHistory({
   const pct = performance.pct
   const hasHistory = performance.endDate != null
   const endPoint = performance.curve.at(-1)
-  const unsettledRows = performance.curve.filter((point) => point.valuationStatus === 'PARTIAL' || point.valuationStatus === 'NO_UPDATE')
+  const unsettledRows = performance.curve.slice(1).filter((point) => point.valuationStatus === 'PARTIAL' || point.valuationStatus === 'NO_UPDATE')
   const hasReturnObservations = performance.curve.some((point) => point.dailyPct != null)
 
   return (
-    <section className="portfolio-history asset-history" aria-labelledby="asset-history-title">
+    <section id="asset-history" className="portfolio-history asset-history sm:scroll-mt-20" aria-labelledby="asset-history-title">
       <header className="portfolio-history-header">
         <div>
           <h2 id="asset-history-title">资产历史收益</h2>
@@ -134,20 +127,30 @@ export function AssetHistory({
           <button
             key={item.value}
             type="button"
-            aria-pressed={!customRange && preset === item.value}
+            aria-pressed={!customRange && preset.value === item.value}
             className="history-range-button"
-            onClick={() => selectPreset(item.value)}
+            onClick={() => {
+              setPreset(item)
+              setCustomRange(null)
+              setDraft(null)
+              setError(null)
+              setPage(1)
+            }}
           >
             {item.label}
           </button>
         ))}
         <button
           type="button"
-          aria-expanded={customOpen}
+          aria-expanded={draft != null}
           aria-pressed={customRange != null}
+          disabled={!earliestDate}
           className="history-range-button"
           onClick={() => {
-            setCustomOpen((open) => !open)
+            setDraft(draft ? null : {
+              startDate,
+              endDate: range.endDate > latestDate ? latestDate : range.endDate,
+            })
             setError(null)
           }}
         >
@@ -155,7 +158,7 @@ export function AssetHistory({
         </button>
       </div>
 
-      {customOpen && (
+      {draft && (
         <form className="history-date-form" onSubmit={applyCustomRange} noValidate>
           <label>
             <span>开始日期</span>
@@ -164,9 +167,9 @@ export function AssetHistory({
               required
               min={earliestDate}
               max={latestDate}
-              value={draftStart}
+              value={draft.startDate}
               className={inputCls}
-              onChange={(event) => setDraftStart(event.target.value)}
+              onChange={(event) => setDraft({ ...draft, startDate: event.target.value })}
             />
           </label>
           <label>
@@ -176,9 +179,9 @@ export function AssetHistory({
               required
               min={earliestDate}
               max={latestDate}
-              value={draftEnd}
+              value={draft.endDate}
               className={inputCls}
-              onChange={(event) => setDraftEnd(event.target.value)}
+              onChange={(event) => setDraft({ ...draft, endDate: event.target.value })}
             />
           </label>
           <button type="submit" className={btnCls}>查询</button>
@@ -245,57 +248,75 @@ export function AssetHistory({
               </div>
             </div>
           ) : (
-            <p className="history-chart-empty">该区间没有新的有效估值，收益记为“—”。</p>
+            <p className="history-chart-empty">
+              {amount == null ? '该区间暂无可计算的收益。' : '该区间暂无可计算的收益率。'}
+            </p>
           )}
 
-          {recentRows.length > 0 && (
-            <details className="history-details asset-history-details">
-              <summary>查看最近 {recentRows.length} 个资产快照</summary>
-              <TableScroll label="资产历史估值表">
+          {rows.length > 0 && (
+            <section className="history-details asset-history-details" aria-labelledby="asset-return-details-title">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
+                <h3 id="asset-return-details-title" className="text-base font-medium text-ink">收益明细</h3>
+                {pageCount > 1 && (
+                  <div className="flex items-center gap-2" role="group" aria-label="收益明细分页">
+                    <button type="button" className={btnGhostCls} disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>上一页</button>
+                    <span className="num whitespace-nowrap" aria-live="polite">第 {currentPage} / {pageCount} 页</span>
+                    <button type="button" className={btnGhostCls} disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>下一页</button>
+                  </div>
+                )}
+              </div>
+              <TableScroll label="逐日收益表">
                 <table>
                   <thead>
                     <tr>
-                      <th>日期</th>
-                      <th>估值状态</th>
-                      <th>当日收益率</th>
-                      <th>当日收益金额</th>
-                      <th>当日持仓</th>
-                      <th>当日净值/价格</th>
-                      <th>当日市值</th>
+                      <th scope="col">收益日期</th>
+                      <th scope="col">净值 / 价格<small>估值日期</small></th>
+                      <th scope="col">日收益（¥）<small>日收益率</small></th>
+                      <th scope="col">当日持仓</th>
+                      <th scope="col">当日市值（¥）</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {recentRows.map((point) => (
-                      <tr key={point.date}>
-                        <td className="num">{point.date}</td>
-                        <td>
-                          <span
-                            className={`valuation-status valuation-status-${(point.valuationStatus ?? 'LEGACY').toLowerCase()}`}
-                            title={assetValuationStatusTitle(point)}
-                          >
-                            {assetValuationStatusText(point)}
-                          </span>
-                          {point.valuationStatus === 'CLOSED' && point.latestValuationDate && (
-                            <small>沿用至 {point.latestValuationDate}</small>
-                          )}
-                        </td>
-                        <td className="num">{point.dailyPct == null ? '—' : signedPct(point.dailyPct)}</td>
-                        <td className={cx('num', point.dailyAmount == null ? 'text-ink-faint' : point.dailyAmount >= 0 ? 'text-up' : 'text-down')}>
-                          {point.dailyAmount == null ? '—' : fmtCNY(point.dailyAmount, { sign: true })}
-                        </td>
-                        <td className="num">{point.snapshot ? fmtQty(point.snapshot.quantity) : '—'}</td>
-                        <td className="num">{point.snapshot?.nav == null ? '—' : fmtMoney(point.snapshot.nav, currency)}</td>
-                        <td className="num">{point.snapshot ? fmtCNY(point.snapshot.netWorth) : '—'}</td>
-                      </tr>
-                    ))}
+                    {rows.map((point) => {
+                      const snapshot = snapshotByDate.get(point.date)
+                      const valuationDate = point.latestValuationDate
+                      const tone = toneOf(point.dailyAmount)
+                      return (
+                        <tr key={point.date}>
+                          <td>
+                            <time className="num" dateTime={point.date}>{point.date}</time>
+                            <div>
+                              <span
+                                className={`valuation-status valuation-status-${(point.valuationStatus ?? 'LEGACY').toLowerCase()}`}
+                                title={assetValuationStatusTitle(point)}
+                              >
+                                {assetValuationStatusText(point)}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="num">
+                            {snapshot?.nav == null || !valuationDate ? '—' : fmtMoney(snapshot.nav, currency)}
+                            {valuationDate && <small><time dateTime={valuationDate}>{valuationDate}</time></small>}
+                          </td>
+                          <td className="num">
+                            <strong className={cx('font-medium', tone === 'up' && 'text-up', tone === 'down' && 'text-down')}>
+                              {point.dailyAmount == null ? '—' : fmtCNY(point.dailyAmount, { sign: tone === 'up' })}
+                            </strong>
+                            {point.dailyPct != null && <small>{signedPct(point.dailyPct)}</small>}
+                          </td>
+                          <td className="num">{snapshot ? fmtQty(snapshot.quantity) : '—'}</td>
+                          <td className="num">{snapshot ? fmtCNY(snapshot.netWorth) : '—'}</td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </TableScroll>
-            </details>
+            </section>
           )}
 
           <p className="history-method-note">
-            收益按资产自身的交易日或官方净值日期归属，并扣除买卖、转入转出等资金流；休市、无新估值和仅资金流日期保留持仓记录，但收益显示为“—”，不作为 0% 收益参与统计。基金与 QDII 使用官方净值日期，美股使用交易所交易日。
+            收益按市场交易日或官方净值日归属，已扣除买卖及转入转出等资金流。休市、无新估值和仅资金流日的收益记为“—”。
           </p>
         </>
       ) : (

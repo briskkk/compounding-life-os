@@ -1460,7 +1460,12 @@ th {
 }
 
 .asset-history-details table {
-  min-width: 1120px;
+  min-width: 32rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.terminal-main .asset-history-details .table-scroll {
+  margin-inline: 0;
 }
 
 .history-details th,
@@ -1483,6 +1488,21 @@ th {
 .history-details th {
   color: var(--color-ink-faint);
   font-weight: 400;
+}
+
+.asset-history-details th small,
+.asset-history-details td small {
+  display: block;
+  color: var(--color-ink-faint);
+  font-size: var(--font-size-micro);
+}
+
+.asset-history-details td {
+  white-space: nowrap;
+}
+
+.asset-history-details .valuation-status {
+  margin-top: 0.25rem;
 }
 
 .history-method-note {

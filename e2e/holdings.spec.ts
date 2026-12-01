@@ -233,17 +233,63 @@ test('看盘页：资产排序、详情跳转与当前资产流水录入', async
   await expect(page.getByRole('heading', { name: '持仓概览' })).toBeVisible()
   await expect(page.getByLabel('账户持仓明细')).toBeVisible()
   await expect(page.getByRole('heading', { name: '资产历史收益' })).toBeVisible()
-  await page.getByText(/查看最近 .* 个资产快照/).click()
-  await expect(page.getByRole('columnheader', { name: '估值状态' })).toBeVisible()
-  await expect(page.getByRole('columnheader', { name: '当日持仓' })).toBeVisible()
-  await expect(page.getByRole('columnheader', { name: '当日净值/价格' })).toBeVisible()
-  await expect(page.getByRole('columnheader', { name: '当日市值' })).toBeVisible()
+  await expect(page.getByRole('link', { name: '收益明细' })).toHaveAttribute('href', '#asset-history')
+  const details = page.getByRole('region', { name: '收益明细', exact: true })
+  await expect(details.getByRole('columnheader')).toHaveText([
+    '收益日期', /净值.*价格.*估值日期/, /日收益.*日收益率/, '当日持仓', '当日市值（¥）',
+  ])
+  await expect(details.locator('tbody tr').first()).toBeVisible()
   await page.locator('#new-transaction > summary').click()
   await expect(page.getByRole('button', { name: '写入账本' })).toBeVisible()
   await page.locator('#asset-settings > summary').click()
   await expect(page.getByText('已绑定账本')).toBeVisible()
   await expect(page.getByText(/已绑定 \d+ 条流水/)).toBeVisible()
   await expect(page.getByRole('button', { name: '删除资产' })).toHaveCount(0)
+})
+
+test('资产详情：五个区间共用逐日收益表，长区间可翻页，休市显示沿用净值', async ({ page }) => {
+  await page.goto('/positions')
+  await page.getByRole('link', { name: '易方达消费行业', exact: true }).click()
+  await page.setViewportSize({ width: 360, height: 800 })
+  const history = page.getByRole('region', { name: '资产历史收益', exact: true })
+  const periods = history.getByRole('group', { name: /收益查询周期/ })
+  await expect(periods.getByRole('button')).toHaveText(['本周', '本月', '本年', '全部', '自定义'])
+  await periods.getByRole('button', { name: '全部' }).click()
+
+  const details = history.getByRole('region', { name: '收益明细', exact: true })
+  const table = details.getByRole('region', { name: '逐日收益表' })
+  const rows = table.locator('tbody tr')
+  await expect(rows).toHaveCount(10)
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((value) => { document.documentElement.dataset.theme = value }, theme)
+    await expect.poll(() => table.evaluate((element) => {
+      const date = element.querySelector('tbody time')!
+      const amount = element.querySelector('th:nth-child(3)')!
+      const bounds = element.getBoundingClientRect()
+      return bounds.left >= 0 && date.getBoundingClientRect().left >= bounds.left
+        && amount.getBoundingClientRect().right <= bounds.right
+        && document.documentElement.scrollWidth <= innerWidth
+    })).toBe(true)
+  }
+  const firstPageDates = await rows.locator('td:first-child time').allTextContents()
+  expect(firstPageDates).toEqual([...firstPageDates].sort().reverse())
+  await details.getByRole('button', { name: '下一页' }).click()
+  await expect(details.getByText(/^第 2 \/ \d+ 页$/)).toBeVisible()
+  const nextDate = await rows.first().locator('td:first-child time').textContent()
+  expect(nextDate! < firstPageDates.at(-1)!).toBe(true)
+  await details.getByRole('button', { name: '上一页' }).click()
+  await expect(rows.first().locator('td:first-child time')).toHaveText(firstPageDates[0])
+
+  await periods.getByRole('button', { name: '自定义' }).click()
+  await history.getByLabel('开始日期').fill('2025-03-08')
+  await history.getByLabel('结束日期').fill('2025-03-10')
+  await history.getByRole('button', { name: '查询' }).click()
+  await expect(rows).toHaveCount(3)
+  await expect(rows.first().locator('td:nth-child(2) time')).toHaveText('2025-03-10')
+  await expect(rows.first().locator('td:nth-child(3) strong')).toHaveText(/[+-]?¥[\d,.]+/)
+  await expect(rows.last().locator('td:first-child')).toContainText('休市')
+  await expect(rows.last().locator('td:nth-child(2) time')).toHaveText('2025-03-07')
+  await expect(rows.last().locator('td:nth-child(3)')).toHaveText('—')
 })
 
 test('看盘页：滞后的现价报价不覆盖已取得的交易日盈亏', async ({ page }) => {
