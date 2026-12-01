@@ -50,6 +50,31 @@ describe('市场交易日收益', () => {
     expect(tradingMarketClosed({ cls: 'STOCK', symbol: 'HK00700' }, '2026-12-25')).toBe(true)
   })
 
+  it('感恩节按基金产品证据沿用净值，其他基金仍可结算或保留缺口', () => {
+    const ccb = { ...fund, id: 'ccb', symbol: '539001' }
+    const yinhua = { ...fund, id: 'yinhua', symbol: '016701' }
+    const southern = { ...fund, id: 'southern', symbol: '021000' }
+    const day = '2026-11-26'
+    const assets = [us, ccb, yinhua, southern, fund]
+    const ledger = assets.map((asset) => tx(asset, asset.id, 'BUY', '2026-11-25T10:00:00Z', 100, { quantity: 1, price: 100 }))
+    const observation: PriceObservationAtFn = (symbol) => ({
+      close: 100, valuationDate: symbol === southern.symbol ? day : '2026-11-25', source: 'FIXTURE',
+    })
+
+    const [point] = computeWealthSeries(ledger, assets, [], new Date(day), new Date(day),
+      () => 100, () => 1, observation, 'market')
+    expect(point.valuationStatus).toBe('PARTIAL')
+    expect(JSON.parse(point.valuationDetails)).toEqual([
+      expect.objectContaining({ symbol: us.symbol, reason: 'MARKET_CLOSED' }),
+      expect.objectContaining({ symbol: ccb.symbol, reason: 'MARKET_CLOSED' }),
+      expect.objectContaining({ symbol: yinhua.symbol, reason: 'MARKET_CLOSED' }),
+      expect.objectContaining({ symbol: fund.symbol, reason: 'PENDING' }),
+    ])
+    expect(tradingMarketClosed(ccb, '2026-11-25')).toBe(false)
+    expect(tradingMarketClosed(ccb, '2026-11-27')).toBe(false)
+    expect(tradingMarketClosed(southern, day)).toBe(false)
+  })
+
   it('美国月底周五的凌晨成交、现金腿和收盘一起归在一月，周六入金留在二月', () => {
     const fridayBuy = '2025-02-01T02:00:00+08:00'
     const transactions = [

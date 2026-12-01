@@ -52,8 +52,9 @@ export function ReturnsDayDialog({ detail, onClose, assetIds }: { detail: DayDet
 
   const point = detail?.point ?? null
   const gaps = point?.valuationGaps ?? []
+  const pendingGaps = gaps.filter((gap) => gap.reason !== 'MARKET_CLOSED')
   // 休市日（或缺口全部为休市原因）不给整面墙的逐资产列表，只留一行安静摘要
-  const allMarketClosed = gaps.length > 0 && gaps.every((gap) => gap.reason === 'MARKET_CLOSED')
+  const allMarketClosed = gaps.length > 0 && pendingGaps.length === 0
   const collapsedClosed = point != null && (point.valuationStatus === 'CLOSED' || allMarketClosed)
   const carriedDate = point == null
     ? null
@@ -115,19 +116,15 @@ export function ReturnsDayDialog({ detail, onClose, assetIds }: { detail: DayDet
             </p>
           )}
 
-          {gaps.length > 0 && !collapsedClosed && (
+          {pendingGaps.length > 0 && !collapsedClosed && (
             <div className="returns-day-section">
               <h4>待更新资产</h4>
               <ul className="returns-day-gaps">
-                {gaps.map((gap) => (
+                {pendingGaps.map((gap) => (
                   <li key={gap.symbol}>
                     <span>{gap.name}</span>
                     <small>
-                      {gap.reason === 'MARKET_CLOSED'
-                        ? `市场休市，沿用 ${gap.valuationDate ?? '最近估值'}`
-                        : gap.valuationDate
-                          ? `暂沿用 ${gap.valuationDate}`
-                          : '缺少官方估值'}
+                      {gap.valuationDate ? `暂沿用 ${gap.valuationDate}` : '缺少官方估值'}
                     </small>
                   </li>
                 ))}

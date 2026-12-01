@@ -282,7 +282,7 @@ export function ReturnsCalendar({
             {WEEKDAYS.map((day) => <span key={day}>{day}</span>)}
           </div>
           <div className="returns-cal-grid">
-            {weeks.flat().map((day) => {
+            {weeks.flatMap((week) => week.map((day, weekday) => {
               if (!day.inMonth) {
                 return (
                   <div key={day.date} className="returns-cal-cell returns-cal-spill" aria-hidden="true">
@@ -292,7 +292,9 @@ export function ReturnsCalendar({
               }
               const point = daily.get(day.date) ?? null
               const value = point == null ? null : mode === 'AMOUNT' ? point.dailyAmount : point.dailyPct
-              const unsettled = point != null && (point.valuationStatus === 'PARTIAL' || point.valuationStatus === 'NO_UPDATE')
+              // 周末可能沿用之前的缺口，待估值虚线只提示需要新行情的日子。
+              const unsettled = weekday < 5 && point != null
+                && (point.valuationStatus === 'PARTIAL' || point.valuationStatus === 'NO_UPDATE')
               const cls = cx(
                 'returns-cal-cell',
                 point == null && 'returns-cal-empty',
@@ -327,7 +329,7 @@ export function ReturnsCalendar({
                   {amountLabel}
                 </button>
               )
-            })}
+            }))}
           </div>
         </>
       )}

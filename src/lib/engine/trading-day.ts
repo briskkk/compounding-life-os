@@ -11,6 +11,12 @@ import { defaultTransactionDate, isAShareAsset, isUSShareAsset } from './trade-t
 
 export const REPORT_DAY_MS = 86_400_000
 
+const CCB_NASDAQ_SHARE_CODES = new Set(['539001', '012751', '012752', '012753'])
+const CCB_NASDAQ_CLOSURES = new Set([
+  '2026-01-19', '2026-04-03', '2026-05-25', '2026-07-03', '2026-09-07', '2026-11-26', '2026-12-25',
+])
+const YINHUA_OVERSEAS_DIGITAL_SHARE_CODES = new Set(['016701', '016702'])
+
 export function tradingDayStamp(day: string): number {
   return Date.parse(`${day}T00:00:00Z`)
 }
@@ -84,8 +90,14 @@ export function tradingMarketClosed(asset: Pick<AssetInfo, 'symbol' | 'cls'>, da
   const weekday = date.getUTCDay()
   if (weekday === 0 || weekday === 6) return true
   try {
-    const market = parseSymbol(asset.symbol, asset.cls === 'FUND' ? 'FUND' : 'EXCHANGE').market
+    const { market, code } = parseSymbol(asset.symbol, asset.cls === 'FUND' ? 'FUND' : 'EXCHANGE')
+    // 依据产品的估值条款与假期公告。已有当日正式净值优先于休市日历。
+    const fundClosed = market === 'FUND' && (
+      (CCB_NASDAQ_SHARE_CODES.has(code) && CCB_NASDAQ_CLOSURES.has(day))
+      || (YINHUA_OVERSEAS_DIGITAL_SHARE_CODES.has(code) && day === '2026-11-26')
+    )
     return publishedExchangeClosure(market, day)
+      || fundClosed
       || ((market === 'CN_A' || market === 'INDEX' || market === 'SGE' || asset.cls === 'FUND' || asset.cls === 'GOLD') && !isChinaFundTradingDay(date))
   } catch {
     return false
