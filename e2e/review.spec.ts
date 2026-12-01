@@ -5,7 +5,7 @@ test('组合复盘：归因切换、周期深链与草稿保存', async ({ page 
 
   await expect(page.getByRole('heading', { level: 1, name: '周期复盘' })).toBeVisible()
   await expect(page.getByText('本月投资收益')).toBeVisible()
-  await expect(page.getByRole('heading', { name: '收益归因' })).toBeHidden()
+  await expect(page.getByRole('heading', { name: '分组收益热力图' })).toBeHidden()
   await expect(page.getByLabel('复盘上下文')).toContainText('收益对账')
   await expect(page.getByLabel('结果可用性')).toHaveCount(0)
   await expect(page.getByRole('button', { name: '下一步', exact: true })).toHaveCount(1)
@@ -19,8 +19,10 @@ test('组合复盘：归因切换、周期深链与草稿保存', async ({ page 
   await expect(page.getByText('资金体验 MWR（区间）')).toBeVisible()
   await workflow.getByRole('button', { name: /2 · 归因/ }).click()
   await expect(page).toHaveURL(/step=attribution/)
-  await expect(page.getByRole('heading', { name: '收益归因' })).toBeVisible()
-  await expect(page.locator('.review-contribution-list').getByText('待对账差额')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '分组收益热力图' })).toBeVisible()
+  await expect(page.getByRole('tablist', { name: '贡献维度' })).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: '按标的' })).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: '按来源' })).toHaveCount(0)
   await expect(page.getByLabel('收益对账状态')).toBeHidden()
   await page.getByRole('tab', { name: '对账与在途' }).click()
   await expect(page.getByLabel('收益对账状态')).toBeVisible()
@@ -43,17 +45,14 @@ test('组合复盘：归因切换、周期深链与草稿保存', async ({ page 
   expect(occluded).toBe('ok')
   await page.evaluate(() => window.scrollTo(0, 0))
 
-  const dimensions = page.getByRole('tablist', { name: '贡献维度' })
-  await expect(dimensions.getByRole('tab')).toHaveText(['按标的', '按来源', '按组合分组'])
-  await dimensions.getByRole('tab', { name: '按组合分组' }).click()
-  await expect(page.locator('#attribution-contribution')).toContainText('指数与消费')
-  await page.getByRole('tab', { name: '按来源' }).click()
-  await expect(page.getByText('市场价格与汇率')).toBeVisible()
-  await expect(page.locator('.review-contribution-list').getByText('待对账差额')).toHaveCount(0)
-  await expect(page.getByText('当前维度已归属')).toBeVisible()
+  const attribution = page.locator('#attribution-contribution')
+  const heatmap = attribution.getByRole('group', { name: '分组收益热力图' })
+  await expect(heatmap).toBeVisible()
+  await expect(heatmap).toContainText('指数与消费')
+  await expect(attribution.getByText('面积为持仓占比')).toBeVisible()
 
-  // 行为与风险单独成步，区间与年化换手率不共用一个名字
-  await workflow.getByRole('button', { name: /3 · 行为与风险/ }).click()
+  // 行为步只保留交易回顾，区间与年化换手率不共用一个名字
+  await workflow.getByRole('button', { name: /3 · 行为/ }).click()
   await expect(page).toHaveURL(/step=behavior/)
   await expect(page.getByText('区间换手率')).toBeVisible()
 
@@ -267,10 +266,11 @@ test('周期复盘四步切换，长期复盘章节导航保持可用', async ({
   const nav = page.getByRole('navigation', { name: '复盘步骤' })
   await expect(nav).toBeVisible()
   await expect(nav.locator('button[aria-current="step"]')).toHaveCount(1)
-  await nav.getByRole('button', { name: /3 · 行为与风险/ }).click()
-  await expect(nav.getByRole('button', { name: /3 · 行为与风险/ })).toHaveAttribute('aria-current', 'step')
-  await expect(page.getByRole('heading', { name: '风险变化' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: '收益归因' })).toBeHidden()
+  await nav.getByRole('button', { name: /3 · 行为/ }).click()
+  await expect(nav.getByRole('button', { name: /3 · 行为/ })).toHaveAttribute('aria-current', 'step')
+  await expect(page.getByRole('heading', { name: '交易回顾' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '风险变化' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '分组收益热力图' })).toBeHidden()
 
   // 长期复盘同样有章节条并跟随滚动
   await page.goto('/review/history')
@@ -306,7 +306,7 @@ test('组合复盘：上下文条在四步之间保持周期与证据状态', as
 
   // 切到第 3 步后上下文条仍在，且周期身份没有被清空
   const steps = page.getByRole('navigation', { name: '复盘步骤' })
-  await steps.getByRole('button', { name: /3 · 行为与风险/ }).click()
+  await steps.getByRole('button', { name: /3 · 行为/ }).click()
   await expect(page).toHaveURL(/step=behavior/)
   await expect(page).toHaveURL(/month=2026-08/)
   await expect(context).toContainText('2026年8月')

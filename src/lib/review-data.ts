@@ -6,6 +6,7 @@ import { loadTradingDayInputs, tradingDayReviewInputs } from './services/trading
 import { alignBenchmark, BENCHMARK_INDICES, DEFAULT_BENCHMARK_SYMBOL } from './engine/benchmark'
 import { performanceBetween, type PerformanceRange } from './engine/period-performance'
 import { buildReviewResult, type ReviewPeriod, type ReviewResult } from './engine/review'
+import { reviewGroupHeatmap, type ReviewGroupHeatmapTile } from './engine/review-groups'
 import { dateKeyAt } from './engine/watch-market'
 import { pendingFundPurchasesAt, pendingSettlementsAt, roundMoney } from './engine/ledger'
 
@@ -71,6 +72,8 @@ export interface ReviewPageData {
   benchmarkSymbol: string
   benchmarks: typeof BENCHMARK_INDICES
   result: ReviewResult
+  /** 归因步的分组收益热力图，TWR 与分组收益历史同源。 */
+  groupHeatmap: ReviewGroupHeatmapTile[]
   strategyByAsset: Map<string, string>
   inTransit: number
   pendingPurchases: ReviewPendingPurchaseView[]
@@ -114,7 +117,17 @@ export async function getReviewPageData(options: {
   const selectedMonth = period === 'THIS_MONTH' ? range.startDate.slice(0, 7) : null
   const selectedDate = period === 'THIS_DAY' ? range.startDate : null
   const styles = new Map(rawAssets.map((asset) => [asset.id, asset.style]))
+  const strategyByAsset = new Map(rawAssets.map(({ id, strategyGroup }) => [id, strategyGroup]))
   const assets = marketAssets.map((asset) => ({ ...asset, style: styles.get(asset.assetId) ?? null }))
+  const groupHeatmap = reviewGroupHeatmap(
+    assets.map((asset) => ({
+      cls: asset.cls,
+      strategyGroup: strategyByAsset.get(asset.assetId),
+      series: asset.series,
+    })),
+    range.startDate,
+    range.endDate,
+  )
   const benchmarkStart = new Date(`${range.startDate}T00:00:00Z`)
   benchmarkStart.setUTCDate(benchmarkStart.getUTCDate() - 10)
   const [benchmarkPoints, savedReview] = await Promise.all([
@@ -182,7 +195,8 @@ export async function getReviewPageData(options: {
     benchmarkSymbol,
     benchmarks: BENCHMARK_INDICES,
     result,
-    strategyByAsset: new Map(rawAssets.map(({ id, strategyGroup }) => [id, strategyGroup])),
+    groupHeatmap,
+    strategyByAsset,
     inTransit,
     pendingPurchases,
     pendingSettlements,

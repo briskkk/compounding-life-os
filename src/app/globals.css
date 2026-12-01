@@ -1489,19 +1489,29 @@ th {
   font-weight: 400;
 }
 
+.asset-history-details :is(th, td) {
+  white-space: nowrap;
+}
+
 .asset-history-details th small,
-.asset-history-details td small {
-  display: block;
+.asset-history-details td small,
+.asset-history-details.history-details td:nth-child(2) small {
+  display: inline;
+  margin-top: 0;
+  margin-left: 0.45rem;
   color: var(--color-ink-faint);
   font-size: var(--font-size-micro);
 }
 
-.asset-history-details td {
+.asset-return-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
   white-space: nowrap;
 }
 
 .asset-history-details .valuation-status {
-  margin-top: 0.1rem;
+  margin-top: 0;
 }
 
 .asset-history .portfolio-history-header h2 {

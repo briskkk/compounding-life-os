@@ -9,10 +9,11 @@ import {
   type PerformanceCurvePoint,
   type PerformancePreset,
 } from '@/lib/engine/period-performance'
+import { isReturnObservation } from '@/lib/engine/valuation-status'
 import { cx, fmtCNY, fmtMoney, fmtQty, toneOf } from '@/lib/format'
-import { btnCls, btnGhostCls, inputCls } from './fields'
+import { CollapsibleTable } from './collapsible-table'
+import { btnCls, inputCls } from './fields'
 import { PortfolioReturnChart } from './charts'
-import { TableScroll } from './table-scroll'
 
 const PRESETS: { value: PerformancePreset; label: string }[] = [
   { value: 'LAST_30_DAYS', label: '近30日' },
@@ -22,7 +23,6 @@ const PRESETS: { value: PerformancePreset; label: string }[] = [
   { value: 'ALL', label: '全部' },
 ]
 
-const DETAIL_PAGE_SIZE = 30
 type DateRange = { startDate: string; endDate: string }
 
 function signedPct(value: number): string {
@@ -65,7 +65,6 @@ export function AssetHistory({
   const [draft, setDraft] = useState<DateRange | null>(null)
   const [customRange, setCustomRange] = useState<DateRange | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [page, setPage] = useState(1)
 
   const presetRange = preset.value === 'LAST_30_DAYS'
     ? assetHistoryDetailDefaultRange(earliestDate, latestDate, today)
@@ -79,10 +78,10 @@ export function AssetHistory({
     [earliestDate, startDate, range.endDate, range.label, series],
   )
   const snapshotByDate = useMemo(() => new Map(series.map((point) => [point.date, point])), [series])
-  const pageCount = Math.ceil(Math.max(0, performance.curve.length - 1) / DETAIL_PAGE_SIZE)
-  const currentPage = Math.max(1, Math.min(page, pageCount))
-  const pageEnd = performance.curve.length - (currentPage - 1) * DETAIL_PAGE_SIZE
-  const rows = performance.curve.slice(Math.max(1, pageEnd - DETAIL_PAGE_SIZE), pageEnd).reverse()
+  const tradingRows = useMemo(
+    () => performance.curve.slice(1).filter((point) => isReturnObservation(point.valuationStatus)).reverse(),
+    [performance.curve],
+  )
 
   function applyCustomRange(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -99,7 +98,6 @@ export function AssetHistory({
       return
     }
     setCustomRange(draft)
-    setPage(1)
     setError(null)
   }
 
@@ -139,7 +137,6 @@ export function AssetHistory({
               setCustomRange(null)
               setDraft(null)
               setError(null)
-              setPage(1)
             }}
           >
             {item.label}
@@ -259,20 +256,15 @@ export function AssetHistory({
             </p>
           )}
 
-          {rows.length > 0 && (
+          {tradingRows.length > 0 ? (
             <section className="history-details asset-history-details" aria-labelledby="asset-return-details-title">
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
                 <h3 id="asset-return-details-title" className="text-base font-medium text-ink">收益明细</h3>
-                {pageCount > 1 && (
-                  <div className="flex items-center gap-2" role="group" aria-label="收益明细分页">
-                    <button type="button" className={btnGhostCls} disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>上一页</button>
-                    <span className="num whitespace-nowrap" aria-live="polite">第 {currentPage} / {pageCount} 页</span>
-                    <button type="button" className={btnGhostCls} disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>下一页</button>
-                  </div>
-                )}
               </div>
-              <TableScroll label="逐日收益表">
-                <table>
+              <CollapsibleTable
+                key={`${performance.startDate}:${performance.endDate}`}
+                label="逐日收益表"
+                head={(
                   <thead>
                     <tr>
                       <th scope="col">收益日期</th>
@@ -282,47 +274,51 @@ export function AssetHistory({
                       <th scope="col">当日市值（¥）</th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {rows.map((point) => {
-                      const snapshot = snapshotByDate.get(point.date)
-                      const valuationDate = point.latestValuationDate
-                      const tone = toneOf(point.dailyAmount)
-                      return (
-                        <tr key={point.date}>
-                          <td>
-                            <time className="num" dateTime={point.date}>{point.date}</time>
-                            <div>
-                              <span
-                                className={`valuation-status valuation-status-${(point.valuationStatus ?? 'LEGACY').toLowerCase()}`}
-                                title={assetValuationStatusTitle(point)}
-                              >
-                                {assetValuationStatusText(point)}
-                              </span>
-                            </div>
-                          </td>
-                          <td className="num">
-                            {snapshot?.nav == null || !valuationDate ? '—' : fmtMoney(snapshot.nav, currency)}
-                            {valuationDate && <small><time dateTime={valuationDate}>{valuationDate}</time></small>}
-                          </td>
-                          <td className="num">
-                            <strong className={cx('font-medium', tone === 'up' && 'text-up', tone === 'down' && 'text-down')}>
-                              {point.dailyAmount == null ? '—' : fmtCNY(point.dailyAmount, { sign: tone === 'up' })}
-                            </strong>
-                            {point.dailyPct != null && <small>{signedPct(point.dailyPct)}</small>}
-                          </td>
-                          <td className="num">{snapshot ? fmtQty(snapshot.quantity) : '—'}</td>
-                          <td className="num">{snapshot ? fmtCNY(snapshot.netWorth) : '—'}</td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </TableScroll>
+                )}
+                rows={tradingRows.map((point) => {
+                  const snapshot = snapshotByDate.get(point.date)
+                  const valuationDate = point.latestValuationDate
+                  const tone = toneOf(point.dailyAmount)
+                  return (
+                    <tr key={point.date}>
+                      <td>
+                        <span className="asset-return-line">
+                          <time className="num" dateTime={point.date}>{point.date}</time>
+                          <span
+                            className={`valuation-status valuation-status-${(point.valuationStatus ?? 'LEGACY').toLowerCase()}`}
+                            title={assetValuationStatusTitle(point)}
+                          >
+                            {assetValuationStatusText(point)}
+                          </span>
+                        </span>
+                      </td>
+                      <td className="num">
+                        <span className="asset-return-line">
+                          {snapshot?.nav == null || !valuationDate ? '—' : fmtMoney(snapshot.nav, currency)}
+                          {valuationDate && <small><time dateTime={valuationDate}>{valuationDate}</time></small>}
+                        </span>
+                      </td>
+                      <td className="num">
+                        <span className="asset-return-line">
+                          <strong className={cx('font-medium', tone === 'up' && 'text-up', tone === 'down' && 'text-down')}>
+                            {point.dailyAmount == null ? '—' : fmtCNY(point.dailyAmount, { sign: tone === 'up' })}
+                          </strong>
+                          {point.dailyPct != null && <small>{signedPct(point.dailyPct)}</small>}
+                        </span>
+                      </td>
+                      <td className="num">{snapshot ? fmtQty(snapshot.quantity) : '—'}</td>
+                      <td className="num">{snapshot ? fmtCNY(snapshot.netWorth) : '—'}</td>
+                    </tr>
+                  )
+                })}
+              />
             </section>
+          ) : (
+            <p className="history-chart-empty">该区间没有交易日。</p>
           )}
 
           <p className="history-method-note">
-            收益按市场交易日或官方净值日归属，已扣除买卖及转入转出等资金流。休市、无新估值和仅资金流日的收益记为“—”。
+            明细只列交易日。休市、无新估值和仅资金流日不进入表格。
           </p>
         </>
       ) : (

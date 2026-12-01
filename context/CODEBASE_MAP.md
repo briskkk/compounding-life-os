@@ -14,9 +14,9 @@ last_verified: 2026-11-30
 | --- | --- | --- |
 | 总览 | `src/app/page.tsx` | `/` 展示家庭资产、净资产走势和流动性构成 |
 | 持仓 | `src/app/positions/page.tsx` | `loadEngineState`；持仓按组合分组筛选，同步展示摘要与市值、权重、成本、未实现盈亏明细；结构视图共享配置目标口径，只整理当前可投资持仓的组合归属，链接至看盘所选分组 |
-| 资产详情 | `src/app/positions/[assetId]/page.tsx` | 价格/净值历史、持仓概览、近 30 日收益明细、流水与带账本锁的安全编辑/删除 |
+| 资产详情 | `src/app/positions/[assetId]/page.tsx` | 价格/净值历史、持仓概览、近 30 日区间内的交易日收益明细（默认 5 行）、流水（默认 5 行）与带账本锁的安全编辑/删除 |
 | 看盘 | `src/app/watch/page.tsx` | `loadEngineState`；中美指数行情带、全宽盘中曲线、组合热力图与当日贡献、行情证据和实时估值表（默认 8 项，筛选或显式展开后展示全部）；排序与筛选状态走 `sort`/`q`/`portfolio`/`excl` 深链；`group` 深链选中指定组合；点表格行在曲线上叠加该标的当日盈亏 |
-| 周期复盘 | `src/app/review/page.tsx` | `getReviewPageData`；周/月/季及历史自然月的结果、标的/收益来源/组合归因、行为风险与结构化用户笔记；当前步骤走 `step` 深链，所选周期身份与对账/估值/在途证据由常驻上下文条在四步之间保持可见 |
+| 周期复盘 | `src/app/review/page.tsx` | `getReviewPageData`；周/月/季及历史自然月的结果、分组收益热力图、收益分布、对账与在途、交易回顾和结构化用户笔记；当前步骤走 `step` 深链，所选周期身份与对账/估值/在途证据由常驻上下文条在四步之间保持可见 |
 | 收益历史 | `src/app/positions/returns/page.tsx` | `getGroupPerformance` + `loadBenchmarks`；全部可投资资产或指定组合，预设/自定义区间、四基准对比、收益率/金额/资产曲线和日/月/年收益日历 |
 | 分组复盘 | `src/app/review/groups/page.tsx` | 周期 → 组合对比 → 单组详情；同区间按金额、TWR、回撤排序，当前成员的账本日序列供对比与详情复用，与收益历史共享组合和月份 |
 | 配置目标 | `src/app/allocation/page.tsx` | 展示当前组合分组和目标权重，用可投资资产计算偏离 |
@@ -119,7 +119,7 @@ Route Handlers：
 
 - `src/lib/engine/attribution.ts`：外部净投入、TWR、XIRR；兼容无结算腿的历史 GOLD 买卖资金流。
 - `src/lib/engine/period-performance.ts`、`asset-performance.ts`：区间和资产级曲线；外币价格未更新日仍识别汇率收益。
-- `src/lib/engine/review.ts`：可对账的金额/链接百分点归因、来源拆分、交易行为、时点与风险变化。
+- `src/lib/engine/review.ts`：可对账的金额/链接百分点归因、来源拆分、交易行为、时点与风险变化。页面不再展示来源切换和风险变化；分组热力图见 `review-groups.ts`。
 - `src/lib/engine/valuation-status.ts`：估值质量状态与收益观察点。
 - `src/lib/engine/daily-pnl.ts`、`daily-trades.ts`、`intraday.ts`、`watch-market.ts`：当日和盘中组合；`dailyQuoteValuation` 判定报价/昨收资格，`daily-trades` 按账户/资产/场次派生买卖和费用调整，包含当天清仓。看盘分钟曲线按流水时刻重建持仓和损益，有交易日标为估算；`trade-time.ts` 为A股日期录入提供北京时间10:00默认时刻，CSV明确时间保留，旧版日期占位流水继续去重。
 - `src/lib/engine/risk.ts`、`benchmark.ts`：回撤、波动、夏普和指数对齐。
