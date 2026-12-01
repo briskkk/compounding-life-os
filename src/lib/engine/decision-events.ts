@@ -34,7 +34,7 @@ export interface DecisionEvent {
   qdii: boolean
   assetClass: AssetClass
   marketLabel: string
-  date: string // YYYY-MM-DD 北京时间自然日
+  date: string // YYYY-MM-DD，使用调用方的交易归属日
   action: DecisionAction
   /** 主腿成交金额（原币按汇率折算前） */
   amount: number
@@ -148,6 +148,7 @@ export interface DecisionEventInput {
   /** 新增字段可选以兼容旧夹具。 */
   assetMeta: Map<string, { name: string; symbol: string; qdii: boolean; assetClass?: AssetClass; marketLabel?: string }>
   currencyRate?: (currency: string, date: Date) => number
+  tradingDateOf?: (tx: LedgerTx) => string
   startDate: string
   endDate: string
 }
@@ -170,7 +171,7 @@ export function deriveDecisionEvents(input: DecisionEventInput): DecisionEvent[]
   const positionState = new Map<string, number>() // key = assetId（子组合口径不区分账户）
   const events: DecisionEvent[] = []
   for (const tx of sorted) {
-    const date = dayKeyOf(tx.occurredAt)
+    const date = input.tradingDateOf?.(tx) ?? dayKeyOf(tx.occurredAt)
     if (date < startDate || date > endDate) continue
     const meta = assetMeta.get(tx.assetId)
     if (!meta) continue

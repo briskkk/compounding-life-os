@@ -25,6 +25,7 @@ export interface PositionItem {
   marketValue: number
   dayPnl: number
   dayPnlPct: number | null
+  dayPnlDate?: string | null
   source: string
   confidencePct: number | null
   manual: boolean
@@ -35,15 +36,17 @@ export function buildPositionItem(
   position: ValuedPosition,
   quote: PositionQuoteView | undefined,
   now: Date = new Date(),
+  session?: { date: string | null; mark?: { amount: number; basis: number } },
 ): PositionItem {
-  const previousCloseCny = livePreviousClose({
+  const previousCloseCny = session ? null : livePreviousClose({
     asset: { symbol: position.asset.symbol, currency: position.asset.currency, cls: position.asset.cls },
     exchangeTradingDate: quote?.tradingDate,
     prevClose: quote?.prevCloseCny,
     now,
   })
   const previousValueCny = previousCloseCny == null ? null : dailyPnlBaseline(position.quantity, previousCloseCny, position.dailyActivity)
-  const dayPnl = previousValueCny == null ? 0 : position.value - previousValueCny
+  const basis = session ? session.mark?.basis : previousValueCny
+  const dayPnl = session ? session.mark?.amount ?? 0 : previousValueCny == null ? 0 : position.value - previousValueCny
   return {
     assetId: position.assetId,
     symbol: position.asset.symbol,
@@ -54,7 +57,8 @@ export function buildPositionItem(
     avgCost: position.quantity > 0 ? position.costCny / position.quantity : null,
     marketValue: position.value,
     dayPnl,
-    dayPnlPct: previousValueCny != null && previousValueCny > 0 ? dayPnl / previousValueCny : null,
+    dayPnlPct: basis != null && basis > 0 ? dayPnl / basis : null,
+    ...(session && { dayPnlDate: session.date }),
     source: quote?.source ?? position.priceSource,
     confidencePct: quote?.confidencePct ?? null,
     manual: position.asset.manual,
@@ -91,6 +95,7 @@ export function toOhlcBars(bars: BarLike[]): OhlcBar[] {
 
 export interface TradeMarkInput {
   occurredAt: Date
+  tradingDate?: string
   type: 'BUY' | 'SELL'
   price: number | null
   quantity: number | null
@@ -108,7 +113,7 @@ export function buildTradeMarks(txs: TradeMarkInput[]): TradeMark[] {
   return [...txs]
     .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime())
     .map((t) => ({
-      date: t.occurredAt.toISOString().slice(0, 10),
+      date: t.tradingDate ?? t.occurredAt.toISOString().slice(0, 10),
       type: t.type,
       price: t.price,
       quantity: t.quantity,

@@ -176,7 +176,7 @@ export const eastmoneyFundProvider: MarketDataProvider = {
         changePct: officialEstimate.gszzlPct! / 100,
         asOf: officialAsOf ?? receivedAt.toISOString(),
         receivedAt: receivedAt.toISOString(),
-        tradingDate: cnDayKey(receivedAt),
+        tradingDate: officialAsOf ? cnDayKey(new Date(officialAsOf)) : undefined,
         source: 'EASTMONEY-ESTIMATE',
         kind: 'OFFICIAL_ESTIMATE',
         freshness: officialAgeMs != null && officialAgeMs >= 0 && officialAgeMs <= 15 * 60_000

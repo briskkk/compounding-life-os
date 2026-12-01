@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { PrismaClient } from '@prisma/client'
 import path from 'node:path'
-import { rebuildSnapshots } from '@/lib/snapshots'
+import { computeWealthSeries, rebuildSnapshots } from '@/lib/snapshots'
 import { monthDailyPoints } from '@/lib/engine/returns-calendar'
 import { buildAssetPerformanceSeries, toAssetNavPoint } from '@/lib/engine/asset-performance'
 import type { PerformancePoint } from '@/lib/engine/period-performance'
@@ -63,6 +63,15 @@ async function snapshotAt(day: string): Promise<PerformancePoint> {
 }
 
 describe('北京归属：美股收益不落在美东那一天', () => {
+  it('北京时间的凌晨现金入账与净投入落在同一天', () => {
+    const cash = { id: 'cash', symbol: 'CASH-CNY', name: '现金', cls: 'CASH' as const, manual: false, currency: 'CNY' }
+    const series = computeWealthSeries([{
+      accountId: 'account', assetId: cash.id, assetClass: 'CASH', type: 'DEPOSIT',
+      occurredAt: D('2026-12-01T02:00:00+08:00'), amount: 50, fee: 0, quantity: null, price: null,
+    }], [cash], [], D('2026-11-30T00:00:00Z'), D('2026-12-01T00:00:00Z'), () => undefined)
+    expect(series.map((point) => [point.investable, point.contributions])).toEqual([[0, 0], [50, 50]])
+  })
+
   it('美东 01-05 的场次计入北京 01-06，北京 01-05 仍沿用 01-02 收盘', async () => {
     const jan5 = await snapshotAt('2026-01-05')
     const jan6 = await snapshotAt('2026-01-06')

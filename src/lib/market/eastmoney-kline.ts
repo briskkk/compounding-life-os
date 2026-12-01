@@ -4,7 +4,7 @@
 import type { Bar, MarketDataProvider, QuoteData } from './provider'
 import { parseSymbol, exchangePrefix, type MarketRoute } from './symbols'
 import { marketQuoteFreshness } from './quote-time'
-import { dateKeyAt } from '@/lib/engine/watch-market'
+import { sgeSessionDate } from '@/lib/engine/sge-session'
 
 const GOLD_QUOTE_HOSTS = [
   'https://push2delay.eastmoney.com/api/qt/stock/get',
@@ -72,8 +72,9 @@ export function parseEastmoneyGoldQuote(
   if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(prevClose) || prevClose <= 0) {
     throw new Error(`东财黄金报价解析失败：${symbol}`)
   }
-  const asOf = Number.isFinite(stamp) && stamp > 1_000_000_000 ? new Date(stamp * 1000) : receivedAt
-  const tradingDate = dateKeyAt(asOf)
+  const hasAsOf = Number.isFinite(stamp) && stamp > 1_000_000_000
+  const asOf = hasAsOf ? new Date(stamp * 1000) : receivedAt
+  const tradingDate = hasAsOf ? sgeSessionDate(asOf) : null
   return {
     symbol,
     price,
@@ -81,7 +82,7 @@ export function parseEastmoneyGoldQuote(
     changePct: price / prevClose - 1,
     asOf: asOf.toISOString(),
     receivedAt: receivedAt.toISOString(),
-    tradingDate,
+    tradingDate: tradingDate ?? undefined,
     source: 'EASTMONEY-KLINE',
     kind: 'MARKET',
     freshness: marketQuoteFreshness('SGE', asOf.toISOString(), tradingDate, receivedAt),

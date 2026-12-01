@@ -10,7 +10,13 @@ describe('日期录入的默认成交时间', () => {
     expect(defaultTransactionDate('2026-10-26', { symbol: '161128', cls: 'FUND' }).toISOString()).toBe('2026-10-26T04:00:00.000Z')
   })
 
-  it.each([['HK00700', 'STOCK'], ['USAAPL', 'STOCK'], ['CASH-CNY', 'CASH']])('不更改其他市场和资产的日期录入默认值：%s', (symbol, cls) => {
+  it('美股日期录入使用美东中午并按夏令时转换', () => {
+    const stock = { symbol: 'USAAPL', cls: 'STOCK' }
+    expect(defaultTransactionDate('2026-10-09', stock).toISOString()).toBe('2026-10-09T16:00:00.000Z')
+    expect(defaultTransactionDate('2026-11-27', stock).toISOString()).toBe('2026-11-27T17:00:00.000Z')
+  })
+
+  it.each([['HK00700', 'STOCK'], ['CASH-CNY', 'CASH']])('其他市场和资产的日期录入默认值：%s', (symbol, cls) => {
     expect(isAShareAsset({ symbol, cls })).toBe(false)
     expect(defaultTransactionDate('2026-10-09', { symbol, cls })).toEqual(new Date('2026-10-09T12:00:00'))
   })

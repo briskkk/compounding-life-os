@@ -7,8 +7,8 @@ import { loadEngineState } from '@/lib/queries'
 import { apiReadAuthCtx } from '@/lib/services/api-auth'
 import { projectGoalViews } from '@/lib/engine/goal-views'
 import { dateKeyAt } from '@/lib/engine/watch-market'
-import { livePreviousClose } from '@/lib/engine/portfolio-day'
-import { positionDayPnlCny } from '@/lib/engine/account-summary'
+import { positionKey } from '@/lib/engine/ledger'
+import { loadTradingDayPositions } from '@/lib/services/trading-day-positions'
 import { buildPositionItem } from '@/lib/engine/position-view'
 import { hasDailyPositionActivity } from '@/lib/engine/daily-trades'
 
@@ -35,33 +35,20 @@ export async function GET(req: NextRequest) {
 
   const assetById = new Map(state.assets.map((a) => [a.id, a]))
   const quoteNow = new Date()
+  const session = await loadTradingDayPositions(state, quoteNow)
+  const marketDay = session.report
 
   // ── 总资产 / 现金流动性 / 当日盈亏（与 positions 口径一致）──
   let totalAssets = 0
   let cashLiquidity = 0
-  let dayPnl = 0
-  const accountValue = new Map<string, { marketValue: number; dayPnl: number }>()
+  const accountValue = new Map<string, number>()
   for (const p of state.valued) {
     const a = assetById.get(p.assetId)
     const value = p.value
     totalAssets += value
     if (a?.cls === 'CASH') cashLiquidity += value
-    const quote = state.quotes.get(a?.symbol ?? '')
-    const prev = livePreviousClose({
-      asset: { symbol: a?.symbol ?? '', currency: a?.currency, cls: a?.cls },
-      exchangeTradingDate: quote?.tradingDate,
-      prevClose: quote?.prevCloseCny,
-      now: quoteNow,
-    })
-    const positionPnl = positionDayPnlCny(p, prev) ?? 0
-    dayPnl += positionPnl
-    const bucket = accountValue.get(p.accountId) ?? { marketValue: 0, dayPnl: 0 }
-    bucket.marketValue += value
-    bucket.dayPnl += positionPnl
-    accountValue.set(p.accountId, bucket)
+    accountValue.set(p.accountId, (accountValue.get(p.accountId) ?? 0) + value)
   }
-  const dayBaseline = totalAssets - dayPnl
-  const dayPct = dayBaseline > 0 ? (dayPnl / dayBaseline) * 100 : 0
 
   // ── 30 日净资产增量 ──
   const latestSnapshot = await db.snapshot.findFirst({ orderBy: { date: 'desc' } })
@@ -72,15 +59,15 @@ export async function GET(req: NextRequest) {
 
   // ── 账户 ──
   const accountViews = accounts.map((acc) => {
-    const v = accountValue.get(acc.id) ?? { marketValue: 0, dayPnl: 0 }
     return {
       id: acc.id,
       name: acc.name,
       type: acc.type,
       institution: acc.institution,
       currency: acc.currency,
-      marketValue: v.marketValue,
-      dayPnl: v.dayPnl,
+      marketValue: accountValue.get(acc.id) ?? 0,
+      dayPnl: session.byAccount.get(acc.id) ?? 0,
+      dayPnlDate: session.date,
       note: acc.note,
       isSettlement: acc.settlementFor.length > 0,
     }
@@ -166,8 +153,10 @@ export async function GET(req: NextRequest) {
       netWorth: state.netWorth,
       investable: state.investable,
       cashLiquidity: Math.round(cashLiquidity * 100) / 100,
-      dayPnl: Math.round(dayPnl * 100) / 100,
-      dayPct: Math.round(dayPct * 100) / 100,
+      dayPnl: Math.round((marketDay?.dailyAmount ?? 0) * 100) / 100,
+      dayPct: Math.round((marketDay?.dailyPct ?? 0) * 10000) / 100,
+      pnlAsOfDate: marketDay?.date ?? null,
+      pnlValuationStatus: marketDay?.valuationStatus ?? null,
       delta30: delta30 != null ? Math.round(delta30 * 100) / 100 : null,
       delta30Pct: delta30Pct != null ? Math.round(delta30Pct * 100) / 100 : null,
       updatedAt: now.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }),
@@ -181,6 +170,8 @@ export async function GET(req: NextRequest) {
     ledger: { hash: lastAudit?.hash?.slice(0, 8) ?? null, txCount: state.txCount },
     positions: state.valued
       .filter((p) => p.asset.cls !== 'CASH' && hasDailyPositionActivity(p))
-      .map((p) => buildPositionItem(p, state.quotes.get(p.asset.symbol), quoteNow)),
+      .map((p) => buildPositionItem(p, state.quotes.get(p.asset.symbol), quoteNow, {
+        date: session.date, mark: session.byPosition.get(positionKey(p.accountId, p.assetId)),
+      })),
   })
 }

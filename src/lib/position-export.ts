@@ -7,7 +7,7 @@ import { positionValuationSource } from './valuation-source'
 export const POSITION_CSV_HEADERS = [
   '导出时间', '资产', '代码', '资产大类', '账户', '标签', '资产币种',
   '数量', '可用数量', '确认中数量', '成本(CNY)', '估值单价(CNY)', '市值(CNY)',
-  '当日盈亏(CNY)', '当日涨跌幅(%)', '未实现盈亏(CNY)', '未实现盈亏率(%)',
+  '盈亏交易日', '当日盈亏(CNY)', '当日涨跌幅(%)', '未实现盈亏(CNY)', '未实现盈亏率(%)',
   '占全部持仓权重(%)', '流动性', '估值来源', '行情提供方', '行情交易日',
   '报价时间', '最近手工估值时间', '折算口径',
 ]
@@ -48,6 +48,7 @@ export function positionToCsvRecord(
     // 由人民币市值反推单位估值，兼容外币成本回退和跨账户手工估值。
     '估值单价(CNY)': numberCell(p.quantity !== 0 ? p.value / p.quantity : null),
     '市值(CNY)': numberCell(p.value),
+    盈亏交易日: row.dayPnlDate ?? '',
     '当日盈亏(CNY)': numberCell(row.dayPnlCny),
     '当日涨跌幅(%)': numberCell(row.dayPnlPct == null ? null : row.dayPnlPct * 100),
     '未实现盈亏(CNY)': numberCell(p.unrealized),
@@ -59,6 +60,6 @@ export function positionToCsvRecord(
     行情交易日: textCell(quote?.tradingDate ?? ''),
     报价时间: textCell(quote?.asOf ?? ''),
     最近手工估值时间: p.priceSource === 'MANUAL' ? p.lastValuationAt?.toISOString() ?? '' : '',
-    折算口径: '金额按当前汇率折算人民币；跨账户合并，不含在途资金',
+    折算口径: '市值按当前汇率折算，日盈亏按所属交易日折算；跨账户合并，不含在途资金',
   }
 }

@@ -5,7 +5,7 @@ import { prisma } from './db'
 import { scopedDb, type FamilyCtx } from './scoped'
 import { getSession } from './session'
 import { fxRateAtFactory } from './market/fx'
-import { loadAssetPriceSeries, loadPriceSeries } from './market/persist'
+import { loadAssetPriceSeries, loadPriceSeries, priceObservationAtFn } from './market/persist'
 import { dateKeyAt } from './engine/watch-market'
 import { buildAssetPerformanceSeries, type AssetNavPoint } from './engine/asset-performance'
 import type { AssetClass } from './engine/types'
@@ -13,7 +13,6 @@ import {
   annualPath,
   assetClassContributions,
   assetContributions,
-  buildInvestablePortfolioSeries,
   investmentHistoryResult,
   marketContributions,
   monthlyPath,
@@ -31,13 +30,15 @@ import {
   type StyleContributionRow,
 } from './engine/investment-history'
 import { isQdiiFund } from './engine/fund-order'
-import { pendingSettlementsAt, roundMoney } from './engine/ledger'
+import { roundMoney } from './engine/ledger'
 import type { LedgerTx } from './engine/ledger'
-import { cumulativeContributions, dailyNetFlows, xirrFlowsFromTxs } from './engine/attribution'
+import { xirrFlowsFromTxs } from './engine/attribution'
 import { isInvestableAsset } from './asset-classification'
 import { parseSymbol } from './market/symbols'
+import { tradingDayCutoff, tradingDayKey, tradingDayLedger, tradingDayStamp } from './engine/trading-day'
+import { tradingDayPortfolio } from './services/trading-day-performance'
 
-const METHOD_VERSION = 'investment-history 0.4'
+const METHOD_VERSION = 'investment-history 0.5'
 
 export interface HistoryScopeOption {
   value: HistoryScope
@@ -164,7 +165,7 @@ export async function getInvestmentHistoryPageData(
   const scopes = buildScopes(scope, currentYear)
 
   const allAssets = await db.asset.findMany({ orderBy: { createdAt: 'asc' } })
-  const rawAssets = allAssets.filter((asset) => isInvestableAsset({ cls: asset.cls as AssetClass, manual: asset.manual }))
+  const rawAssets = allAssets.filter(isInvestableAsset)
   const assetIds = new Set(rawAssets.map((asset) => asset.id))
   const [txRows, priceMap, rateAt] = await Promise.all([
     db.transaction.findMany({
@@ -172,12 +173,35 @@ export async function getInvestmentHistoryPageData(
       include: { asset: true },
       orderBy: { occurredAt: 'asc' },
     }),
-    loadAssetPriceSeries(prisma, rawAssets),
+    loadAssetPriceSeries(prisma, rawAssets, 'market'),
     fxRateAtFactory(prisma, rawAssets.map((asset) => asset.currency)),
   ])
 
-  const firstTx = txRows.find((tx) => !tx.voidedAt)
-  const inceptionDate = firstTx ? dateKeyAt(firstTx.occurredAt) : today
+  const rawLedger: LedgerTx[] = txRows.map((tx) => ({
+    id: tx.id,
+    accountId: tx.accountId,
+    assetId: tx.assetId,
+    type: tx.type,
+    quantity: tx.quantity == null ? null : Number(tx.quantity),
+    price: tx.price == null ? null : Number(tx.price),
+    amount: Number(tx.amount),
+    fee: Number(tx.fee),
+    occurredAt: tx.occurredAt,
+    navDate: tx.navDate,
+    settlementDate: tx.settlementDate,
+    navSource: tx.navSource,
+    assetClass: tx.asset.cls,
+    internal: tx.internal,
+    voidedAt: tx.voidedAt,
+    settleOfId: tx.settleOfId,
+    currency: tx.asset.currency,
+    note: tx.note,
+  }))
+
+  const ledgerTxs = tradingDayLedger(rawLedger, rawAssets, now)
+  const todayCutoff = tradingDayCutoff(today)
+  const firstTx = ledgerTxs.find((tx) => tx.occurredAt <= todayCutoff)
+  const inceptionDate = firstTx ? tradingDayKey(firstTx.occurredAt.getTime()) : today
   const range = resolveHistoryRange(scope, now, inceptionDate)
 
   // 证据水位：账本末笔有效流水 / 行情最后净值日 / 待确认申购
@@ -249,30 +273,9 @@ export async function getInvestmentHistoryPageData(
     }
   }
 
-  const ledgerTxs: LedgerTx[] = txRows.map((tx) => ({
-    id: tx.id,
-    accountId: tx.accountId,
-    assetId: tx.assetId,
-    type: tx.type,
-    quantity: tx.quantity == null ? null : Number(tx.quantity),
-    price: tx.price == null ? null : Number(tx.price),
-    amount: Number(tx.amount),
-    fee: Number(tx.fee),
-    occurredAt: tx.occurredAt,
-    navDate: tx.navDate,
-    settlementDate: tx.settlementDate,
-    navSource: tx.navSource,
-    assetClass: tx.asset.cls,
-    internal: tx.internal,
-    voidedAt: tx.voidedAt,
-    settleOfId: tx.settleOfId,
-    currency: tx.asset.currency,
-    note: tx.note,
-  }))
-
   const assetNameSymbol = new Map(rawAssets.map((asset) => [asset.id, { name: asset.name, symbol: asset.symbol }]))
   const assets = rawAssets.map((asset) => {
-    const cls = asset.cls as AssetClass
+    const cls = asset.cls
     return {
       assetId: asset.id,
       name: asset.name,
@@ -292,48 +295,27 @@ export async function getInvestmentHistoryPageData(
         },
         transactions: ledgerTxs,
         prices: navPoints(asset.symbol, priceMap),
-        to: new Date(`${range.endDate}T23:59:59Z`),
+        to: new Date(tradingDayStamp(range.endDate)),
         currencyRate: (date) => rateAt(asset.currency, date),
+        basis: 'market',
       }),
     }
   })
 
-  // 下界前移 7 天，让范围起点前的最近估值点进入序列，作为期初基准与 TWR 首段分母。
-  const paddedStart = (() => {
-    const d = new Date(`${range.startDate}T00:00:00Z`)
-    d.setUTCDate(d.getUTCDate() - 7)
-    return d.toISOString().slice(0, 10)
-  })()
-  const combinedSeries = buildInvestablePortfolioSeries(
-    assets,
-    paddedStart,
-    range.endDate,
-  )
-  const contributionDates = combinedSeries.map((point) => new Date(`${point.date}T00:00:00Z`))
-  const externalContributions = cumulativeContributions(
-    contributionDates,
-    dailyNetFlows(ledgerTxs, (currency, date) => rateAt(currency, date)),
-  )
-  const sleeveSeries = combinedSeries.map((point, index) => {
-    const asOf = new Date(`${point.date}T23:59:59Z`)
-    const inTransit = pendingSettlementsAt(ledgerTxs, asOf).reduce(
-      (sum, settlement) => sum + settlement.amount * rateAt(settlement.currency, asOf),
-      0,
-    )
-    return {
-      ...point,
-      netWorth: roundMoney(point.netWorth + inTransit),
-      // 与 /review 的既有组合口径一致：累计外部净投入按人民币元归一，
-      // 避免同一月份因两条页面采用不同小数精度而出现 0.10 元差异。
-      contributions: Math.round(externalContributions[index]),
-    }
+  const sleeveSeries = tradingDayPortfolio({
+    assets: rawAssets,
+    ledger: ledgerTxs,
+    rateAt,
+    observationAt: priceObservationAtFn(priceMap),
+    today: range.endDate,
   })
   const flows = summarizePortfolioFlows(ledgerTxs, range.startDate, range.endDate, (currency, date) => rateAt(currency, date))
+  const rangeIds = new Set(ledgerTxs.filter((tx) => {
+    const date = tradingDayKey(tx.occurredAt.getTime())
+    return date >= range.startDate && date <= range.endDate
+  }).map((tx) => tx.id))
   const xirrFlows = xirrFlowsFromTxs(
-    ledgerTxs.filter((tx) => {
-      const date = dateKeyAt(tx.occurredAt)
-      return date >= range.startDate && date <= range.endDate
-    }),
+    rawLedger.filter((tx) => rangeIds.has(tx.id)),
     (currency, date) => rateAt(currency, date),
   )
   const result = investmentHistoryResult({

@@ -4,7 +4,7 @@ test('账户中心：概览、详情和账户级流水录入', async ({ page }) 
   await page.goto('/accounts')
   await expect(page.getByRole('heading', { level: 1, name: '账户中心' })).toBeVisible()
   await expect(page.getByRole('columnheader', { name: '资产市值' })).toBeVisible()
-  await expect(page.getByRole('columnheader', { name: '今日盈亏' })).toBeVisible()
+  await expect(page.getByRole('columnheader', { name: '交易日盈亏' })).toBeVisible()
   await expect(page.getByRole('region', { name: '行情数据状态' })).toHaveCount(0)
 
   const accountLinks = page.locator('tbody a[href^="/accounts/"]')
@@ -64,7 +64,7 @@ test('资产设置：无流水资产可完整修改并安全删除', async ({ pa
   await expect(page.getByRole('link', { name: '已更正资产', exact: true })).toHaveCount(0)
 })
 
-test('总览与账户的当日盈亏一致，看盘独立标识市场交易日', async ({ page }) => {
+test('总览、账户与看盘的组合盈亏同属一个市场交易日', async ({ page }) => {
   // 等待报价请求完成来预热共享缓存；固定等待 800ms 不能保证慢源已经返回。
   // 比较同一份报价证据，分钟线与下一次轮询不应改变本次跨页面口径断言。
   const response = await page.request.get('/api/prices?symbols=600519,300750,510300,110022,AU9999')
@@ -82,6 +82,7 @@ test('总览与账户的当日盈亏一致，看盘独立标识市场交易日',
   await page.goto('/watch')
   await expect(page.getByTestId('watch-today-pnl')).toBeVisible()
   await expect(page.getByTestId('watch-trading-day')).toBeVisible()
+  await expect(page.getByTestId('watch-today-pnl')).toHaveAttribute('data-amount', overviewAmount!)
 
   await page.goto('/accounts')
   const accountsAmount = await page.getByTestId('accounts-today-pnl').getAttribute('data-amount')

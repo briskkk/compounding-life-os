@@ -33,6 +33,18 @@ describe('CSV 导出', () => {
     expect(results[2].tx?.note).toBe('含,逗号"引号"')
   })
 
+  it('跨北京午夜的美股流水按美东交易日导出并可导回原交易日', () => {
+    const asset = { symbol: 'USAAPL', cls: 'STOCK' }
+    const row = txToCsvRecord({ ...rows[0], ...asset, occurredAt: new Date('2026-12-01T03:00:00+08:00') })
+    expect(row.日期).toBe('2026-11-30')
+    const [parsed] = parseCsvRows([row], {
+      ...lookup,
+      assetBySymbol: new Map([[asset.symbol, 'us']]),
+      assetInfoById: new Map([['us', asset]]),
+    })
+    expect(parsed.tx?.occurredAt.toISOString()).toBe('2026-11-30T17:00:00.000Z')
+  })
+
   it('含特殊字符的单元格被正确转义', () => {
     const csv = toCsv([{ 日期: '2026-01-01', 备注: 'a,"b"\nc' }], ['日期', '备注'])
     const parsed = Papa.parse<Record<string, string>>(csv, { header: true })

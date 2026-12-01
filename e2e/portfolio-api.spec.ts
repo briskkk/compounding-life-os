@@ -216,15 +216,20 @@ test.describe('/api/monthly-trend', () => {
     })
   }
 
-  test('months=24：首个快照之前的月份净资产回落为 0', async ({ request }) => {
+  test('months=24：按种子快照起始月份核对余额', async ({ request }) => {
     const res = await request.get('/api/monthly-trend?months=24', AUTH)
     expect(res.ok()).toBeTruthy()
     const json = await res.json()
     expect(json.months).toHaveLength(24)
-    // 2024 年的月份早于首个快照（2025-01），无快照可回落 → 0
-    expect(json.months[0].netWorth).toBe(0)
-    expect(json.months[0].investable).toBe(0)
-    // 最近月份有快照 → 正数
+    for (const month of json.months) {
+      if (month.month < '2025-01') {
+        expect(month.netWorth).toBe(0)
+        expect(month.investable).toBe(0)
+      } else {
+        expect(month.netWorth).toBeGreaterThan(0)
+        expect(month.investable).toBeGreaterThan(0)
+      }
+    }
     expect(json.months.at(-1).netWorth).toBeGreaterThan(0)
   })
 
@@ -251,6 +256,8 @@ test.describe('/api/performance', () => {
     const json = await res.json()
 
     // 净投入与投资收益四舍五入到整数
+    expect(json.dateBasis).toBe('market')
+    expect(json.asOfDate).toBe(json.curve.at(-1)?.date)
     expect(Number.isInteger(json.contributions)).toBeTruthy()
     expect(Number.isInteger(json.investmentReturn)).toBeTruthy()
     // 种子数据有完整历史：TWR / XIRR / 风险指标均可计算
@@ -330,6 +337,7 @@ test.describe('B：移动端服务端收尾契约', () => {
     expect(response.ok()).toBeTruthy()
     const json = await response.json()
     expect(json.month).toBe('2026-06')
+    expect(json.dateBasis).toBe('market')
     expect(json.days.length).toBeGreaterThan(0)
     for (const day of json.days) {
       expect(day.date.startsWith('2026-06-')).toBeTruthy()
@@ -341,6 +349,7 @@ test.describe('B：移动端服务端收尾契约', () => {
     }
     expect(json.yearSummary.months).toHaveLength(12)
     expect(json.monthSummary.observationDays).toBe(json.days.length)
+    expect(json.monthSummary.pnl).toBeCloseTo(json.days.reduce((sum: number, day: { pnl: number }) => sum + day.pnl, 0), 2)
   })
 
   test('持仓下发 style、marketGroup、strategyGroup 与 tags', async ({ request }) => {

@@ -368,7 +368,7 @@ export function fxRateAt(
   if (!pair) return 1
   const s = series.get(pair)
   if (s && s.times.length > 0) {
-    const target = date ? Math.floor(date.getTime() / 86400000) * 86400000 : Number.POSITIVE_INFINITY
+    const target = date ? Date.parse(`${dateKeyAt(date)}T00:00:00Z`) : Number.POSITIVE_INFINITY
     let lo = 0
     let hi = s.times.length - 1
     let ans = -1

@@ -260,12 +260,12 @@ function linkedContributionPct(
 
   for (let index = 1; index < performance.curve.length; index++) {
     const point = performance.curve[index]
-    const previous = performance.curve[index - 1]
-    if (point.dailyPct == null || point.dailyAmount == null || previous.netWorth <= 0) continue
+    const returnBase = point.returnBaseNetWorth ?? performance.curve[index - 1].netWorth
+    if (point.dailyPct == null || point.dailyAmount == null || returnBase <= 0) continue
     const dailyLink = point.dailyPct === 0 ? 1 : Math.log1p(point.dailyPct) / point.dailyPct
     if (!Number.isFinite(dailyLink)) continue
     for (const [key, amount] of buckets.get(point.date) ?? []) {
-      const arithmeticContribution = amount / previous.netWorth
+      const arithmeticContribution = amount / returnBase
       result.set(key, (result.get(key) ?? 0) + arithmeticContribution * dailyLink / overallLink)
     }
   }

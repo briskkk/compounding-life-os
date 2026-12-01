@@ -1,7 +1,8 @@
 // CSV 导入：列名映射 + 类型别名 + 行级校验（纯函数，客户端/服务端共用）
 import type { TxType } from './engine/types'
-import { defaultTransactionDate, isAShareAsset } from './engine/trade-time'
+import { defaultTransactionDate, isAShareAsset, isUSShareAsset } from './engine/trade-time'
 import { dateKeyAt } from './engine/watch-market'
+import { exchangeTimeToIso } from './market/quote-time'
 
 export interface CsvLookup {
   accountByName: Map<string, string> // 名称 → accountId
@@ -166,7 +167,7 @@ export function parsedTxKey(tx: ParsedTx): string {
   ].join('|')
 }
 
-/** 默认时间调整后，日期导入仍识别旧版 08:00 / 12:00 占位流水，避免重复入账。 */
+/** 日期导入兼容旧版占位时刻，避免同一 CSV 重复入账。 */
 export function csvDuplicateKeys(row: CsvRowResult, lookup: CsvLookup): string[] {
   if (!row.tx) return []
   const keys = [parsedTxKey(row.tx)]
@@ -176,6 +177,12 @@ export function csvDuplicateKeys(row: CsvRowResult, lookup: CsvLookup): string[]
     const date = dateKeyAt(row.tx.occurredAt)
     for (const time of ['08:00', '12:00']) {
       keys.push(parsedTxKey({ ...row.tx, occurredAt: new Date(`${date}T${time}:00+08:00`) }))
+    }
+  }
+  if (!hasTime && asset && isUSShareAsset(asset)) {
+    const date = Object.entries(row.raw).find(([key]) => normalizeHeader(key) === 'date')?.[1]?.trim()
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      keys.push(parsedTxKey({ ...row.tx, occurredAt: new Date(`${date}T00:00:00Z`) }))
     }
   }
   return keys
@@ -195,12 +202,15 @@ export function parseCsvRows(rows: Record<string, string>[], lookup: CsvLookup):
     const timeRaw = mapped.time
     const assetId = mapped.symbol ? lookup.assetBySymbol.get(mapped.symbol.toUpperCase()) : undefined
     const asset = assetId ? lookup.assetInfoById?.get(assetId) : undefined
-    // A股及场外基金的明确成交时间按北京时间解析；基金据此区分 15:00 临界。
+    // 美股券商墙钟按美东解析；A股和场外基金按北京时间解析。
     let occurredAt: Date | null = null
-    if (dateRaw && timeRaw) {
+    if (dateRaw && timeRaw && asset && isUSShareAsset(asset) && /^\d{2}:\d{2}(:\d{2})?$/.test(timeRaw)) {
+      const time = timeRaw.length === 5 ? `${timeRaw}:00` : timeRaw
+      occurredAt = new Date(exchangeTimeToIso(`${dateRaw}T${time}`, 'US') ?? NaN)
+    } else if (dateRaw && timeRaw) {
       occurredAt = new Date(`${dateRaw}T${timeRaw}${asset && (isAShareAsset(asset) || asset.cls === 'FUND') ? '+08:00' : ''}`)
     } else if (dateRaw) {
-      occurredAt = asset && isAShareAsset(asset) && /^\d{4}-\d{2}-\d{2}$/.test(dateRaw)
+      occurredAt = asset && (isAShareAsset(asset) || isUSShareAsset(asset)) && /^\d{4}-\d{2}-\d{2}$/.test(dateRaw)
         ? defaultTransactionDate(dateRaw, asset)
         : new Date(dateRaw)
     }

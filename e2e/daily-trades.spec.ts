@@ -72,10 +72,14 @@ test('今日买入与清仓：行情明细、账本成交和已实现收益一�
     const exportedRow = csv.find((row) => Object.values(row).includes(name))!
     expect(Number(exportedRow['当日盈亏(CNY)'])).toBeCloseTo(expected)
     const items = await (await page.request.get('/api/positions')).json()
-    expect(items.positions.find((item: { assetId: string }) => item.assetId === asset.id).dayPnl).toBeCloseTo(expected)
+    const item = items.positions.find((item: { assetId: string }) => item.assetId === asset.id)
+    expect(item.dayPnl).toBeCloseTo(expected)
+    expect(item.dayPnlDate).toBe(today)
+    expect(exportedRow.盈亏交易日).toBe(today)
     const mobile = await (await page.request.get('/api/mobile/summary')).json()
     // 账户详情的响应字段与移动端保持同一个计算入口。
     expect(mobile.accounts.find((item: { id: string }) => item.id === account.id).dayPnl).toBeCloseTo(expected)
+    expect(mobile.accounts.find((item: { id: string }) => item.id === account.id).dayPnlDate).toBe(today)
     expect(mobile.positions.find((item: { assetId: string }) => item.assetId === asset.id).dayPnl).toBeCloseTo(expected)
 
     await page.goto('/watch')

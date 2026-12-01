@@ -48,7 +48,7 @@ export const WEALTH_SCOPES = {
   MARKET_DAY_PNL: {
     label: '当日盈亏',
     badge: '可投资组合',
-    detail: '只统计可投资组合（现金、基金、ETF、股票、黄金与在途资金）按最新报价的当日行情涨跌，不含房产与长期持股，不代表家庭净资产的当日变化',
+    detail: '按所示市场交易日计算可投资组合的资产变化，扣除外部净投入',
   },
 } as const
 

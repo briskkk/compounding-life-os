@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { buildIntradayCurves, type CurveHolding } from '@/lib/engine/intraday'
-import { dailyPnlBaseline, type DailyTradeActivity } from '@/lib/engine/daily-trades'
+import type { DailyTradeActivity } from '@/lib/engine/daily-trades'
 import type { PerformanceCurvePoint } from '@/lib/engine/period-performance'
 import {
   HOLDING_SORT_HEADERS,
@@ -32,15 +32,18 @@ import {
 } from '@/lib/engine/watch-filter'
 import { TableScroll } from './table-scroll'
 import { SortHeader } from './sort-header'
-import { attributionDateKey } from '@/lib/engine/portfolio-day'
 import { StrategyGroups } from './strategy-groups'
-import { buildStrategyDayGroups, type StrategyDayInput } from '@/lib/engine/strategy-groups'
+import { summarizeStrategyDay, type StrategyDayStatus } from '@/lib/engine/strategy-groups'
 import type { QuoteKind } from '@/lib/market/provider'
 import { valuationStatusText } from './valuation-status-text'
+import { isSgeGoldSymbol } from '@/lib/market/gold'
+import { sgeSessionDate } from '@/lib/engine/sge-session'
 
 export interface WatchHolding {
   assetId: string
   symbol: string
+  quoteSymbol: string
+  strategyGroup?: string
   name: string
   cls: string
   currency: string
@@ -50,6 +53,9 @@ export interface WatchHolding {
   reportPrice: number | null
   reportPrevious: number | null
   reportRate: number
+  reportPnl: number | null
+  reportPnlBasis: number | null
+  reportQuoteStatus: StrategyDayStatus
   rateToCny: number
   prevClose: number | null
   price: number | null
@@ -69,6 +75,8 @@ export interface StaticRow {
   note: string
   priceSource: PriceSource
   sourceLabel?: string
+  strategyGroup?: string
+  strategyStatus?: 'cash' | 'manual'
 }
 
 interface QuoteLite {
@@ -88,18 +96,10 @@ const POLL_MS = 30_000
 const COLLAPSED_ROW_COUNT = 8
 const INTRADAY_TIME_FORMATTER = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit' })
 
-function groupQuote(quote: QuoteLite) {
-  return {
-    priceCny: quote.price, prevCloseCny: quote.prevClose, tradingDate: quote.tradingDate,
-    source: quote.source, asOf: quote.asOf, kind: quote.kind,
-  }
-}
-
 export function WatchClient({
   holdings,
   report,
   loadedDay,
-  strategyDay,
   staticValueCny,
   staticInvestableValueCny,
   staticRows,
@@ -111,7 +111,6 @@ export function WatchClient({
   holdings: WatchHolding[]
   report: PerformanceCurvePoint | null
   loadedDay: string
-  strategyDay: StrategyDayInput
   staticValueCny: number
   staticInvestableValueCny: number
   staticRows: StaticRow[]
@@ -122,7 +121,6 @@ export function WatchClient({
 }) {
   const [seriesMap, setSeriesMap] = useState<Map<string, IntradaySeries>>(new Map())
   const [quotes, setQuotes] = useState<Map<string, QuoteLite>>(new Map())
-  const [dayQuotes, setDayQuotes] = useState<Map<string, ReturnType<typeof groupQuote>>>(new Map())
   const [asOf, setAsOf] = useState<string | null>(null)
   const [sort, setSort] = useState<HoldingSort>(initialSort)
   const [query, setQuery] = useState(initialQuery)
@@ -141,24 +139,17 @@ export function WatchClient({
   const todayKey = dateKeyAt(now)
   const lastReportRefresh = useRef({ quoteKey: '', time: Date.now() })
 
-  const holdingsBySymbol = useMemo(() => new Map(holdings.map((holding) => [holding.symbol, holding])), [holdings])
-  const symbols = useMemo(() => [...holdingsBySymbol.keys()], [holdingsBySymbol])
-  const strategyGroups = useMemo(() => buildStrategyDayGroups(
-    strategyDay,
-    new Map([...quotes].map(([symbol, quote]) => [symbol, groupQuote(quote)])),
-    dayQuotes,
-    new Date(),
-  ), [strategyDay, quotes, dayQuotes])
   useEffect(() => {
     if (todayKey !== loadedDay) router.refresh()
   }, [todayKey, loadedDay, router])
-  const localMarketSymbols = useMemo(() => holdings
+  const localMarketSymbols = [...new Set(holdings
     .filter((holding) => holding.cls !== 'FUND' && holding.currency === 'CNY')
-    .map((holding) => holding.symbol), [holdings])
-  const overseasSymbols = useMemo(() => holdings
+    .map((holding) => holding.quoteSymbol))].join(',')
+  const overseasSymbols = [...new Set(holdings
     .filter((holding) => holding.cls !== 'FUND' && holding.currency !== 'CNY')
-    .map((holding) => holding.symbol), [holdings])
-  const fundSymbols = useMemo(() => holdings.filter((holding) => holding.cls === 'FUND').map((holding) => holding.symbol), [holdings])
+    .map((holding) => holding.quoteSymbol))].join(',')
+  const fundSymbols = [...new Set(holdings.filter((holding) => holding.cls === 'FUND').map((holding) => holding.quoteSymbol))].join(',')
+  const symbols = [localMarketSymbols, overseasSymbols, fundSymbols].filter(Boolean).join(',')
 
   useEffect(() => {
     if (symbols.length === 0) return
@@ -169,8 +160,8 @@ export function WatchClient({
       if (inFlight || document.visibilityState !== 'visible') return
       inFlight = true
       const primaryMarketSymbols = localMarketSymbols.length > 0 ? localMarketSymbols : overseasSymbols
-      const secondaryMarketSymbols = localMarketSymbols.length > 0 ? overseasSymbols : []
-      const fetchSeries = (requestedSymbols: string[]) => fetch(`/api/intraday?symbols=${requestedSymbols.join(',')}`, {
+      const secondaryMarketSymbols = localMarketSymbols.length > 0 ? overseasSymbols : ''
+      const fetchSeries = (requestedSymbols: string) => fetch(`/api/intraday?symbols=${requestedSymbols}`, {
         cache: 'no-store',
         signal: controller.signal,
       })
@@ -180,7 +171,7 @@ export function WatchClient({
         setSeriesMap((previous) => new Map([...previous, ...Object.entries(data.series)]))
         setAsOf(data.asOf)
       }
-      const pricesRequest = fetch(`/api/prices?symbols=${symbols.join(',')}`, {
+      const pricesRequest = fetch(`/api/prices?symbols=${symbols}`, {
         cache: 'no-store',
         signal: controller.signal,
       })
@@ -201,20 +192,6 @@ export function WatchClient({
             lastReportRefresh.current = { quoteKey, time }
             router.refresh()
           }
-          setDayQuotes((previous) => {
-            const date = dateKeyAt(new Date())
-            const next = new Map(previous)
-            for (const quote of latest) {
-              const asset = holdingsBySymbol.get(quote.symbol)
-              if (!asset || quote.prevClose <= 0 || quote.price <= 0
-                || attributionDateKey(asset, quote.tradingDate) !== date) continue
-              const prior = next.get(quote.symbol)
-              const sameDay = prior && attributionDateKey(asset, prior.tradingDate) === date
-              if (sameDay && prior.kind === 'OFFICIAL_NAV' && quote.kind !== 'OFFICIAL_NAV') continue
-              next.set(quote.symbol, groupQuote(quote))
-            }
-            return next
-          })
           setAsOf(pricesResult.value.quotes[0]?.asOf ?? null)
         }
         if (marketResult.status === 'fulfilled' && marketResult.value) {
@@ -242,7 +219,7 @@ export function WatchClient({
       clearInterval(t)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
-  }, [fundSymbols, holdingsBySymbol, localMarketSymbols, overseasSymbols, router, symbols])
+  }, [fundSymbols, localMarketSymbols, overseasSymbols, router, symbols])
 
   /**
    * 把「显式给出」的排序/筛选写进 URL。
@@ -292,21 +269,20 @@ export function WatchClient({
 
   // Current valuation is independent from the quantities and prices belonging to the selected session.
   const rows = useMemo(() => holdings.map((holding) => {
-    const series = seriesMap.get(holding.symbol)
-    const quote = quotes.get(holding.symbol)
+    const series = seriesMap.get(holding.quoteSymbol)
+    const quote = quotes.get(holding.quoteSymbol)
     const price = quote?.rawPrice ?? holding.price
     const prevClose = quote?.rawPrevClose ?? holding.prevClose
     const tradingDate = quote?.tradingDate ?? holding.tradingDate
-    const { reportPrice, reportPrevious, reportQty, reportRate, dailyActivity } = holding
+    const { reportPrice, reportQty, dailyActivity } = holding
     const valueCny = price == null ? holding.fallbackValueCny : holding.qty * price * holding.rateToCny
-    const included = reportPrice != null && (Math.abs(reportQty) > 1e-9 || dailyActivity != null)
-    const tradeValue = reportPrice == null ? null : reportQty * reportPrice * reportRate
-    const previousValue = reportPrevious == null ? null : dailyPnlBaseline(reportQty, reportPrevious * reportRate, dailyActivity)
+    const included = reportPrice != null && (Math.abs(reportQty) > 1e-9 || dailyActivity != null || holding.reportPnl != null)
+    const previousValue = holding.reportPnlBasis
     let pnlNote: string | null = null
     if (!included) pnlNote = price == null ? '无报价' : '未计入'
     else if (previousValue == null) pnlNote = '缺昨收'
     else if (tradingDate && tradingDate !== report?.date) pnlNote = '盈亏按所选交易日'
-    const dayPnlCny = !included || previousValue == null || tradeValue == null ? null : tradeValue - previousValue
+    const dayPnlCny = included ? holding.reportPnl : null
     return {
       ...holding,
       dailyActivity,
@@ -314,6 +290,7 @@ export function WatchClient({
       prevClose,
       valueCny,
       dayPnlCny,
+      previousValue,
       dayPnlPct: dayPnlCny != null && previousValue != null && previousValue > 0 ? dayPnlCny / previousValue : null,
       tradingDate,
       pnlNote,
@@ -326,6 +303,27 @@ export function WatchClient({
   const hasDailyTrades = rows.some((row) => row.dailyActivity != null)
   const totalPnl = report?.dailyAmount ?? null
   const dayPct = report?.dailyPct ?? null
+  const strategyGroups = useMemo(() => summarizeStrategyDay([
+    ...rows.map((row) => ({
+      group: row.strategyGroup,
+      baseline: row.previousValue,
+      holding: {
+        id: row.assetId, name: row.name, symbol: row.symbol, value: Math.max(0, row.valueCny),
+        pnl: row.dayPnlCny, pct: row.dayPnlPct,
+        status: row.dayPnlCny != null || row.reportQuoteStatus === 'market-closed' ? row.reportQuoteStatus
+          : row.reportQty === 0 && !row.dailyActivity ? 'next-session' as const : row.cls === 'FUND' ? 'waiting-nav' as const : 'missing' as const,
+        closed: Math.abs(row.qty) <= 1e-9,
+      },
+    })),
+    ...staticRows.flatMap((row) => row.assetId && row.strategyStatus ? [{
+      group: row.strategyGroup,
+      baseline: row.strategyStatus === 'cash' ? row.valueCny : null,
+      holding: {
+        id: row.assetId, name: row.name, symbol: row.symbol, value: Math.max(0, row.valueCny),
+        pnl: row.strategyStatus === 'cash' ? 0 : null, pct: null, status: row.strategyStatus, closed: false,
+      },
+    }] : []),
+  ], totalPnl), [rows, staticRows, totalPnl])
 
   const { chartData, residual, selectedPoints } = useMemo(() => {
     const curveHoldings: CurveHolding[] = rows.map((holding) => ({
@@ -336,9 +334,14 @@ export function WatchClient({
       trades: holding.dailyActivity?.trades,
     }))
     const holdingBySymbol = new Map(rows.map((row) => [row.symbol, row]))
-    const activeSeries = [...seriesMap].filter(([symbol, series]) => {
-      const holding = holdingBySymbol.get(symbol)
-      return holding && holding.dayPnlCny != null && seriesTradingDate(series, holding.currency, holding.cls) === report?.date
+    const activeSeries = rows.flatMap((holding) => {
+      const series = seriesMap.get(holding.quoteSymbol)
+      const last = series?.points.at(-1)
+      const seriesDay = last && isSgeGoldSymbol(holding.quoteSymbol)
+        ? sgeSessionDate(new Date(last.t))
+        : seriesTradingDate(series, holding.currency, holding.cls)
+      return series && holding.dayPnlCny != null && seriesDay === report?.date
+        ? [[holding.symbol, series] as const] : []
     })
     const activeSymbols = new Set(activeSeries.map(([symbol]) => symbol))
     const curveSeries = new Map(
@@ -508,7 +511,7 @@ export function WatchClient({
         </div>
       </section>
 
-      <StrategyGroups {...strategyGroups} requestedGroup={searchParams.get('group')} />
+      <StrategyGroups {...strategyGroups} date={report?.date} requestedGroup={searchParams.get('group')} />
 
       <Panel
         title="实时估值"

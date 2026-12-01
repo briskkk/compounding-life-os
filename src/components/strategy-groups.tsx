@@ -3,7 +3,7 @@
 import { useState, type CSSProperties } from 'react'
 import Link from 'next/link'
 import type { StrategyDayGroup, StrategyDayStatus } from '@/lib/engine/strategy-groups'
-import { fmtCNY, fmtDateTime, fmtPct, toneOf } from '@/lib/format'
+import { fmtCNY, fmtPct, toneOf } from '@/lib/format'
 
 type Rectangle = { x: number; y: number; width: number; height: number }
 type Tile = { group: StrategyDayGroup; rect: Rectangle }
@@ -42,7 +42,8 @@ const labels: Record<StrategyDayStatus, string> = {
   manual: '手动估值',
   'waiting-nav': '待净值',
   missing: '行情未覆盖',
-  'next-session': '次日场次',
+  'market-closed': '休市沿用前收',
+  'next-session': '当日无持仓',
 }
 
 function dailyPct(value: number | null) {
@@ -63,11 +64,11 @@ function groupNotes(group: StrategyDayGroup) {
   ].filter(Boolean).join(' · ')
 }
 
-export function StrategyGroups({ date, updatedAt, groups, total, requestedGroup }: {
-  date: string
-  updatedAt: string | null
+export function StrategyGroups({ date, groups, total, unallocatedPnl, requestedGroup }: {
+  date?: string
   groups: StrategyDayGroup[]
   total: number
+  unallocatedPnl: number | null
   requestedGroup: string | null
 }) {
   const [choice, setChoice] = useState({ requestedGroup, selection: requestedGroup })
@@ -92,9 +93,7 @@ export function StrategyGroups({ date, updatedAt, groups, total, requestedGroup 
       <header className="strategy-header">
         <div>
           <h2 id="strategy-heading">分组当日表现</h2>
-          <p className="strategy-meta"><time dateTime={date}>{date}</time> 北京归属日
-            {updatedAt && <><span> · </span><span>最新行情 {fmtDateTime(updatedAt).slice(11)}</span></>}
-          </p>
+          {date && <p className="strategy-meta">市场交易日 <time dateTime={date} data-testid="strategy-trading-day">{date}</time></p>}
         </div>
         <div className="strategy-actions">
           <Link href="/positions?view=composition">查看组合配置</Link>
@@ -183,6 +182,9 @@ export function StrategyGroups({ date, updatedAt, groups, total, requestedGroup 
               </div>
             </section>
           </div>
+          {unallocatedPnl != null && Math.abs(unallocatedPnl) >= 0.01 && (
+            <p className="strategy-meta">组合盈亏与分组贡献差额 <strong className="num">{fmtCNY(unallocatedPnl, { sign: true })}</strong></p>
+          )}
 
           <div id="strategy-day-detail" hidden={!selected}>
             {selected && (
@@ -194,8 +196,8 @@ export function StrategyGroups({ date, updatedAt, groups, total, requestedGroup 
                   </div>
                   <div className="strategy-actions">
                     {selected.holdings.some(({ closed }) => !closed) && <>
-                      <Link prefetch={false} href={`/review/groups?scope=${encodeURIComponent(`strategy:${selected.name}`)}`}>分组复盘</Link>
-                      <Link prefetch={false} href={`/review/returns?scope=${encodeURIComponent(`strategy:${selected.name}`)}#history-calendar`}>收益日历</Link>
+                      <Link prefetch={false} href={`/review/groups?scope=${encodeURIComponent(`strategy:${selected.name}`)}${date ? `&month=${date.slice(0, 7)}` : ''}`}>分组复盘</Link>
+                      <Link prefetch={false} href={`/review/returns?scope=${encodeURIComponent(`strategy:${selected.name}`)}${date ? `&month=${date.slice(0, 7)}` : ''}#history-calendar`}>收益日历</Link>
                     </>}
                     <button type="button" onClick={() => {
                       setChoice({ requestedGroup, selection: null })

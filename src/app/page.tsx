@@ -16,7 +16,6 @@ import { mergePositionsByAsset } from '@/lib/engine/merge'
 import type { AssetClass } from '@/lib/engine/types'
 import type { ReviewPeriod } from '@/lib/engine/review'
 import { compactRecentSeries } from '@/lib/engine/series-sampling'
-import { attributionDateKey } from '@/lib/engine/portfolio-day'
 import { dateKeyAt } from '@/lib/engine/watch-market'
 import { buildOverviewTasks, type OverviewTask } from '@/lib/engine/overview-tasks'
 import type { InvestmentPlanInput, InvestmentPlanBuy } from '@/lib/engine/investment-plan'
@@ -412,14 +411,10 @@ function InvestmentOverview({ d, period }: { d: DashboardData; period: ReviewPer
     if (d.review.valuationGapCount > 0) {
       return { warning: true, label: `${d.review.valuationGapCount} 项数据待更新` }
     }
-    // 估值日与行情日都折算成北京归属日再比较（ADR-027），避免跨时区差一天误报
     const heldAssets = [...new Map(valuationRows.map((position) => [position.asset.symbol, position.asset])).values()]
     const quoteDates = heldAssets
-      .map((asset) => attributionDateKey(
-        { symbol: asset.symbol, currency: asset.currency, cls: asset.cls },
-        d.state.quotes.get(asset.symbol)?.tradingDate,
-      ))
-      .filter((value): value is string => Boolean(value))
+      .map((asset) => d.state.quotes.get(asset.symbol)?.tradingDate)
+      .filter((value): value is string => Boolean(value && value <= dateKeyAt(new Date())))
       .sort()
     const newestQuoteDate = quoteDates.length > 0 ? quoteDates[quoteDates.length - 1] : null
     if (newestQuoteDate && latestValuationDate && latestValuationDate < newestQuoteDate) {
@@ -475,10 +470,11 @@ function InvestmentOverview({ d, period }: { d: DashboardData; period: ReviewPer
                 <strong className="num">{money(performance.netFlow, true)}</strong>
               </div>
             </div>
-            <div className="overview-book-day" data-testid="overview-today-pnl" data-amount={d.marketDayPnl.toFixed(2)}>
+            <div className="overview-book-day" data-testid="overview-today-pnl" data-amount={d.marketDayPnl?.toFixed(2)}>
               <ScopeLabel scope="MARKET_DAY_PNL" />
-              <strong className={cx('num', d.marketDayPnl > 0 && 'text-up', d.marketDayPnl < 0 && 'text-down')}>
-                {fmtCNY(d.marketDayPnl, { sign: true })} · {fmtPct(d.marketDayPnlPct, { sign: true })}
+              {d.marketDay && <time className="num" dateTime={d.marketDay}>{d.marketDay}</time>}
+              <strong className={cx('num', (d.marketDayPnl ?? 0) > 0 && 'text-up', (d.marketDayPnl ?? 0) < 0 && 'text-down')}>
+                {money(d.marketDayPnl, true)} · {fmtPct(d.marketDayPnlPct, { sign: true })}
               </strong>
               <Link href="/watch">看盘 →</Link>
             </div>
@@ -523,7 +519,7 @@ function InvestmentOverview({ d, period }: { d: DashboardData; period: ReviewPer
       </section>
 
       <OverviewInvestmentAccounts dashboard={d} />
-      <OverviewAnnualReturns series={d.series} />
+      <OverviewAnnualReturns series={d.investmentSeries} />
 
       <div className="overview-secondary-grid">
         <div className="overview-compact-panel">

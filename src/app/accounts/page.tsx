@@ -17,9 +17,9 @@ import { isPortfolioAssetClass } from '@/lib/asset-classification'
 import { buildCashCalendar, type CashCalendarEvent } from '@/lib/engine/cash-calendar'
 import { CashPlanForm, DeleteCashPlanButton } from '@/components/cash-plan-form'
 import { TableScroll } from '@/components/table-scroll'
-import { livePreviousClose } from '@/lib/engine/portfolio-day'
 import { investmentPlanMatchesBuy, type InvestmentPlanInput } from '@/lib/engine/investment-plan'
 import { dateKeyAt } from '@/lib/engine/watch-market'
+import { loadTradingDayPositions } from '@/lib/services/trading-day-positions'
 import { HashOpenDetails } from '@/components/hash-open-details'
 import { AssetDomainNav } from '@/components/asset-domain-nav'
 import { RecordDomainNav } from '@/components/record-domain-nav'
@@ -203,20 +203,11 @@ export default async function AccountsPage({
     }
   }
 
-  const summaryByAccount = new Map(accounts.map((account) => {
-    const positions = positionsByAccount.get(account.id) ?? []
-    return [account.id, summarizeAccountPositions(positions, (symbol) => {
-      const quote = state.quotes.get(symbol)
-      const asset = state.assets.find((item) => item.symbol === symbol)
-      // 归属口径统一按北京日（与总览/看盘/日历同源，ADR-027）：美股美东 D 日计入北京 D+1
-      return livePreviousClose({
-        asset: { symbol, currency: asset?.currency, cls: asset?.cls },
-        exchangeTradingDate: quote?.tradingDate,
-        prevClose: quote?.prevCloseCny,
-        now,
-      })
-    })]
-  }))
+  const session = activeView === 'overview' ? await loadTradingDayPositions(state, now) : null
+  const summaryByAccount = new Map(accounts.map((account) => [
+    account.id,
+    summarizeAccountPositions(positionsByAccount.get(account.id) ?? []),
+  ]))
   const cashAccountIds = new Set(
     state.valued.filter((position) => position.asset.cls === 'CASH' && Math.abs(position.value) > 1e-9).map((position) => position.accountId),
   )
@@ -228,8 +219,7 @@ export default async function AccountsPage({
   )).map((account) => account.id))
   const totalAssets = [...summaryByAccount.values()].reduce((sum, summary) => sum + summary.valueCny, 0)
   const totalCash = [...summaryByAccount.values()].reduce((sum, summary) => sum + summary.cashCny, 0)
-  const dayPnlValues = [...summaryByAccount.values()].map((summary) => summary.dayPnlCny).filter((value): value is number => value != null)
-  const totalDayPnl = dayPnlValues.reduce((sum, value) => sum + value, 0)
+  const marketDay = session?.report
   const unsettledAccounts = accounts.filter((account) => (
     (account.type === 'BROKERAGE' || account.type === 'FUND') && !account.settlementAccountId
   ))
@@ -378,9 +368,9 @@ export default async function AccountsPage({
         <>
           <div className="metric-band">
             <Stat
-              label="今日盈亏"
-              value={<span data-testid="accounts-today-pnl" data-amount={totalDayPnl.toFixed(2)}><DeltaAmount value={totalDayPnl} /></span>}
-              hint="仅汇总交易日属于北京时间今日的行情资产"
+              label="组合当日盈亏"
+              value={<span data-testid="accounts-today-pnl" data-amount={marketDay?.dailyAmount?.toFixed(2)}><DeltaAmount value={marketDay?.dailyAmount ?? null} /></span>}
+              hint={marketDay ? `市场交易日 ${marketDay.date}` : undefined}
             />
             <Stat label="现金余额" value={<span className="text-accent">{fmtCNY(totalCash)}</span>} sub={<span className="text-ink-dim">占资产 {fmtPct(totalAssets > 0 ? totalCash / totalAssets : null)}</span>} />
             <Stat
@@ -408,7 +398,7 @@ export default async function AccountsPage({
                         <th className="px-2 py-2.5 font-normal">角色</th>
                         <th className="px-2 py-2.5 text-right font-normal">持仓</th>
                         <th className="px-2 py-2.5 text-right font-normal">资产市值</th>
-                        <th className="px-2 py-2.5 text-right font-normal">今日盈亏</th>
+                        <th className="px-2 py-2.5 text-right font-normal">交易日盈亏</th>
                         <th className="px-2 py-2.5 text-right font-normal">现金</th>
                         <th className="px-4 py-2.5 font-normal">资金结算</th>
                       </tr>
@@ -441,7 +431,7 @@ export default async function AccountsPage({
                                 <div className="text-[12px] text-ink-faint">≈ {fmtMoney(original, account.currency)}</div>
                               )}
                             </td>
-                            <td className="px-2 py-3 text-right"><DeltaAmount value={summary.dayPnlCny} /></td>
+                            <td className="px-2 py-3 text-right"><DeltaAmount value={session?.byAccount.get(account.id) ?? null} /></td>
                             <td className="num px-2 py-3 text-right text-ink-dim">{summary.cashCny > 0 ? fmtCNY(summary.cashCny) : '—'}</td>
                             <td className="px-4 py-3 text-ink-dim">
                               {account.settlementAccount ? (

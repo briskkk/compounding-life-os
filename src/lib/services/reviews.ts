@@ -1,17 +1,18 @@
 import type { PrismaClient } from '@prisma/client'
 import { auditedTransaction, recordAudit } from '@/lib/audit'
 import type { FamilyCtx } from '@/lib/scoped'
-import { getReviewPageData } from '@/lib/review-data'
+import { getReviewPageData, type ReviewPageData } from '@/lib/review-data'
 import type { PortfolioReviewInputData } from '@/lib/schemas'
 
 export async function savePortfolioReviewRecord(
   db: PrismaClient,
   ctx: FamilyCtx,
   data: PortfolioReviewInputData,
+  currentEvidence?: ReviewPageData,
 ): Promise<{ id: string; status: 'DRAFT' | 'COMPLETED'; updatedAt: string }> {
   const startDate = new Date(`${data.startDate}T00:00:00Z`)
   const endDate = new Date(`${data.endDate}T00:00:00Z`)
-  const evidence = await getReviewPageData({
+  const evidence = currentEvidence ?? await getReviewPageData({
     period: data.period,
     benchmark: data.benchmarkSymbol,
     month: data.period === 'THIS_MONTH' ? data.startDate.slice(0, 7) : undefined,
@@ -22,6 +23,7 @@ export async function savePortfolioReviewRecord(
   }
   const result = evidence.result
   const metricsSnapshot = JSON.stringify({
+    dateBasis: 'market',
     amount: result.performance.amount,
     pct: result.performance.pct,
     mwrPct: result.performance.curve.at(-1)?.mwrPct ?? null,

@@ -64,7 +64,12 @@ const median = (values: number[]): number | null => {
 }
 
 /** 从主腿重建每个资产的买卖序列，切分“数量 0 → 正 → 0”完整持仓段。 */
-export function holdingSegments(txs: LedgerTx[], startDate: string, endDate: string): HoldingSegment[] {
+export function holdingSegments(
+  txs: LedgerTx[],
+  startDate: string,
+  endDate: string,
+  tradingDateOf: (tx: LedgerTx) => string = (tx) => tx.occurredAt.toISOString().slice(0, 10),
+): HoldingSegment[] {
   // 按资产分组后按时间重放数量；把数量从 0 变正的买入记为新段开始，
   // 到数量回到 0 的卖出记段结束。段内金额按主腿原币累计。
   const byAsset = new Map<string, LedgerTx[]>()
@@ -87,8 +92,8 @@ export function holdingSegments(txs: LedgerTx[], startDate: string, endDate: str
     let dividendAmount = 0
     const pushClose = (close: LedgerTx, qty: number) => {
       if (!open) return
-      const openKey = open.occurredAt.toISOString().slice(0, 10)
-      const closeKey = close.occurredAt.toISOString().slice(0, 10)
+      const openKey = tradingDateOf(open)
+      const closeKey = tradingDateOf(close)
       if (openKey >= startDate && closeKey <= endDate && qty <= 1e-9) {
         segments.push({
           assetId,
@@ -96,7 +101,7 @@ export function holdingSegments(txs: LedgerTx[], startDate: string, endDate: str
           symbol: '',
           openDate: openKey,
           closeDate: closeKey,
-          days: Math.max(1, Math.round((close.occurredAt.getTime() - open.occurredAt.getTime()) / DAY) + 1),
+          days: Math.max(1, (Date.parse(closeKey) - Date.parse(openKey)) / DAY + 1),
           buyAmount: roundMoney(buyAmount),
           sellAmount: roundMoney(sellAmount),
           dividendAmount: roundMoney(dividendAmount),
@@ -189,10 +194,11 @@ export interface BehaviorInput {
   averageCapital: number | null
   /** 交易费用合计（CNY，不含与主腿同列的 fee 之外的重复计费） */
   tradingFees: number
+  tradingDateOf?: (tx: LedgerTx) => string
 }
 
 export function behaviorSummary(input: BehaviorInput): BehaviorSummary {
-  const segments = holdingSegments(input.txs, input.startDate, input.endDate)
+  const segments = holdingSegments(input.txs, input.startDate, input.endDate, input.tradingDateOf)
   const asymmetry = holdingAsymmetry(segments)
   const sells = sellOutcomes(input.events)
   const buys = input.events.filter((e) => e.action === '建仓' || e.action === '加仓')

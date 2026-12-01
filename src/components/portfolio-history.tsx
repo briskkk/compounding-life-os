@@ -66,7 +66,7 @@ export function PortfolioHistory({
   // 用户偏好：默认收益区间（设置页可配置；非法值回落到 THIS_MONTH）
   const initialPresetKey = performancePresetOf(initialPreset) ?? 'THIS_MONTH'
   const [preset, setPreset] = useState<PerformancePreset>(initialPresetKey)
-  const [selectedMonth, setSelectedMonth] = useState(initialMonth && initialMonth < todayKey.slice(0, 7) ? initialMonth : null)
+  const [selectedMonth, setSelectedMonth] = useState(initialMonth && initialMonth !== dateKeyAt(reportingNow).slice(0, 7) ? initialMonth : null)
   const [chartTab, setChartTab] = useState<ChartTab>('RETURN')
   const [customOpen, setCustomOpen] = useState(false)
   const [draftStart, setDraftStart] = useState(initialCustomRange.startDate)

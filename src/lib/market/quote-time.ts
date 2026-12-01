@@ -1,4 +1,6 @@
 import type { QuoteFreshness } from './provider'
+import { sgeSessionDate } from '@/lib/engine/sge-session'
+import { exchangeCloseMinutes, publishedExchangeClosure } from '@/lib/engine/exchange-calendar'
 
 type ExchangeMarket = 'CN_A' | 'HK' | 'US' | 'FUND' | 'INDEX' | 'SGE' | 'OTHER'
 
@@ -58,6 +60,15 @@ export function exchangeTimeToIso(raw: string, market: ExchangeMarket): string |
   return parts && timeZone ? zonedLocalToIso(parts, timeZone) : null
 }
 
+export function exchangeBarAfterClose(market: ExchangeMarket, day: string, now: Date): boolean {
+  const minutes = exchangeCloseMinutes(market, day)
+  if (minutes == null) return true
+  const hour = String(Math.floor(minutes / 60)).padStart(2, '0')
+  const minute = String(minutes % 60).padStart(2, '0')
+  const close = exchangeTimeToIso(`${day}T${hour}:${minute}:00`, market)
+  return close != null && Date.parse(close) <= now.getTime()
+}
+
 /**
  * 只在可证明时标为 LIVE：交易时段内数据不超过 15 分钟；15–30 分钟标为 DELAYED。
  * 休市时的最近收盘价标为 CLOSED；交易时段仍停留在旧日或超过 30 分钟则标为 STALE。
@@ -86,23 +97,19 @@ export function marketQuoteFreshness(
   const minutes = Number(parts.hour) * 60 + Number(parts.minute)
   const weekday = parts.weekday !== 'Sat' && parts.weekday !== 'Sun'
   const morning = minutes >= 9 * 60 + 30 && minutes < 11 * 60 + 30
-  const afternoonEnd = market === 'CN_A' || market === 'INDEX' ? 15 * 60 : 16 * 60
+  const afternoonEnd = exchangeCloseMinutes(market, today) ?? 16 * 60
   const afternoon = minutes >= 13 * 60 && minutes < afternoonEnd
-  // 上金所 Au99.99：日盘 9:00–11:30、13:30–15:30；夜盘 20:00 至次日 02:30。
-  const sgeDay = weekday && (
-    (minutes >= 9 * 60 && minutes < 11 * 60 + 30)
-    || (minutes >= 13 * 60 + 30 && minutes < 15 * 60 + 30)
-  )
-  const sgeEvening = parts.weekday !== 'Sat' && minutes >= 20 * 60
-  const sgeAfterMidnight = minutes < 2 * 60 + 30 && parts.weekday !== 'Sun'
+  const sessionDate = market === 'SGE' ? sgeSessionDate(receivedAt) : today
+  // Au99.99 日市连续交易 09:00–15:30，夜市 20:00–02:30。
+  const sgeHours = minutes >= 20 * 60 || minutes < 150 || (minutes >= 9 * 60 && minutes < 15 * 60 + 30)
   const tradingHours = market === 'SGE'
-    ? sgeDay || sgeEvening || sgeAfterMidnight
-    : weekday && (market === 'US'
-      ? minutes >= 9 * 60 + 30 && minutes < 16 * 60
-      : morning || afternoon)
+    ? sessionDate != null && sgeHours
+    : weekday && !publishedExchangeClosure(market, today) && (market === 'US'
+      ? minutes >= 9 * 60 + 30 && minutes < afternoonEnd
+      : (morning && minutes < afternoonEnd) || afternoon)
 
   if (!tradingHours) return 'CLOSED'
-  if (tradingDate !== today) return 'STALE'
+  if (tradingDate !== sessionDate) return 'STALE'
   const ageMs = receivedAt.getTime() - new Date(asOf).getTime()
   if (ageMs >= 0 && ageMs <= 15 * 60_000) return 'LIVE'
   if (ageMs > 15 * 60_000 && ageMs <= 30 * 60_000) return 'DELAYED'

@@ -2,11 +2,14 @@
 // 仅导出「有效外部流水」：不含已冲正行、不含内部结算腿（重新导入时勾选现金结算即可重建）
 import { TX_TYPE_LABEL } from './labels'
 import type { TxType } from './engine/types'
+import { isUSShareAsset } from './engine/trade-time'
+import { dateKeyAt } from './engine/watch-market'
 
 export interface ExportTxRow {
   occurredAt: Date
   accountName: string
   symbol: string
+  cls?: string
   type: TxType
   quantity: number | null
   price: number | null
@@ -18,8 +21,8 @@ export interface ExportTxRow {
 export const TX_CSV_HEADERS = ['日期', '账户', '代码', '类型', '数量', '单价', '金额', '费用', '备注']
 
 export function txToCsvRecord(t: ExportTxRow): Record<string, string> {
-  const date = t.occurredAt
-  const ymd = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  const us = t.cls != null && isUSShareAsset({ symbol: t.symbol, cls: t.cls })
+  const ymd = dateKeyAt(t.occurredAt, us ? 'America/New_York' : 'Asia/Shanghai')
   return {
     日期: ymd,
     账户: t.accountName,

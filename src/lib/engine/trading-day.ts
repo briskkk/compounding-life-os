@@ -4,6 +4,10 @@ import type { LedgerTx } from './ledger'
 import { portfolioDayOffset } from './portfolio-day'
 import type { AssetInfo } from './types'
 import { dateKeyAt } from './watch-market'
+import { assetTracksGoldBenchmark } from '@/lib/market/gold'
+import { sgeSessionDate } from './sge-session'
+import { publishedExchangeClosure } from './exchange-calendar'
+import { defaultTransactionDate, isAShareAsset, isUSShareAsset } from './trade-time'
 
 export const REPORT_DAY_MS = 86_400_000
 
@@ -21,6 +25,21 @@ export function tradingDayCutoff(day: string): Date {
 
 type DatedTx = Pick<LedgerTx, 'type' | 'occurredAt' | 'navDate' | 'navSource'>
 
+export function tradingDayTransactionIsVisible(
+  tx: DatedTx,
+  asset: Pick<AssetInfo, 'symbol' | 'cls'>,
+  now: Date,
+): boolean {
+  if (tx.occurredAt <= now) return true
+  if (tx.type !== 'BUY' && tx.type !== 'SELL') return false
+  const us = isUSShareAsset(asset)
+  if (!us && !isAShareAsset(asset) && asset.cls !== 'FUND') return false
+  const zone = us ? 'America/New_York' : 'Asia/Shanghai'
+  const day = dateKeyAt(now, zone)
+  // A date-only trade is recorded as already made. The default hour is a ledger placeholder.
+  return tx.occurredAt.getTime() === defaultTransactionDate(day, asset).getTime()
+}
+
 export function tradingDayOf(
   tx: DatedTx,
   asset: Pick<AssetInfo, 'symbol' | 'cls' | 'manual'>,
@@ -31,6 +50,9 @@ export function tradingDayOf(
   }
   if (asset.cls === 'FUND' && tx.navDate && tx.navSource !== 'PENDING' && (tx.type === 'BUY' || tx.type === 'SELL')) {
     return dateKeyAt(tx.navDate)
+  }
+  if (assetTracksGoldBenchmark(asset) && ['BUY', 'SELL', 'DIVIDEND', 'INTEREST', 'FEE'].includes(tx.type)) {
+    return sgeSessionDate(tx.occurredAt) ?? dateKeyAt(tx.occurredAt)
   }
   return dateKeyAt(tx.occurredAt, !asset.manual && portfolioDayOffset(asset) === 1 ? 'America/New_York' : 'Asia/Shanghai')
 }
@@ -44,9 +66,11 @@ export function tradingDayLedger(txs: LedgerTx[], assets: AssetInfo[], now: Date
     const asset = byAsset.get(tx.assetId)
     if (!asset || tx.voidedAt || tx.type === 'REVERSAL') return []
     const main = tx.settleOfId ? byId.get(tx.settleOfId) : undefined
-    // Future cash legs from already recorded redemptions are needed to derive receivables.
-    if (tx.occurredAt > now && !(main?.type === 'SELL' && main.occurredAt <= now && !main.voidedAt)) return []
     const mainAsset = main && byAsset.get(main.assetId)
+    const mainVisible = main && mainAsset && !main.voidedAt && tradingDayTransactionIsVisible(main, mainAsset, now)
+    // Future redemption cash legs are needed to derive receivables.
+    if (!tradingDayTransactionIsVisible(tx, asset, now) && !(mainVisible
+      && (main.type === 'SELL' || main.occurredAt.getTime() === tx.occurredAt.getTime()))) return []
     const day = tradingDayOf(tx, asset, main && mainAsset ? { tx: main, asset: mainAsset } : undefined)
     const index = ordinal.get(day) ?? 0
     ordinal.set(day, index + 1)
@@ -61,7 +85,8 @@ export function tradingMarketClosed(asset: Pick<AssetInfo, 'symbol' | 'cls'>, da
   if (weekday === 0 || weekday === 6) return true
   try {
     const market = parseSymbol(asset.symbol, asset.cls === 'FUND' ? 'FUND' : 'EXCHANGE').market
-    return (market === 'CN_A' || market === 'INDEX' || market === 'SGE' || asset.cls === 'FUND') && !isChinaFundTradingDay(date)
+    return publishedExchangeClosure(market, day)
+      || ((market === 'CN_A' || market === 'INDEX' || market === 'SGE' || asset.cls === 'FUND' || asset.cls === 'GOLD') && !isChinaFundTradingDay(date))
   } catch {
     return false
   }

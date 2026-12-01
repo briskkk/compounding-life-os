@@ -1,5 +1,6 @@
 // 账本折叠：交易流水是唯一事实源，持仓由流水重放推导
 import type { AssetClass, TxInput } from './types'
+import { beijingDayEnd } from './watch-market'
 
 /** 金额钳制：累加点统一保留 6 位小数，消除浮点累积漂移（分以下 4 位余量） */
 const MONEY_SCALE = 1e6
@@ -276,8 +277,4 @@ export function holdingsIndex(positions: Position[]): Record<string, { quantity:
   return map
 }
 
-function endOfDay(d: Date): Date {
-  const x = new Date(d)
-  x.setHours(23, 59, 59, 999)
-  return x
-}
+const endOfDay = beijingDayEnd

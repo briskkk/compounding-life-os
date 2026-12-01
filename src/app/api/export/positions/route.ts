@@ -1,3 +1,4 @@
+import { loadTradingDayPositions } from '@/lib/services/trading-day-positions'
 import type { NextRequest } from 'next/server'
 import { prisma } from '@/lib/db'
 import { scopedDb } from '@/lib/scoped'
@@ -21,6 +22,7 @@ export async function GET(req: NextRequest) {
     db.asset.findMany({ select: { id: true, tags: true } }),
   ])
   const exportedAt = new Date()
+  const session = await loadTradingDayPositions(state, exportedAt)
   const tags = new Map(assets.map((asset) => [asset.id, parseTags(asset.tags)]))
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]))
   const params = req.nextUrl.searchParams
@@ -28,7 +30,7 @@ export async function GET(req: NextRequest) {
     tag: params.get('tag') ?? undefined,
     cls: params.get('cls') ?? undefined,
     sort: params.get('sort') ?? undefined,
-  }, exportedAt)
+  }, exportedAt, session)
   const records = rows.map((row) => positionToCsvRecord(row, {
     accounts: [...(accountsByAsset.get(row.position.assetId) ?? [])].map((id) => accountNames.get(id) ?? '—'),
     tags: tags.get(row.position.assetId) ?? [],

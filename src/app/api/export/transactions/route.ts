@@ -28,6 +28,7 @@ export async function GET(req: NextRequest) {
       occurredAt: t.occurredAt,
       accountName: t.account.name,
       symbol: t.asset.symbol,
+      cls: t.asset.cls,
       type: t.type,
       quantity: t.quantity == null ? null : Number(t.quantity),
       price: t.price == null ? null : Number(t.price),

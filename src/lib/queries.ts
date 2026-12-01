@@ -17,7 +17,7 @@ import { aggregate, type Metrics } from './engine/metrics'
 import { portfolioMoments, type ClassWeights } from './engine/covariance'
 import { currentGoalCapital } from './engine/goal-scope'
 import { monthsBetween, projectFireScenarios, type FireProjectionInput, type FireProjectionResult } from './engine/projection'
-import { annualized, dailyNetFlows, twrSeries, xirr, xirrFlowsFromTxs } from './engine/attribution'
+import { annualized, dailyNetFlows, xirr, xirrFlowsFromTxs } from './engine/attribution'
 import { totalLiabilities, type LiabilityEntryInput } from './engine/liabilities'
 import { quoteSmartSWR, providerLabel, historySmart } from './market'
 import { cachedQuoteSWR } from './market/cache'
@@ -26,8 +26,7 @@ import { cnyRateFor, fxRateAtFactory, fxRatesForCurrenciesSWR } from './market/f
 import { eastmoneyFundProvider } from './market/eastmoney-fund'
 import type { AssetInfo, TxInput } from './engine/types'
 import { mergePositionsByAsset } from './engine/merge'
-import { dailyQuoteValuation, summarizeDailyPortfolio } from './engine/daily-pnl'
-import { dailyTradeActivities, hasDailyPositionActivity, isCurrentDailyTrade, positionsWithDailyActivity } from './engine/daily-trades'
+import { dailyTradeActivities, isCurrentDailyTrade, positionsWithDailyActivity } from './engine/daily-trades'
 import { attributionDateKey } from './engine/portfolio-day'
 import { buildSavingsOverview, type SavingsOverview } from './engine/savings'
 import type { QuoteData } from './market/provider'
@@ -38,8 +37,9 @@ import type { ValuationGap, ValuationStatus } from './engine/valuation-status'
 import { loadAssetPriceSeries, loadLatestPersistedQuotes, loadPriceSeries, priceAtFn, priceObservationAtFn } from './market/persist'
 import { computeWealthSeries } from './snapshots'
 import { fundConfirmationDate, isQdiiFund } from './engine/fund-order'
-import { buildAssetPerformanceSeries, type AssetNavPoint } from './engine/asset-performance'
-import { buildReviewResult, reconstructReviewPortfolioSeries, reviewRange, reviewRelevantAssetIds, type ReviewPeriod, type ReviewResult } from './engine/review'
+import { buildReviewResult, type ReviewPeriod, type ReviewResult } from './engine/review'
+import { performanceBetween, type PerformancePoint } from './engine/period-performance'
+import { latestTradingDayReturn, loadTradingDayInputs, tradingDayReviewInputs } from './services/trading-day-performance'
 import { buildDataSettlementState, type DataSettlementState } from './engine/data-settlement'
 import type { LiveDayReturn } from './engine/returns-calendar'
 import { observeLivePortfolio } from './engine/live-portfolio'
@@ -406,7 +406,9 @@ export interface DashboardData {
   familyName: string
   state: EngineState
   series: SeriesPoint[]
-  marketDayPnl: number
+  investmentSeries: PerformancePoint[]
+  marketDay: string | null
+  marketDayPnl: number | null
   marketDayPnlPct: number | null
   delta30d: number | null
   attribution: Attribution
@@ -639,98 +641,6 @@ export async function getWatchData(ctxOverride?: FamilyCtx): Promise<WatchData |
   }
 }
 
-function dashboardNavPoints(
-  symbol: string,
-  priceMap: Awaited<ReturnType<typeof loadPriceSeries>>,
-): AssetNavPoint[] {
-  const series = priceMap.get(symbol)
-  if (!series) return []
-  return series.times.map((_, index) => ({
-    date: series.valuationDates[index],
-    nav: series.closes[index],
-    source: series.sources[index],
-  }))
-}
-
-async function loadDashboardReview(
-  state: EngineState,
-  series: SeriesPoint[],
-  period: ReviewPeriod,
-): Promise<ReviewResult> {
-  const range = reviewRange(period)
-  const relevantAssetIds = reviewRelevantAssetIds(state.ledgerTxs, range.startDate, range.endDate)
-  // 早已清仓、期内无流水且无在途的历史资产对当期复盘无贡献。
-  const reviewAssets = state.assets.filter((asset) => (
-    isInvestableAsset(asset)
-    && relevantAssetIds.has(asset.id)
-  ))
-  const assetIds = new Set(reviewAssets.map((asset) => asset.id))
-  const transactions = state.ledgerTxs.filter((tx) => assetIds.has(tx.assetId))
-  const [priceMap, rateAt] = await Promise.all([
-    loadAssetPriceSeries(prisma, reviewAssets),
-    fxRateAtFactory(prisma, reviewAssets.map((asset) => asset.currency)),
-  ])
-  const reviewTodayKey = dateKeyAt(new Date())
-  const assets = reviewAssets.map((asset) => {
-    const prices = dashboardNavPoints(asset.symbol, priceMap)
-    const liveQuote = state.quotes.get(asset.symbol)
-    if (liveQuote && asset.cls !== 'CASH') {
-      const liveDate = attributionDateKey(
-        { symbol: asset.symbol, currency: asset.currency, cls: asset.cls },
-        liveQuote.tradingDate || dateKeyAt(new Date(liveQuote.asOf)),
-      )
-      // 正在进行、归属明天的场次不写进已结算复盘序列（与看盘同规则）
-      if (liveDate && liveDate <= reviewTodayKey) {
-        const point = { date: liveDate, nav: liveQuote.price, source: liveQuote.source }
-        const index = prices.findIndex((item) => item.date === liveDate)
-        if (index >= 0) prices[index] = point
-        else prices.push(point)
-      }
-    }
-    prices.sort((a, b) => a.date.localeCompare(b.date))
-    return {
-      assetId: asset.id,
-      name: asset.name,
-      symbol: asset.symbol,
-      cls: asset.cls,
-      style: null,
-      currency: asset.currency,
-      series: buildAssetPerformanceSeries({
-        asset,
-        transactions,
-        prices,
-        to: new Date(`${range.endDate}T23:59:59Z`),
-        currencyRate: (date) => rateAt(asset.currency, date),
-      }),
-    }
-  })
-
-  const portfolioSeries = reconstructReviewPortfolioSeries({
-    series: series.map((point) => ({
-      date: point.date,
-      netWorth: point.investable,
-      contributions: point.contributions,
-      valuationStatus: point.valuationStatus,
-      valuationCoverage: point.valuationCoverage,
-      latestValuationDate: point.latestValuationDate,
-      valuationGaps: point.valuationGaps,
-    })),
-    assets,
-    transactions,
-    rateAt: (currency, date) => rateAt(currency, date),
-  })
-
-  return buildReviewResult({
-    portfolioSeries,
-    assets,
-    transactions,
-    startDate: range.startDate,
-    endDate: range.endDate,
-    label: range.label,
-    rateAt: (currency, date) => rateAt(currency, date),
-  })
-}
-
 export async function getDashboard(period: ReviewPeriod = 'THIS_MONTH'): Promise<DashboardData | null> {
   const ctx = await getSession()
   if (!ctx) return null
@@ -779,25 +689,32 @@ export async function getDashboard(period: ReviewPeriod = 'THIS_MONTH'): Promise
   else series.push(livePoint)
 
   const ago30 = snaps.length > 30 ? Number(snaps[snaps.length - 30].netWorth) : null
-  const [goals, review] = await Promise.all([
-    loadGoals(ctx, state),
-    loadDashboardReview(state, series, period),
-  ])
+  const now = new Date()
+  const [goals, inputs] = await Promise.all([loadGoals(ctx, state), loadTradingDayInputs(state, now)])
+  const { range, portfolioSeries: investmentSeries, assets, transactions, rateAt } = tradingDayReviewInputs(inputs, period, now)
+  const review = buildReviewResult({
+    portfolioSeries: investmentSeries,
+    assets: assets.map((asset) => ({ ...asset, style: null })),
+    transactions,
+    startDate: range.startDate,
+    endDate: range.endDate,
+    label: range.label,
+    rateAt,
+  })
 
-  // 收益归因
-  const twr = twrSeries(
-    series.map((p) => ({ date: new Date(p.date), netWorth: p.investable })),
-    flows,
-  )
-  const lastTwr = twr.length > 0 ? twr[twr.length - 1].cumulative : null
-  const days = series.length > 1 ? (new Date(series[series.length - 1].date).getTime() - new Date(series[0].date).getTime()) / 86400000 : 0
-  const xirrValue = xirr(xirrFlowsFromTxs(portfolioTxs, currencyRate), state.investable, new Date())
+  const marketDay = latestTradingDayReturn(investmentSeries)
+  const end = marketDay?.date ?? investmentSeries.at(-1)?.date
+  const endpoint = investmentSeries.find((point) => point.date === end)
+  const performance = performanceBetween(investmentSeries, investmentSeries[0]?.date ?? '', end ?? '')
+  const days = performance.basisDate && end
+    ? (Date.parse(end) - Date.parse(performance.basisDate)) / 86400000
+    : 0
   const attribution: Attribution = {
-    contributions: Math.round(contributionsNow),
-    gain: Math.round(state.investable - contributionsNow),
-    twrCumulative: lastTwr,
-    twrAnnualized: lastTwr != null ? annualized(lastTwr, days) : null,
-    xirr: xirrValue,
+    contributions: Math.round(endpoint?.contributions ?? 0),
+    gain: Math.round((performance.endNetWorth ?? 0) - (endpoint?.contributions ?? 0)),
+    twrCumulative: performance.pct,
+    twrAnnualized: performance.pct != null ? annualized(performance.pct, days) : null,
+    xirr: xirr(xirrFlowsFromTxs(portfolioTxs.filter((tx) => tx.occurredAt <= now), rateAt), state.investable, now),
   }
 
   const nameBySymbol = new Map(state.assets.map((a) => [a.symbol, a.name]))
@@ -811,41 +728,15 @@ export async function getDashboard(period: ReviewPeriod = 'THIS_MONTH'): Promise
     asOf: q.asOf,
   }))
 
-  const mergedPositions = mergePositionsByAsset(
-    state.valued.filter((position) => isPortfolioAssetClass(position.asset.cls)),
-  ).filter(hasDailyPositionActivity)
-  const quoteBySymbol = new Map(quotes.map((q) => [q.symbol, {
-    ...q,
-    tradingDate: state.quotes.get(q.symbol)?.tradingDate ?? null,
-  }]))
-  const now = new Date()
-  const staticValueCny = mergedPositions
-    .filter((v) => v.asset.cls === 'CASH' || v.asset.cls === 'REAL_ESTATE' || (v.asset.manual && v.priceSource !== 'MARKET'))
-    .reduce((sum, v) => sum + v.value, 0)
-  const marketItems = mergedPositions
-    .filter((v) => v.asset.cls !== 'CASH' && v.asset.cls !== 'REAL_ESTATE' && (v.priceSource === 'MARKET' || !v.asset.manual))
-    .map((v) => {
-      const quote = quoteBySymbol.get(v.asset.symbol)
-      // 与看盘、收益日历共用同一判定，避免同一时刻两套「今日涨跌」（见 dailyQuoteValuation）
-      return dailyQuoteValuation({
-        quantity: v.quantity,
-        dailyActivity: v.dailyActivity,
-        quote: quote ? { price: quote.price, prevClose: quote.prevClose, tradingDate: quote.tradingDate } : null,
-        fallbackValueCny: v.value,
-        // 归属口径统一按北京日（ADR-027）：美股美东 D 日计入北京 D+1
-        asset: { symbol: v.asset.symbol, currency: v.asset.currency, cls: v.asset.cls },
-        now,
-      })
-    })
-  const marketDay = summarizeDailyPortfolio(marketItems, staticValueCny)
-
   return {
     ctx,
     familyName: family?.name ?? '家庭空间',
     state,
     series,
-    marketDayPnl: marketDay.pnlCny,
-    marketDayPnlPct: marketDay.pnlPct,
+    investmentSeries,
+    marketDay: marketDay?.date ?? null,
+    marketDayPnl: marketDay?.dailyAmount ?? null,
+    marketDayPnlPct: marketDay?.dailyPct ?? null,
     delta30d: ago30 != null ? state.netWorth - ago30 : null,
     attribution,
     goals,

@@ -12,7 +12,7 @@ import { estimateShares, fundConfirmationDate, fundNavDate, fundSettlementDate, 
 import { isFundPurchaseSuspended, purchaseFeeReference } from '@/lib/engine/fund-policy'
 import { cx, fmtDate, fmtMoney, fmtPrice, fmtQty } from '@/lib/format'
 import { transactionPayment } from '@/lib/engine/transaction-payment'
-import { defaultTransactionDate, isAShareAsset } from '@/lib/engine/trade-time'
+import { defaultTransactionDate, isAShareAsset, isUSShareAsset } from '@/lib/engine/trade-time'
 
 const NEEDS_QTY: TxType[] = ['BUY', 'SELL', 'TRANSFER_IN', 'TRANSFER_OUT']
 const NEEDS_PRICE: TxType[] = ['BUY', 'SELL']
@@ -342,6 +342,7 @@ export function TxForm({
               className={inputCls}
             />
             {selectedAsset && isAShareAsset(selectedAsset) && <span className="text-xs text-ink-faint">默认成交时间 10:00</span>}
+            {selectedAsset && isUSShareAsset(selectedAsset) && <span className="text-xs text-ink-faint">填写美东交易日 · 默认美东 12:00</span>}
           </Field>
           <Field label="类型">
             <select className={inputCls} value={type} onChange={(e) => switchType(e.target.value as TxType)}>

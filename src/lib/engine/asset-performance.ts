@@ -216,9 +216,8 @@ export function buildAssetPerformanceSeries({
       asset.cls,
     )) >= 0.005)
     const weekend = utcDate(date).getUTCDay() === 0 || utcDate(date).getUTCDay() === 6
-    const nextMarketDate = sortedPrices[priceIndex]?.date ?? null
     const hasFreshPrice = lastMarketDate === date
-    const confirmedClosed = market ? tradingMarketClosed(asset, date) : weekend || (nextMarketDate != null && nextMarketDate > date)
+    const confirmedClosed = market ? tradingMarketClosed(asset, date) : weekend
     const latestManualValuation = positions.reduce<Date | null>(
       (latest, position) => position.lastValuationAt && (!latest || position.lastValuationAt > latest)
         ? position.lastValuationAt
@@ -229,7 +228,9 @@ export function buildAssetPerformanceSeries({
     if (asset.cls === 'CASH' || (!quoteGold && (asset.manual || asset.cls === 'REAL_ESTATE' || asset.cls === 'GOLD'))) {
       valuationStatus = hasReturnEvent || hasCurrencyReturn ? 'SETTLED' : hasAssetFlow ? 'FLOW_ONLY' : 'NO_UPDATE'
     } else if (hasFreshPrice) {
-      valuationStatus = lastPriceStatus ?? 'SETTLED'
+      valuationStatus = pendingFundAmount > 0
+        ? Math.abs(quantity) > 1e-9 ? 'PARTIAL' : 'FLOW_ONLY'
+        : lastPriceStatus ?? 'SETTLED'
     } else if (hasReturnEvent || hasCurrencyReturn) {
       valuationStatus = 'PARTIAL'
     } else if (hasAssetFlow) {
@@ -239,7 +240,8 @@ export function buildAssetPerformanceSeries({
     } else {
       valuationStatus = 'NO_UPDATE'
     }
-    const valuationGaps: ValuationGap[] = !hasFreshPrice && (quoteGold || (!asset.manual && asset.cls !== 'CASH' && asset.cls !== 'REAL_ESTATE' && asset.cls !== 'GOLD'))
+    const valuationGaps: ValuationGap[] = (!hasFreshPrice || pendingFundAmount > 0)
+      && (quoteGold || (!asset.manual && asset.cls !== 'CASH' && asset.cls !== 'REAL_ESTATE' && asset.cls !== 'GOLD'))
       ? [{
           symbol: asset.symbol,
           name: asset.name,

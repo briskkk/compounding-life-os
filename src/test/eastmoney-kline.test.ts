@@ -23,7 +23,7 @@ describe('东财 K 线源', () => {
     expect(quote.prevClose).toBeCloseTo(784.93)
     expect(quote.kind).toBe('MARKET')
     expect(quote.source).toBe('EASTMONEY-KLINE')
-    expect(quote.tradingDate).toBe('2026-11-30')
+    expect(quote.tradingDate).toBe('2026-12-01')
     expect(quote.changePct).toBeCloseTo(779.99 / 784.93 - 1)
   })
 

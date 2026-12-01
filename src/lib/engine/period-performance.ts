@@ -32,6 +32,7 @@ export interface PerformanceCurvePoint {
   amount: number
   dailyPct: number | null
   dailyAmount: number | null
+  returnBaseNetWorth?: number
   /** 累计资金加权收益率（Modified Dietz 逐日链式，出入金按当日中点权重 0.5）。 */
   mwrPct: number
   netWorth: number
@@ -140,7 +141,8 @@ function emptyResult(label: string): PeriodPerformanceResult {
  * - 资金加权收益率 = 每日 Modified Dietz：(Vd − Vd-1 − Fd) / (Vd-1 + Fd × 0.5) 链式复利；
  *   流水按当日中午记账取权重 0.5，分母非正当日跳过并沿用前值，非收益观察日与 dailyPct 同样记空。
  *
- * 区间起日使用它之前最近一个快照作期初基准，避免把起日内的资金流误判为收益。
+ * 休市或缺价期间的资产差额留到下一观察日。资金流仍在各自日期计入，
+ * 因此独立区间、日历加总和收益率使用同一份可观测损益。
  */
 export function performanceBetween(
   series: PerformancePoint[],
@@ -167,7 +169,11 @@ export function performanceBetween(
   const baseIndex = points.findIndex((point) => point === base)
   const rangePoints = points.slice(baseIndex)
   const netFlow = end.contributions - base.contributions
-  const amount = end.netWorth - base.netWorth - netFlow
+  const anchor = points.slice(0, baseIndex + 1).findLast((point) => isReturnObservation(point.valuationStatus)) ?? points[0]
+  const baseNetWorth = anchor.netWorth + base.contributions - anchor.contributions
+  let observedValue = baseNetWorth
+  let cumulativeAmount = 0
+  let hasAmount = false
   let cumulativeFactor = 1
   let mwrCumulativeFactor = 1
   let validReturnPeriods = 0
@@ -178,7 +184,7 @@ export function performanceBetween(
     dailyPct: null,
     dailyAmount: null,
     mwrPct: 0,
-    netWorth: base.netWorth,
+    netWorth: baseNetWorth,
     valuationStatus: base.valuationStatus,
     valuationCoverage: base.valuationCoverage,
     latestValuationDate: base.latestValuationDate,
@@ -190,26 +196,33 @@ export function performanceBetween(
     const current = rangePoints[index]
     const flow = current.contributions - previous.contributions
     const observesReturn = isReturnObservation(current.valuationStatus)
-    const dailyAmount = observesReturn ? current.netWorth - previous.netWorth - flow : null
-    const dailyPct = dailyAmount != null && previous.netWorth > 0 ? dailyAmount / previous.netWorth : null
+    const returnBaseNetWorth = observedValue
+    const dailyAmount = observesReturn ? current.netWorth - returnBaseNetWorth - flow : null
+    const dailyPct = dailyAmount != null && returnBaseNetWorth > 0 ? dailyAmount / returnBaseNetWorth : null
     if (dailyPct != null && Number.isFinite(dailyPct)) {
       cumulativeFactor *= 1 + dailyPct
       validReturnPeriods += 1
     }
     // Modified Dietz：当日净出入金按日中点（权重 0.5）计入分母；分母非正当日跳过，沿用累计值。
-    const mwrDenominator = previous.netWorth + flow * 0.5
+    const mwrDenominator = returnBaseNetWorth + flow * 0.5
     const mwrDailyPct = dailyAmount != null && mwrDenominator > 0 ? dailyAmount / mwrDenominator : null
     if (mwrDailyPct != null && Number.isFinite(mwrDailyPct)) {
       mwrCumulativeFactor *= 1 + mwrDailyPct
     }
+    if (dailyAmount == null) {
+      observedValue += flow
+    } else {
+      observedValue = current.netWorth
+      cumulativeAmount += dailyAmount
+      hasAmount = true
+    }
     curve.push({
       date: current.date,
       pct: cumulativeFactor - 1,
-      amount: observesReturn
-        ? current.netWorth - base.netWorth - (current.contributions - base.contributions)
-        : curve.at(-1)?.amount ?? 0,
+      amount: cumulativeAmount,
       dailyPct: dailyPct != null && Number.isFinite(dailyPct) ? dailyPct : null,
       dailyAmount,
+      returnBaseNetWorth,
       mwrPct: mwrCumulativeFactor - 1,
       netWorth: current.netWorth,
       valuationStatus: current.valuationStatus,
@@ -221,13 +234,13 @@ export function performanceBetween(
 
   return {
     label,
-    amount: rangePoints.length === 1 ? 0 : validReturnPeriods > 0 ? curve.at(-1)?.amount ?? amount : null,
+    amount: rangePoints.length === 1 ? 0 : hasAmount ? cumulativeAmount : null,
     pct: rangePoints.length === 1 ? 0 : validReturnPeriods > 0 ? cumulativeFactor - 1 : null,
     basisDate: base.date,
     startDate: firstInRange?.date ?? base.date,
     endDate: end.date,
-    baseNetWorth: base.netWorth,
-    endNetWorth: end.netWorth,
+    baseNetWorth,
+    endNetWorth: observedValue,
     baseContributions: base.contributions,
     netFlow,
     curve,

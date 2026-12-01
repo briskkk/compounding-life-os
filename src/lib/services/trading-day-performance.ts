@@ -1,9 +1,10 @@
 import { isInvestableAsset } from '@/lib/asset-classification'
 import { prisma } from '@/lib/db'
-import type { AssetNavPoint } from '@/lib/engine/asset-performance'
+import { buildAssetPerformanceSeries, type AssetNavPoint } from '@/lib/engine/asset-performance'
 import { performanceBetween, type PerformancePoint } from '@/lib/engine/period-performance'
-import type { ValuationGap } from '@/lib/engine/valuation-status'
-import { REPORT_DAY_MS, tradingDayKey, tradingDayLedger, tradingDayStamp } from '@/lib/engine/trading-day'
+import { reviewRange, reviewRelevantAssetIds, type ReviewPeriod } from '@/lib/engine/review'
+import { isReturnObservation, type ValuationGap } from '@/lib/engine/valuation-status'
+import { REPORT_DAY_MS, tradingDayCutoff, tradingDayKey, tradingDayLedger, tradingDayStamp, tradingMarketClosed } from '@/lib/engine/trading-day'
 import { dateKeyAt } from '@/lib/engine/watch-market'
 import { fxRateAt, loadFxSeries } from '@/lib/market/fx'
 import { simulatedAllowed } from '@/lib/market'
@@ -12,8 +13,8 @@ import { assetTracksGoldBenchmark } from '@/lib/market/gold'
 import type { EngineState } from '@/lib/queries'
 import { computeWealthSeries } from '@/lib/snapshots'
 
-export async function loadTradingDayInputs(state: EngineState, now: Date) {
-  const assets = state.assets.filter(isInvestableAsset)
+export async function loadTradingDayInputs(state: EngineState, now: Date, assetId?: string) {
+  const assets = assetId == null ? state.assets.filter(isInvestableAsset) : state.assets.filter((asset) => asset.id === assetId)
   const marketAssets = assets.filter((asset) => asset.cls !== 'CASH' && (!asset.manual || assetTracksGoldBenchmark(asset)))
   const [prices, rates] = await Promise.all([
     loadAssetPriceSeries(prisma, marketAssets, 'market'),
@@ -36,7 +37,7 @@ export async function loadTradingDayInputs(state: EngineState, now: Date) {
       || (quote.kind === 'SIMULATED' && !simulatedAllowed())) continue
     const official = asset.cls === 'FUND' && quote.kind === 'OFFICIAL_NAV'
     const stored = storedAt(asset.symbol, new Date(tradingDayStamp(day)))
-    if ((!official && (day < recent || quote.freshness === 'STALE')) || stored?.valuationDate === day) continue
+    if ((!official && (day < recent || quote.freshness === 'STALE' || tradingMarketClosed(asset, day))) || stored?.valuationDate === day) continue
     updates.set(asset.symbol, { close: quote.price, valuationDate: day, source: quote.source, live: !official })
   }
   function observationAt(symbol: string, date: Date) {
@@ -61,7 +62,7 @@ export async function loadTradingDayInputs(state: EngineState, now: Date) {
 }
 
 export function tradingDayPortfolio(
-  { assets, ledger, rateAt, observationAt, today }: Awaited<ReturnType<typeof loadTradingDayInputs>>,
+  { assets, ledger, rateAt, observationAt, today }: Omit<Awaited<ReturnType<typeof loadTradingDayInputs>>, 'navPoints'>,
   recentDays?: number,
 ) {
   const assetIds = new Set(assets.map((asset) => asset.id))
@@ -95,7 +96,47 @@ export function tradingDayPortfolio(
 }
 
 export function latestTradingDayReturn(series: PerformancePoint[]) {
-  const last = [...series].reverse().find((point) => point.latestValuationDate === point.date || point.valuationStatus === 'SETTLED')
+  const last = series.findLast((point) => isReturnObservation(point.valuationStatus))
   if (!last) return null
   return performanceBetween(series, last.date, last.date).curve.find((point) => point.date === last.date) ?? null
+}
+
+export function currentTradingDayReturn(inputs: Awaited<ReturnType<typeof loadTradingDayInputs>>) {
+  const recent = tradingDayPortfolio(inputs, 14)
+  const report = latestTradingDayReturn(recent)
+  if (report?.dailyAmount != null && recent.some((point) => point.date < report.date && isReturnObservation(point.valuationStatus))) {
+    return report
+  }
+  return latestTradingDayReturn(tradingDayPortfolio(inputs))
+}
+
+export function tradingDayReviewInputs(
+  inputs: Awaited<ReturnType<typeof loadTradingDayInputs>>,
+  period: ReviewPeriod,
+  now: Date,
+  selection?: { month?: string; date?: string },
+) {
+  const portfolioSeries = tradingDayPortfolio(inputs)
+  const activeDay = latestTradingDayReturn(portfolioSeries)?.date ?? inputs.today
+  const reportNow = new Date(tradingDayStamp(activeDay))
+  const explicitMonth = period === 'THIS_MONTH' && selection?.month && selection.month !== activeDay.slice(0, 7)
+  const explicitDay = period === 'THIS_DAY' && selection?.date && selection.date > activeDay
+  const range = reviewRange(period, explicitMonth || explicitDay ? now : reportNow, selection?.month, selection?.date)
+  const relevant = reviewRelevantAssetIds(inputs.ledger, range.startDate, range.endDate)
+  const eligible = new Set(inputs.assets.map((asset) => asset.id))
+  const transactions = inputs.ledger.filter((tx) => eligible.has(tx.assetId) && relevant.has(tx.assetId))
+  const assets = inputs.assets.filter((asset) => relevant.has(asset.id)).map((asset) => ({
+    assetId: asset.id,
+    name: asset.name,
+    symbol: asset.symbol,
+    cls: asset.cls,
+    currency: asset.currency,
+    series: buildAssetPerformanceSeries({
+      asset, transactions, prices: inputs.navPoints(asset.symbol),
+      to: new Date(tradingDayStamp(range.endDate)),
+      currencyRate: (date) => inputs.rateAt(asset.currency, date),
+      basis: 'market',
+    }),
+  }))
+  return { range, portfolioSeries, assets, transactions, rateAt: inputs.rateAt, cutoff: tradingDayCutoff(range.endDate) }
 }

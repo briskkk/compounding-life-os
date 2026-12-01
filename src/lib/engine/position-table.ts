@@ -23,6 +23,7 @@ export function buildPositionTable(
   assetTags: Map<string, string[]>,
   sp: PositionFilters = {},
   now = new Date(),
+  session?: { date: string | null; byAsset: Map<string, { amount: number; basis: number }> },
 ) {
   const allRows = valued
     .filter((v) => isPortfolioAssetClass(v.asset.cls) && (hasDailyPositionActivity(v) || v.value > 0))
@@ -37,21 +38,24 @@ export function buildPositionTable(
   const totalHeld = mergedRows.reduce((sum, position) => sum + position.value, 0)
   const positionRows = mergedRows.map((position) => {
     const quote = quotes.get(position.asset.symbol)
-    const previousCloseCny = livePreviousClose({
+    const previousCloseCny = session ? null : livePreviousClose({
       asset: { symbol: position.asset.symbol, currency: position.asset.currency, cls: position.asset.cls },
       exchangeTradingDate: quote?.tradingDate,
       prevClose: quote?.prevCloseCny,
       now,
     })
     const previousValueCny = previousCloseCny == null ? null : dailyPnlBaseline(position.quantity, previousCloseCny, position.dailyActivity)
-    const dayPnlCny = previousValueCny == null ? null : position.value - previousValueCny
+    const mark = session?.byAsset.get(position.assetId)
+    const basis = session ? mark?.basis : previousValueCny
+    const dayPnlCny = session ? mark?.amount ?? null : previousValueCny == null ? null : position.value - previousValueCny
     return {
       position,
       name: position.asset.name,
       valueCny: position.value,
       dayPnlCny,
-      dayPnlPct: previousValueCny != null && previousValueCny > 0 && dayPnlCny != null
-        ? dayPnlCny / previousValueCny
+      dayPnlDate: session?.date ?? null,
+      dayPnlPct: basis != null && basis > 0 && dayPnlCny != null
+        ? dayPnlCny / basis
         : null,
       unrealizedPnlCny: position.unrealized,
       weight: totalHeld > 0 ? position.value / totalHeld : 0,

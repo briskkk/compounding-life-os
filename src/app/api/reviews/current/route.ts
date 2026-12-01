@@ -8,7 +8,6 @@ import { prisma } from '@/lib/db'
 import { savePortfolioReviewRecord } from '@/lib/services/reviews'
 import { portfolioReviewInputSchema } from '@/lib/schemas'
 import { DEFAULT_BENCHMARK_SYMBOL } from '@/lib/engine/benchmark'
-import { reviewRange } from '@/lib/engine/review'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -25,6 +24,7 @@ export async function GET(req: NextRequest) {
   if (!data) return NextResponse.json({ ok: false, error: '复盘数据暂不可用' }, { status: 503 })
   return NextResponse.json({
     ok: true,
+    dateBasis: 'market',
     period: data.period,
     range: data.range,
     benchmarkSymbol: data.benchmarkSymbol,
@@ -55,12 +55,14 @@ export async function PUT(req: NextRequest) {
     if (!body.success) {
       return NextResponse.json({ ok: false, error: body.error.issues.map((issue) => issue.message).join('；') }, { status: 400 })
     }
-    const range = reviewRange(
-      body.data.period,
-      new Date(),
-      body.data.period === 'THIS_MONTH' ? body.data.startDate?.slice(0, 7) : undefined,
-      body.data.period === 'THIS_DAY' ? body.data.startDate : undefined,
-    )
+    const evidence = await getReviewPageData({
+      period: body.data.period,
+      benchmark: body.data.benchmarkSymbol,
+      month: body.data.period === 'THIS_MONTH' ? body.data.startDate?.slice(0, 7) : undefined,
+      date: body.data.period === 'THIS_DAY' ? body.data.startDate : undefined,
+    }, auth.ctx)
+    if (!evidence) return NextResponse.json({ ok: false, error: '复盘数据暂不可用' }, { status: 503 })
+    const { range } = evidence
     if (body.data.startDate && body.data.startDate !== range.startDate) {
       return NextResponse.json({ ok: false, error: 'startDate 与所选复盘周期不一致' }, { status: 409 })
     }
@@ -72,7 +74,7 @@ export async function PUT(req: NextRequest) {
       status: body.data.status,
       note: body.data.note,
     })
-    const saved = await savePortfolioReviewRecord(prisma, auth.ctx, input)
+    const saved = await savePortfolioReviewRecord(prisma, auth.ctx, input, evidence)
     return NextResponse.json({ ok: true, review: saved })
   } catch (error) {
     return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : String(error) }, { status: 400 })

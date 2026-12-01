@@ -12,6 +12,7 @@ import type { ValuationGap, ValuationStatus } from './engine/valuation-status'
 import { fundConfirmationDate, isQdiiFund } from './engine/fund-order'
 import { dateKeyAt } from './engine/watch-market'
 import { tradingDayCutoff, tradingMarketClosed } from './engine/trading-day'
+import { assetTracksGoldBenchmark } from './market/gold'
 
 const DAY = 86400000
 const MAX_SUPPORTED_DAYS = 36525
@@ -75,7 +76,7 @@ export function computeWealthSeries(
     txs
       .filter((tx) => !tx.voidedAt && (['DIVIDEND', 'INTEREST', 'FEE'].includes(tx.type)
         || (market && tx.type === 'VALUATION' && tx.assetClass === 'GOLD')))
-      .map((tx) => Math.floor(tx.occurredAt.getTime() / DAY)),
+      .map((tx) => Math.floor((market ? tx.occurredAt.getTime() : dayStartMs(tx.occurredAt)) / DAY)),
   )
   const tradedAssetsByDay = new Map<number, Set<string>>()
   if (market) {
@@ -113,7 +114,8 @@ export function computeWealthSeries(
     const byAsset = new Map<string, { asset: AssetInfo; value: number; observation?: PriceObservation }>()
     function addAsset(asset: AssetInfo, value: number, priceSource?: string) {
       if (asset.cls === 'CASH' || asset.cls === 'REAL_ESTATE' || !isPortfolioAssetClass(asset.cls)) return
-      if (priceSource !== 'MARKET' && (asset.manual || asset.cls === 'GOLD')) return
+      if (priceSource !== 'MARKET' && (asset.manual || asset.cls === 'GOLD')
+        && !(priceSource == null && market && assetTracksGoldBenchmark(asset))) return
       const current = byAsset.get(asset.id) ?? {
         asset,
         value: 0,
@@ -149,7 +151,7 @@ export function computeWealthSeries(
       } else {
         const confirmedClosed = market
           ? tradingMarketClosed(item.asset, valuationDate)
-          : weekend || (item.observation?.nextValuationDate != null && item.observation.nextValuationDate > valuationDate)
+          : weekend
         const reason: ValuationGap['reason'] = !item.observation
           ? 'NO_PRICE'
           : confirmedClosed

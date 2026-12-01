@@ -10,6 +10,7 @@ import { SGE_BENCHMARK_SYMBOL, aliasGoldPrices, isSgeGoldSymbol, priceLookupSymb
 import { dateKeyAt } from '../engine/watch-market'
 import { attributionDateKey, portfolioDayOffset } from '../engine/portfolio-day'
 import type { MarketRoute } from './index'
+import { exchangeBarAfterClose } from './quote-time'
 
 const DAY = 86400000
 const REFRESH_OVERLAP_DAYS = 7
@@ -68,10 +69,20 @@ export async function persistBars(
   source: string,
 ): Promise<number> {
   if (bars.length === 0) return 0
+  const now = new Date()
+  const latestPossible = dateKeyAt(now)
+  const recent = dateKeyAt(now.getTime() - DAY)
+  const market = parseSymbol(symbol, 'EXCHANGE').market
   // 同一 (symbol, date) 去重（保留最后一条），防止 createMany 内部自撞唯一约束
   const byDay = new Map<number, Bar>()
-  for (const bar of bars) byDay.set(bar.date.getTime(), bar)
+  for (const bar of bars) {
+    const day = dateKeyAt(bar.date)
+    if (source !== 'SIMULATED' && (day > latestPossible
+      || (source !== 'EASTMONEY-FUND' && day >= recent && !exchangeBarAfterClose(market, day, now)))) continue
+    byDay.set(bar.date.getTime(), bar)
+  }
   const sorted = [...byDay.values()].sort((a, b) => a.date.getTime() - b.date.getTime())
+  if (sorted.length === 0) return 0
   // 删除 + 写入包在同一事务：并发自愈落库时两批操作不会交错，避免唯一约束竞争
   await db.$transaction([
     db.priceBar.deleteMany({
@@ -113,10 +124,12 @@ export async function persistHistory(
       }
       const { bars, source } = result
       if (bars.length === 0) continue
+      const written = await persistBars(db, symbol, bars, source)
+      if (written === 0) continue
       fetched = true
       const firstBar = bars.reduce((earliest, bar) => bar.date < earliest ? bar.date : earliest, bars[0].date)
       if (!changedFrom || firstBar < changedFrom) changedFrom = firstBar
-      count += await persistBars(db, symbol, bars, source)
+      count += written
       sources.add(source)
     }
     results.push({
@@ -249,7 +262,14 @@ export async function loadPriceSeries(db: PrismaClient, symbols: string[], basis
   })
   const map = new Map<string, PriceSeries>()
   const offsetBySymbol = new Map<string, 0 | 1>()
+  const now = new Date()
+  const latestPossible = dateKeyAt(now)
+  const recent = dateKeyAt(now.getTime() - DAY)
   for (const r of rows) {
+    const exchangeDateKey = dateKeyAt(r.date)
+    if (basis === 'market' && r.source !== 'SIMULATED' && (exchangeDateKey > latestPossible
+      || (r.source !== 'EASTMONEY-FUND' && exchangeDateKey >= recent
+        && !exchangeBarAfterClose(parseSymbol(r.symbol, 'EXCHANGE').market, exchangeDateKey, now)))) continue
     let s = map.get(r.symbol)
     if (!s) {
       s = { times: [], closes: [], valuationDates: [], sources: [] }
@@ -257,7 +277,6 @@ export async function loadPriceSeries(db: PrismaClient, symbols: string[], basis
     }
     if (basis === 'beijing' && !offsetBySymbol.has(r.symbol)) offsetBySymbol.set(r.symbol, portfolioDayOffset({ symbol: r.symbol }))
     const offset = offsetBySymbol.get(r.symbol) ?? 0
-    const exchangeDateKey = dateKeyAt(r.date)
     s.times.push(basis === 'market' ? Date.parse(`${exchangeDateKey}T00:00:00Z`) : r.date.getTime() + offset * DAY)
     s.closes.push(Number(r.close))
     s.valuationDates.push(offset === 0 ? exchangeDateKey : attributionDateKey({ symbol: r.symbol }, exchangeDateKey)!)

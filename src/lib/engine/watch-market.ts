@@ -20,6 +20,10 @@ export function dateKeyAt(value: Date | number, timeZone = 'Asia/Shanghai'): str
   return formatterFor(timeZone).format(typeof value === 'number' ? new Date(value) : value)
 }
 
+export function beijingDayEnd(value: Date): Date {
+  return new Date(`${dateKeyAt(value)}T23:59:59.999+08:00`)
+}
+
 export function exchangeTimeZone(currency: string, cls: string): string {
   if (currency === 'USD') return 'America/New_York'
   if (currency === 'HKD') return 'Asia/Hong_Kong'

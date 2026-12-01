@@ -1,3 +1,4 @@
+import { loadTradingDayPositions } from '@/lib/services/trading-day-positions'
 // GET /api/positions — 持仓明细（不含现金，按市值降序；供移动端 APP 使用）
 import { type NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
@@ -26,12 +27,15 @@ export async function GET(req: NextRequest) {
   ])
   const metaById = new Map(assets.map((asset) => [asset.id, asset]))
   const now = new Date()
+  const session = await loadTradingDayPositions(state, now)
   const positions = mergePositionsByAsset(
     state.valued.filter((v) => isPortfolioAssetClass(v.asset.cls) && v.asset.cls !== 'CASH'),
   )
     .filter(hasDailyPositionActivity)
     .map((v) => {
-      const item = buildPositionItem(v, state.quotes.get(v.asset.symbol), now)
+      const item = buildPositionItem(v, state.quotes.get(v.asset.symbol), now, {
+        date: session.date, mark: session.byAsset.get(v.assetId),
+      })
       const meta = metaById.get(v.assetId)
       return {
         ...item,

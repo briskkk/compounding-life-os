@@ -3,6 +3,7 @@
 import type { Bar, MarketDataProvider, QuoteData } from './provider'
 import { parseSymbol, toSinaCode, type MarketRoute } from './symbols'
 import { exchangeTimeToIso, marketQuoteFreshness } from './quote-time'
+import { sgeSessionDate } from '@/lib/engine/sge-session'
 
 const HEADERS = { Referer: 'https://finance.sina.com.cn' }
 
@@ -54,7 +55,9 @@ export const sinaProvider: MarketDataProvider = {
           ? `${f[17] ?? ''} ${f[18] ?? ''}`.trim()
           : ''
     const exchangeAsOf = exchangeTimeToIso(rawTime, parsed.market)
-    const tradingDate = rawTime.replaceAll('/', '-').match(/^(\d{4}-\d{2}-\d{2})/)?.[1] ?? null
+    const tradingDate = parsed.market === 'SGE'
+      ? exchangeAsOf && sgeSessionDate(new Date(exchangeAsOf))
+      : rawTime.replaceAll('/', '-').match(/^(\d{4}-\d{2}-\d{2})/)?.[1] ?? null
     return {
       symbol,
       price,

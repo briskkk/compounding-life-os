@@ -12,6 +12,17 @@ const lookup: CsvLookup = {
 }
 
 describe('CSV 导入解析', () => {
+  it('美股日期导入保留美东券商交易日，识别 UTC 午夜的历史占位流水', () => {
+    const stock = { symbol: 'USAAPL', cls: 'STOCK' }
+    const withInfo = { ...lookup, assetBySymbol: new Map([[stock.symbol, 'stock']]), assetInfoById: new Map([['stock', stock]]) }
+    const [row] = parseCsvRows([{ 日期: '2026-11-27', 账户: '华泰证券', 代码: stock.symbol, 类型: '买入', 数量: '1', 单价: '100' }], withInfo)
+    expect(row.tx?.occurredAt.toISOString()).toBe('2026-11-27T17:00:00.000Z')
+    expect(dateKeyAt(row.tx!.occurredAt, 'America/New_York')).toBe('2026-11-27')
+    expect(csvDuplicateKeys(row, withInfo)).toContain(parsedTxKey({ ...row.tx!, occurredAt: new Date('2026-11-27T00:00:00Z') }))
+    const [timed] = parseCsvRows([{ ...row.raw, 时间: '11:30' }], withInfo)
+    expect(timed.tx?.occurredAt.toISOString()).toBe('2026-11-27T16:30:00.000Z')
+  })
+
   it.each([
     ['10:30:00', '2026-10-26T02:30:00.000Z', '2026-10-26'],
     ['15:00:00', '2026-10-26T07:00:00.000Z', '2026-10-27'],

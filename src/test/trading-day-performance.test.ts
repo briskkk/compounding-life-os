@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { monthDailyPoints, yearMonthTotals } from '@/lib/engine/returns-calendar'
-import { tradingDayKey, tradingDayLedger } from '@/lib/engine/trading-day'
+import { tradingDayKey, tradingDayLedger, tradingMarketClosed } from '@/lib/engine/trading-day'
+import { sgeSessionDate } from '@/lib/engine/sge-session'
 import type { AssetInfo } from '@/lib/engine/types'
 import type { LedgerTx } from '@/lib/engine/ledger'
 import { computeWealthSeries, type PriceObservationAtFn } from '@/lib/snapshots'
@@ -9,6 +10,7 @@ const cash: AssetInfo = { id: 'cash', name: '现金', symbol: 'CASH-CNY', cls: '
 const us: AssetInfo = { id: 'us', name: '美股', symbol: 'USAAPL', cls: 'STOCK', manual: false, currency: 'USD' }
 const cn: AssetInfo = { id: 'cn', name: 'A 股', symbol: '600519', cls: 'STOCK', manual: false, currency: 'CNY' }
 const fund: AssetInfo = { id: 'fund', name: '基金', symbol: '110022', cls: 'FUND', manual: false, currency: 'CNY' }
+const gold: AssetInfo = { id: 'gold', name: '黄金', symbol: 'AU9999', cls: 'GOLD', manual: true, currency: 'CNY' }
 const now = new Date('2025-02-04T12:00:00+08:00')
 
 function tx(asset: AssetInfo, id: string, type: LedgerTx['type'], occurredAt: string, amount: number, options: Partial<LedgerTx> = {}): LedgerTx {
@@ -19,6 +21,35 @@ function tx(asset: AssetInfo, id: string, type: LedgerTx['type'], occurredAt: st
 }
 
 describe('市场交易日收益', () => {
+  it('已录入的同日默认成交与即时结算参与回放，明确的未来交易保持排除', () => {
+    const morning = new Date('2026-12-01T09:00:00+08:00')
+    const rows = tradingDayLedger([
+      tx(cn, 'default-buy', 'BUY', '2026-12-01T10:00:00+08:00', 100),
+      tx(cash, 'default-cash', 'WITHDRAW', '2026-12-01T10:00:00+08:00', 100, { settleOfId: 'default-buy', internal: true }),
+      tx(cn, 'explicit-future', 'BUY', '2026-12-01T10:30:00+08:00', 100),
+      tx(cn, 'next-day', 'BUY', '2026-12-02T10:00:00+08:00', 100),
+    ], [cn, cash], morning)
+    expect(rows.map(({ id }) => id)).toEqual(['default-buy', 'default-cash'])
+  })
+
+  it('上金所普通周五夜盘及周六凌晨都属于周一，现金结算跟随主腿', () => {
+    const friday = '2026-11-27T22:00:00+08:00'
+    expect(sgeSessionDate(new Date(friday))).toBe('2026-11-30')
+    expect(sgeSessionDate(new Date('2026-11-28T02:20:00+08:00'))).toBe('2026-11-30')
+    expect(sgeSessionDate(new Date('2026-09-30T21:00:00+08:00'))).toBeNull()
+    const rows = tradingDayLedger([
+      tx(gold, 'gold-buy', 'BUY', friday, 600),
+      tx(cash, 'gold-cash', 'WITHDRAW', friday, 600, { settleOfId: 'gold-buy', internal: true }),
+    ], [gold, cash], new Date('2026-11-30T12:00:00+08:00'))
+    expect(rows.map(({ occurredAt }) => tradingDayKey(occurredAt.getTime()))).toEqual(['2026-11-30', '2026-11-30'])
+  })
+
+  it('使用已发布的美港休市日期，普通工作日仍须核对价格', () => {
+    expect(tradingMarketClosed(us, '2026-11-26')).toBe(true)
+    expect(tradingMarketClosed(us, '2026-11-27')).toBe(false)
+    expect(tradingMarketClosed({ cls: 'STOCK', symbol: 'HK00700' }, '2026-12-25')).toBe(true)
+  })
+
   it('美国月底周五的凌晨成交、现金腿和收盘一起归在一月，周六入金留在二月', () => {
     const fridayBuy = '2025-02-01T02:00:00+08:00'
     const transactions = [

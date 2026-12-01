@@ -6,8 +6,7 @@ import { ALL_CLASSES } from '@/lib/engine/metrics'
 import { apiReadAuthCtx } from '@/lib/services/api-auth'
 import { mergePositionsByAsset } from '@/lib/engine/merge'
 import { isPortfolioAssetClass } from '@/lib/asset-classification'
-import { dailyQuoteValuation, summarizeDailyPortfolio } from '@/lib/engine/daily-pnl'
-import { hasDailyPositionActivity } from '@/lib/engine/daily-trades'
+import { currentTradingDayReturn, loadTradingDayInputs } from '@/lib/services/trading-day-performance'
 import { dateKeyAt } from '@/lib/engine/watch-market'
 import { groupByMarket, groupByStyle, UNCLASSIFIED_STYLE_KEY } from '@/lib/engine/composition'
 import { ASSET_STYLE_LABEL, UNCLASSIFIED_STYLE_LABEL } from '@/lib/labels'
@@ -107,35 +106,8 @@ export async function GET(req: NextRequest) {
     })),
   }
 
-  // ── 当日盈亏与 30 日变化（复用 getDashboard 口径）────────
-  const quoteBySymbol = new Map(
-    [...state.quotes.values()].map((q) => [q.symbol, {
-      price: q.priceCny,
-      prevClose: q.prevCloseCny,
-      tradingDate: q.tradingDate ?? null,
-    }]),
-  )
   const now = new Date()
-  const mergedPositions = mergePositionsByAsset(
-    state.valued.filter((v) => isPortfolioAssetClass(v.asset.cls)),
-  ).filter(hasDailyPositionActivity)
-  const staticValueCny = mergedPositions
-    .filter((v) => v.asset.cls === 'CASH' || v.asset.cls === 'REAL_ESTATE' || (v.asset.manual && v.priceSource !== 'MARKET'))
-    .reduce((sum, v) => sum + v.value, 0)
-  const marketItems = mergedPositions
-    .filter((v) => v.asset.cls !== 'CASH' && v.asset.cls !== 'REAL_ESTATE' && (v.priceSource === 'MARKET' || !v.asset.manual))
-    .map((v) => {
-      const quote = quoteBySymbol.get(v.asset.symbol)
-      return dailyQuoteValuation({
-        quantity: v.quantity,
-        dailyActivity: v.dailyActivity,
-        quote,
-        fallbackValueCny: v.value,
-        asset: v.asset,
-        now,
-      })
-    })
-  const marketDay = summarizeDailyPortfolio(marketItems, staticValueCny)
+  const marketDay = currentTradingDayReturn(await loadTradingDayInputs(state, now))
   const delta30d = series.length > 30
     ? series[series.length - 1].netWorth - series[series.length - 31].netWorth
     : null
@@ -144,8 +116,10 @@ export async function GET(req: NextRequest) {
     date: series.at(-1)?.date ?? dateKeyAt(new Date()),
     netWorth: Math.round(state.netWorth),
     investable: Math.round(state.investable),
-    todayPnl: Math.round(marketDay.pnlCny),
-    todayPnlPct: marketDay.pnlPct,
+    todayPnl: Math.round(marketDay?.dailyAmount ?? 0),
+    todayPnlPct: marketDay?.dailyPct ?? null,
+    pnlAsOfDate: marketDay?.date ?? null,
+    pnlValuationStatus: marketDay?.valuationStatus ?? null,
     delta30d,
     cashRatio: metrics.cashRatio,
     concentration: metrics.concentration

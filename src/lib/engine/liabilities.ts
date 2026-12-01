@@ -1,4 +1,5 @@
 // 负债折叠：DRAW 增加本金、REPAY 偿还、ADJUST 直接设定余额
+import { beijingDayEnd } from './watch-market'
 export type LiabilityEntryType = 'DRAW' | 'REPAY' | 'ADJUST'
 
 export interface LiabilityEntryInput {
@@ -8,15 +9,9 @@ export interface LiabilityEntryInput {
   occurredAt: Date
 }
 
-function endOfDay(d: Date): Date {
-  const x = new Date(d)
-  x.setHours(23, 59, 59, 999)
-  return x
-}
-
 /** 单笔负债在指定时点的余额（ADJUST 以时间序最后一条为准） */
 export function foldLiability(entries: LiabilityEntryInput[], upTo?: Date): number {
-  const cutoff = upTo ? endOfDay(upTo).getTime() : null
+  const cutoff = upTo ? beijingDayEnd(upTo).getTime() : null
   const sorted = entries
     .filter((e) => (cutoff === null ? true : e.occurredAt.getTime() <= cutoff))
     .sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime())

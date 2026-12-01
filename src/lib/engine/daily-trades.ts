@@ -1,8 +1,8 @@
 import { emptyPosition, positionKey, roundMoney, type LedgerTx, type Position } from './ledger'
 import type { AssetInfo } from './types'
-import { liveQuoteAttribution, portfolioDayOffset } from './portfolio-day'
+import { liveQuoteAttribution } from './portfolio-day'
 import { assetTracksGoldBenchmark } from '../market/gold'
-import { dateKeyAt } from './watch-market'
+import { tradingDayOf } from './trading-day'
 import type { IntradayTrade } from './intraday'
 
 /** 只读派生的当场交易影响；金额已按当前汇率折成人民币。 */
@@ -14,8 +14,7 @@ export interface DailyTradeActivity {
 }
 
 export function transactionTradingDate(tx: LedgerTx, asset: AssetInfo): string {
-  if (asset.cls === 'FUND') return dateKeyAt(tx.navDate ?? tx.occurredAt)
-  return dateKeyAt(tx.occurredAt, portfolioDayOffset(asset) === 1 ? 'America/New_York' : 'Asia/Shanghai')
+  return tradingDayOf(tx, asset)
 }
 
 function eligible(tx: LedgerTx): boolean {

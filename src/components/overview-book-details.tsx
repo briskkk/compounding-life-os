@@ -55,10 +55,9 @@ export async function OverviewInvestmentAccounts({ dashboard }: { dashboard: Das
   )
 }
 
-export async function OverviewAnnualReturns({ series }: { series: DashboardData['series'] }) {
+export async function OverviewAnnualReturns({ series }: { series: DashboardData['investmentSeries'] }) {
   // 年度对比用历史估值点。当前实时估算仍在顶部的投资摘要和区间曲线中展示。
   const points = series.filter(({ valuationStatus }) => valuationStatus !== 'LIVE')
-    .map((point) => ({ ...point, netWorth: point.investable }))
   const years = [...new Set(points.map(({ date }) => date.slice(0, 4)))].reverse()
   const rows = years.flatMap((year) => {
     const result = performanceBetween(points, `${year}-01-01`, `${year}-12-31`)

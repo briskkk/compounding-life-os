@@ -5,15 +5,15 @@ import { getSession } from './session'
 import { fxRateAtFactory } from './market/fx'
 import { loadAssetPriceSeries } from './market/persist'
 import { dateKeyAt } from './engine/watch-market'
+import { tradingDayOf, tradingDayTransactionIsVisible } from './engine/trading-day'
 import { deriveDecisionEvents, type DecisionEvent } from './engine/decision-events'
 import { behaviorSummary, type BehaviorSummary } from './engine/behavior-analysis'
 import { isQdiiFund } from './engine/fund-order'
 import type { LedgerTx } from './engine/ledger'
-import type { AssetClass } from './engine/types'
 import { isInvestableAsset } from './asset-classification'
 import { parseSymbol } from './market/symbols'
 
-const METHOD_VERSION = 'decision-events 0.2'
+const METHOD_VERSION = 'decision-events 0.3'
 
 export interface DecisionLibraryPageData {
   ctx: FamilyCtx
@@ -41,7 +41,9 @@ export async function getDecisionLibraryPageData(
   const db = scopedDb(prisma, ctx)
 
   const allAssets = await db.asset.findMany({ orderBy: { createdAt: 'asc' } })
-  const rawAssets = allAssets.filter((asset) => isInvestableAsset({ cls: asset.cls as AssetClass, manual: asset.manual }))
+  const rawAssets = allAssets.filter(isInvestableAsset)
+  const assetsById = new Map(rawAssets.map((asset) => [asset.id, asset]))
+  const now = new Date()
   if (rawAssets.length === 0) {
     return {
       ctx,
@@ -65,12 +67,12 @@ export async function getDecisionLibraryPageData(
       include: { asset: true },
       orderBy: { occurredAt: 'asc' },
     }),
-    loadAssetPriceSeries(prisma, rawAssets),
+    loadAssetPriceSeries(prisma, rawAssets, 'market'),
     fxRateAtFactory(prisma, rawAssets.map((asset) => asset.currency)),
     // 日均占用资本：取区间内快照的可投资口径均值（快照是派生数据；区间在下方算出后再过滤）
     db.snapshot.findMany({ orderBy: { date: 'asc' }, select: { date: true, investable: true } }),
   ])
-  const valid = txRows.filter((tx) => !tx.voidedAt)
+  const valid = txRows.filter((tx) => !tx.voidedAt && tx.type !== 'REVERSAL' && tradingDayTransactionIsVisible(tx, tx.asset, now))
   const first = valid[0]
   const last = valid.at(-1)
   if (!first || !last) {
@@ -90,7 +92,7 @@ export async function getDecisionLibraryPageData(
     }
   }
 
-  const ledgerTxs: LedgerTx[] = txRows.map((tx) => ({
+  const ledgerTxs: LedgerTx[] = valid.map((tx) => ({
     id: tx.id,
     accountId: tx.accountId,
     assetId: tx.assetId,
@@ -125,7 +127,7 @@ export async function getDecisionLibraryPageData(
   }
   const assetMeta = new Map(
     rawAssets.map((asset) => {
-      const cls = asset.cls as AssetClass
+      const cls = asset.cls
       const parsed = parseSymbol(asset.symbol).market
       const qdii = isQdiiFund(asset.symbol, asset.name)
       const marketLabel = cls === 'GOLD' ? '黄金'
@@ -143,16 +145,22 @@ export async function getDecisionLibraryPageData(
     }),
   )
 
-  const rangeStart = dateKeyAt(first.occurredAt)
+  const tradingDateOf = (tx: LedgerTx) => {
+    const asset = assetsById.get(tx.assetId)
+    return asset ? tradingDayOf(tx, asset) : dateKeyAt(tx.occurredAt)
+  }
+  const tradeDays = ledgerTxs.map(tradingDateOf).sort()
+  const rangeStart = tradeDays[0]
   const latestPriceDate = [...priceMap.values()]
     .flatMap((series) => series.valuationDates)
     .sort()
     .at(-1)
-  const rangeEnd = [dateKeyAt(last.occurredAt), latestPriceDate].filter(Boolean).sort().at(-1)!
+  const rangeEnd = [tradeDays.at(-1)!, latestPriceDate ?? ''].sort().at(-1)!
   const events = deriveDecisionEvents({
     txs: ledgerTxs,
     navByAsset,
     assetMeta,
+    tradingDateOf,
     currencyRate: (currency, date) => rateAt(currency, date),
     startDate: rangeStart,
     endDate: rangeEnd,
@@ -179,6 +187,7 @@ export async function getDecisionLibraryPageData(
     endDate: rangeEnd,
     averageCapital,
     tradingFees,
+    tradingDateOf,
   })
 
   return {

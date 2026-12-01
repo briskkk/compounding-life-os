@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { dateKeyAt } from '@/lib/engine/watch-market'
 import { simulatedProvider } from '@/lib/market'
-import { exchangeTimeToIso, marketQuoteFreshness } from '@/lib/market/quote-time'
+import { exchangeBarAfterClose, exchangeTimeToIso, marketQuoteFreshness } from '@/lib/market/quote-time'
 
 describe('行情时间与新鲜度语义', () => {
+  it('美股感恩节休市，次日 13:00 美东提前收盘', () => {
+    expect(marketQuoteFreshness('US', '2026-11-25T21:00:00Z', '2026-11-25', new Date('2026-11-26T17:00:00Z'))).toBe('CLOSED')
+    expect(exchangeBarAfterClose('US', '2026-11-27', new Date('2026-11-27T17:59:59Z'))).toBe(false)
+    expect(exchangeBarAfterClose('US', '2026-11-27', new Date('2026-11-27T18:00:00Z'))).toBe(true)
+    expect(exchangeBarAfterClose('US', '2026-11-25', new Date('2026-11-25T20:59:59Z'))).toBe(false)
+  })
+
   it('按市场时区把 A/H/美股源时间转换为无歧义 ISO', () => {
     expect(exchangeTimeToIso('20260824110000', 'CN_A')).toBe('2026-08-24T03:00:00.000Z')
     expect(exchangeTimeToIso('2026/08/24 11:00:00', 'HK')).toBe('2026-08-24T03:00:00.000Z')

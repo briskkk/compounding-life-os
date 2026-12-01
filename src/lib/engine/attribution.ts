@@ -1,6 +1,7 @@
 // 收益归因：把净资产变动拆成「净投入」与「投资收益」
 // TWR（时间加权）消除出入金影响；XIRR 给出资金加权年化
 import type { AssetClass, TxInput } from './types'
+import { dateKeyAt } from './watch-market'
 
 const DAY = 86400000
 const dayKey = (d: Date) => Math.floor(d.getTime() / DAY)
@@ -43,13 +44,15 @@ export function dailyNetFlows(
   const settled = settledTradeIds(txs)
   for (const t of txs) {
     if (t.internal || t.voidedAt) continue
-    const r = rate(t.currency ?? 'CNY', t.occurredAt)
+    const date = basis === 'market' ? t.occurredAt : new Date(`${dateKeyAt(t.occurredAt)}T00:00:00Z`)
+    const r = rate(t.currency ?? 'CNY', date)
     let amount = 0
     if (t.type === 'DEPOSIT') amount = t.amount * r
     else if (t.type === 'WITHDRAW') amount = -t.amount * r
     else amount = standaloneTradeFlow(t, settled, r, basis)
     if (Math.abs(amount) >= 0.000001) {
-      flows.set(dayKey(t.occurredAt), (flows.get(dayKey(t.occurredAt)) ?? 0) + amount)
+      const key = dayKey(date)
+      flows.set(key, (flows.get(key) ?? 0) + amount)
     }
   }
   return flows

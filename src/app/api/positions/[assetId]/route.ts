@@ -1,3 +1,4 @@
+import { loadTradingDayPositions } from '@/lib/services/trading-day-positions'
 // GET /api/positions/[assetId] — 资产详情（报价 / K 线 / 持仓 / 买卖点；供移动端 APP 使用）
 import { type NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
@@ -10,6 +11,7 @@ import { historySmart } from '@/lib/market'
 import { assetTracksGoldBenchmark, marketPriceSymbol } from '@/lib/market/gold'
 import { eastmoneyFundProvider } from '@/lib/market/eastmoney-fund'
 import { buildPositionItem, toOhlcBars, buildTradeMarks, type OhlcBar } from '@/lib/engine/position-view'
+import { tradingDayOf } from '@/lib/engine/trading-day'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -26,6 +28,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ asse
 
   const state = await loadEngineState(ctx)
   const now = new Date()
+  const session = await loadTradingDayPositions(state, now)
 
   // 实时报价（人民币口径；loadEngineState 已按基金/行情链取数并折算，raw 字段保留原币）
   const engineQuote = state.quotes.get(asset.symbol)
@@ -68,7 +71,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ asse
   )
     .filter((v) => Math.abs(v.quantity) > 1e-9)
     .find((v) => v.assetId === asset.id)
-  const position = mergedPosition ? buildPositionItem(mergedPosition, state.quotes.get(asset.symbol), now) : null
+  const position = mergedPosition ? buildPositionItem(mergedPosition, state.quotes.get(asset.symbol), now, {
+    date: session.date, mark: session.byAsset.get(asset.id),
+  }) : null
 
   // 买卖点：有效 BUY/SELL 流水按日期升序
   const txs = await db.transaction.findMany({
@@ -78,6 +83,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ asse
   const marks = buildTradeMarks(
     txs.map((t) => ({
       occurredAt: t.occurredAt,
+      tradingDate: tradingDayOf(t, asset),
       type: t.type as 'BUY' | 'SELL',
       price: t.price == null ? null : Number(t.price),
       quantity: t.quantity == null ? null : Number(t.quantity),

@@ -1,9 +1,9 @@
-// GET /api/mobile/returns-calendar?month=YYYY-MM — 与 Web /watch 同源的收益日历
+// GET /api/mobile/returns-calendar?month=YYYY-MM — 与网页版收益日历使用同一交易日账本回放
 import { type NextRequest, NextResponse } from 'next/server'
-import { prisma } from '@/lib/db'
-import { scopedDb } from '@/lib/scoped'
 import { apiReadAuthCtx } from '@/lib/services/api-auth'
-import { getWatchData } from '@/lib/queries'
+import { loadEngineState } from '@/lib/queries'
+import { loadTradingDayInputs, tradingDayPortfolio } from '@/lib/services/trading-day-performance'
+import { loadTradingDayTransactions } from '@/lib/services/trading-day-transactions'
 import { allYearTotals, monthDailyPoints, monthRange, yearMonthTotals } from '@/lib/engine/returns-calendar'
 import { roundMoney } from '@/lib/engine/ledger'
 import { dateKeyAt } from '@/lib/engine/watch-market'
@@ -24,43 +24,14 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'month 必须是当前或历史月份 YYYY-MM' }, { status: 400 })
   }
 
-  const watch = await getWatchData(auth.ctx)
-  if (!watch) return NextResponse.json({ ok: false, error: '收益数据暂不可用' }, { status: 503 })
-  const db = scopedDb(prisma, auth.ctx)
+  const now = new Date()
   const { startDate, endDate } = monthRange(month)
-  const start = new Date(`${startDate}T00:00:00+08:00`)
-  const end = new Date(`${endDate}T00:00:00+08:00`)
-  end.setDate(end.getDate() + 1)
-  const txRows = await db.transaction.findMany({
-    where: { occurredAt: { gte: start, lt: end }, voidedAt: null },
-    include: { asset: { select: { id: true, name: true, currency: true } } },
-    orderBy: [{ occurredAt: 'asc' }, { createdAt: 'asc' }],
-  })
-  const transactionsByDate = new Map<string, Array<{
-    id: string
-    type: string
-    assetId: string
-    assetName: string
-    amount: number
-    currency: string
-    internal: boolean
-  }>>()
-  for (const row of txRows) {
-    const date = dateKeyAt(row.occurredAt)
-    const rows = transactionsByDate.get(date) ?? []
-    rows.push({
-      id: row.id,
-      type: row.type,
-      assetId: row.asset.id,
-      assetName: row.asset.name,
-      amount: Number(row.amount),
-      currency: row.asset.currency,
-      internal: row.internal,
-    })
-    transactionsByDate.set(date, rows)
-  }
-
-  const monthPoints = monthDailyPoints(watch.series, month)
+  const [state, transactionsByDate] = await Promise.all([
+    loadEngineState(auth.ctx),
+    loadTradingDayTransactions(auth.ctx, startDate, endDate, now),
+  ])
+  const series = tradingDayPortfolio(await loadTradingDayInputs(state, now))
+  const monthPoints = monthDailyPoints(series, month)
   const days = [...monthPoints.values()]
     .filter((point) => point.dailyAmount != null)
     .map((point) => {
@@ -94,16 +65,17 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     ok: true,
     month,
+    dateBasis: 'market',
     days,
     unsettledDates,
     monthSummary: { pnl: monthPnl, observationDays: days.length },
     yearSummary: {
       year,
-      months: yearMonthTotals(watch.series, year).map((item) => ({
+      months: yearMonthTotals(series, year).map((item) => ({
         month: item.key,
         pnl: item.hasAmount ? roundMoney(item.total) : null,
       })),
-      years: allYearTotals(watch.series).map((item) => ({ year: Number(item.key), pnl: roundMoney(item.total) })),
+      years: allYearTotals(series).map((item) => ({ year: Number(item.key), pnl: roundMoney(item.total) })),
     },
   })
 }

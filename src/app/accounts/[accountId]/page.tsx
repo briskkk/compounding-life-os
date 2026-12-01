@@ -13,12 +13,12 @@ import { ACCOUNT_TYPE_LABEL, ASSET_CLASS_LABEL, TX_TYPE_LABEL } from '@/lib/labe
 import { cx, fmtCNY, fmtDate, fmtMoney, fmtPct, fmtQty } from '@/lib/format'
 import { CLASS_COLORS } from '@/lib/colors'
 import { PositionSourceTag } from '@/components/valuation-source'
-import { positionDayPnlCny, summarizeAccountPositions } from '@/lib/engine/account-summary'
+import { summarizeAccountPositions } from '@/lib/engine/account-summary'
 import { hasDailyPositionActivity } from '@/lib/engine/daily-trades'
-import { holdingsIndex } from '@/lib/engine/ledger'
+import { holdingsIndex, positionKey } from '@/lib/engine/ledger'
 import { isPortfolioAssetClass } from '@/lib/asset-classification'
 import { dateKeyAt } from '@/lib/engine/watch-market'
-import { livePreviousClose } from '@/lib/engine/portfolio-day'
+import { loadTradingDayPositions } from '@/lib/services/trading-day-positions'
 import { BreadcrumbEntity } from '@/components/app-shell'
 import { HashOpenDetails } from '@/components/hash-open-details'
 import { TransactionAmountCells, TransactionAmountHeaders } from '@/components/transaction-amounts'
@@ -83,16 +83,8 @@ export default async function AccountDetailPage({ params }: { params: Promise<{ 
       && isPortfolioAssetClass(position.asset.cls)
       && (hasDailyPositionActivity(position) || Math.abs(position.value) > 1e-9))
     .sort((a, b) => b.value - a.value)
-  const summary = summarizeAccountPositions(positions, (symbol) => {
-    const quote = state.quotes.get(symbol)
-    const asset = positions.find((position) => position.asset.symbol === symbol)?.asset
-    return livePreviousClose({
-      asset: { symbol, currency: asset?.currency, cls: asset?.cls },
-      exchangeTradingDate: quote?.tradingDate,
-      prevClose: quote?.prevCloseCny,
-      now,
-    })
-  })
+  const session = await loadTradingDayPositions(state, now)
+  const summary = summarizeAccountPositions(positions)
   const accountWeight = state.metrics.portfolioValue > 0 ? summary.valueCny / state.metrics.portfolioValue : null
   const cashAccountIds = new Set(
     state.valued.filter((position) => position.asset.cls === 'CASH' && Math.abs(position.value) > 1e-9).map((position) => position.accountId),
@@ -143,7 +135,7 @@ export default async function AccountDetailPage({ params }: { params: Promise<{ 
 
       <dl className={styles.metrics}>
         <AccountMetric label="账户资产" primary value={<span className="text-ink">{fmtCNY(summary.valueCny)}</span>} hint="人民币折算口径" />
-        <AccountMetric label="今日盈亏" value={<DeltaAmount value={summary.dayPnlCny} />} hint="含当日成交与账本费用 · 需有效昨收" />
+        <AccountMetric label={session.date ? `交易日盈亏 · ${session.date}` : "交易日盈亏"} value={<DeltaAmount value={session.byAccount.get(account.id) ?? null} />} hint="含当日成交与账本费用 · 需有效昨收" />
         <AccountMetric label="未实现盈亏" value={<DeltaAmount value={summary.unrealizedCny} />} />
         <AccountMetric label="本账户现金" value={<span className="text-accent">{fmtCNY(summary.cashCny)}</span>} hint={sharedCashCny > 0 ? `另关联共享现金 ${fmtCNY(sharedCashCny)}` : '仅统计本账户持有现金'} />
         <AccountMetric label="投资组合占比" value={<span className="text-info">{fmtPct(accountWeight)}</span>} hint={`${summary.holdingCount} 项当前持仓`} />
@@ -219,7 +211,7 @@ export default async function AccountDetailPage({ params }: { params: Promise<{ 
                     <th className="px-2 py-2.5 text-right font-normal">数量</th>
                     <th className="px-2 py-2.5 text-right font-normal">现价 / 来源</th>
                     <th className="px-2 py-2.5 text-right font-normal">市值</th>
-                    <th className="px-2 py-2.5 text-right font-normal">今日盈亏</th>
+                    <th className="px-2 py-2.5 text-right font-normal">交易日盈亏</th>
                     <th className="px-2 py-2.5 text-right font-normal">未实现盈亏</th>
                     <th className="px-4 py-2.5 text-right font-normal">账户占比</th>
                   </tr>
@@ -227,15 +219,7 @@ export default async function AccountDetailPage({ params }: { params: Promise<{ 
                 <tbody className="divide-y divide-line/60">
                   {positions.map((position) => {
                     const quote = state.quotes.get(position.asset.symbol)
-                    const dayPnl = positionDayPnlCny(
-                      position,
-                      livePreviousClose({
-                        asset: { symbol: position.asset.symbol, currency: position.asset.currency, cls: position.asset.cls },
-                        exchangeTradingDate: quote?.tradingDate,
-                        prevClose: quote?.prevCloseCny,
-                        now,
-                      }),
-                    )
+                    const dayPnl = session.byPosition.get(positionKey(account.id, position.assetId))?.amount ?? null
                     return (
                       <tr key={position.assetId} className="transition-colors hover:bg-panel2/50">
                         <td className="px-4 py-3">

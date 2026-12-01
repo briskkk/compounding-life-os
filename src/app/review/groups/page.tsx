@@ -11,7 +11,7 @@ import { ReviewDomainNav } from '@/components/review-domain-nav'
 import { GroupReviewComparison } from '@/components/group-review-comparison'
 import { GroupReviewMonthControl } from '@/components/group-review-month-control'
 import { cx, fmtCNY, fmtPct, toneOf } from '@/lib/format'
-import { reviewPerformanceQuery, reviewQueryString } from '@/lib/review-workspace'
+import { reviewMonthOf, reviewPerformanceQuery, reviewQueryString } from '@/lib/review-workspace'
 import './group-review.css'
 
 export const dynamic = 'force-dynamic'
@@ -35,10 +35,13 @@ export default async function GroupReviewPage({ searchParams }: { searchParams: 
   const period = performancePresetOf(params.period) ?? 'THIS_MONTH'
   const now = new Date()
   const currentMonth = dateKeyAt(now).slice(0, 7)
+  const reportingNow = data.activeTradingDay ? new Date(`${data.activeTradingDay}T12:00:00+08:00`) : now
+  const requestedMonth = reviewMonthOf(params.month)
   const earliestDate = data.groups.flatMap(({ series }) => series[0] ? [series[0].date] : []).sort()[0]
-  const range = period === 'THIS_MONTH'
-    ? reviewRange('THIS_MONTH', now, params.month)
-    : performancePresetRange(period, now, earliestDate)
+  const range = period === 'THIS_MONTH' && requestedMonth && requestedMonth <= currentMonth
+    && requestedMonth !== dateKeyAt(reportingNow).slice(0, 7)
+    ? reviewRange('THIS_MONTH', now, requestedMonth)
+    : performancePresetRange(period, reportingNow, earliestDate)
   const month = period === 'THIS_MONTH' ? range.startDate.slice(0, 7) : undefined
   const summaries = data.groups.map(({ key, label, series }) => {
     const result = performanceBetween(series, range.startDate, range.endDate, range.label)

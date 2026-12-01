@@ -117,6 +117,22 @@ describe('阶段收益', () => {
     expect(result.curve.at(-1)?.valuationStatus).toBe('PARTIAL')
     expect(result.curve.at(-1)?.valuationCoverage).toBe(0.75)
   })
+
+  it('月底遇到估值缺口时将差额计入下一个观察日，独立月份与全年采用同一日收益', () => {
+    const series = [
+      { date: '2026-11-27', netWorth: 100, contributions: 100, valuationStatus: 'SETTLED' as const },
+      { date: '2026-11-30', netWorth: 155, contributions: 150, valuationStatus: 'NO_UPDATE' as const },
+      { date: '2026-12-01', netWorth: 160, contributions: 150, valuationStatus: 'SETTLED' as const },
+    ]
+    const november = performanceBetween(series, '2026-11-30', '2026-11-30')
+    const december = performanceBetween(series, '2026-12-01', '2026-12-01')
+    const both = performanceBetween(series, '2026-11-30', '2026-12-01')
+    expect(november).toMatchObject({ amount: null, endNetWorth: 150 })
+    expect(december).toMatchObject({ amount: 10, baseNetWorth: 150, endNetWorth: 160, netFlow: 0 })
+    expect(december.pct).toBeCloseTo(10 / 150)
+    expect(both.curve.map(({ dailyAmount }) => dailyAmount)).toEqual([null, null, 10])
+    expect(both.amount).toBe(10)
+  })
 })
 
 describe('资金加权收益率（Modified Dietz）', () => {

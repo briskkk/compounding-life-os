@@ -32,7 +32,7 @@ export function positionDayPnlCny(
 
 export function summarizeAccountPositions(
   positions: AccountPositionInput[],
-  prevCloseFor: (symbol: string) => number | null | undefined,
+  prevCloseFor: (symbol: string) => number | null | undefined = () => null,
 ): AccountPositionSummary {
   let valueCny = 0
   let cashCny = 0

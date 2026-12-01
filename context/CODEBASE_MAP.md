@@ -94,10 +94,11 @@ Route Handlers：
 - `src/lib/review-workspace.ts`：复盘域 URL 上下文纯函数（月份/日期/范围/步骤解析与非法值回落），供复盘二级入口与页面共用。
 - `src/components/review-domain-nav.tsx`：复盘域二级入口（月结中心 / 周期复盘 / 收益历史 / 分类复盘 / 长期复盘 / 决策库），把当前周期上下文带到目标页面。
 - `src/lib/group-performance.ts`、`src/lib/engine/group-performance.ts`、`performance-scope.ts`：按当前资产分类选择历史账本与资产日序列，合并为分类收益；标签可能重叠。
-- `src/components/strategy-groups.tsx`、`src/lib/engine/strategy-groups.ts`、`src/lib/strategy-day-quotes.ts`：当前组合配置热力图与按北京归属日的持仓损益；晚间美股使用匹配归属日的历史收盘与账本。
+- `src/components/strategy-groups.tsx`、`src/lib/engine/strategy-groups.ts`：看盘分组热力图使用所选市场交易日的持仓贡献，组合总额与分组贡献的差额单列。
 - `src/components/asset-classification-editor.tsx`、`strategy-target-editor.tsx`、`performance-scope-picker.tsx`：结构页直接分组、自定义目标编辑和分类收益筛选。
 - `src/lib/snapshots.ts`：从首笔流水完整回放财富序列；日格按北京日历日切分、快照终点取北京今天（ADR-027）；`rebuildSnapshots` 支持按 `affectedSince` 增量重建，异常超长日期显式拒绝而不静默截断。`src/lib/engine/portfolio-day.ts` 是北京归属日的唯一判定（美股 +1、实时窗口与昨收基线）。
-- `src/lib/services/trading-day-performance.ts`、`src/lib/engine/trading-day.ts`：Web 看盘与收益历史共用市场交易日读模型。对原始 PriceBar 和投影后的流水回放收益，复用交易日归属查询日历明细。
+- `src/lib/services/trading-day-performance.ts`、`src/lib/engine/trading-day.ts`：组合收益、复盘和客户端接口共用市场交易日读模型，按原始 PriceBar 和投影账本回放。
+- `src/lib/services/trading-day-positions.ts`、`src/lib/services/trading-day-transactions.ts`：按同一交易日计算账户和持仓盈亏，查询家庭作用域内的日历流水。
 - `src/lib/audit.ts`：审计哈希、完整性验证及同家庭串行事务；`chainScope + chainKey` 唯一约束与冲突重试防止并发分叉。
 - `src/lib/export.ts`、`src/lib/csv.ts`：CSV 出入双向格式；`ImportBatch` 负责批次指纹、幂等与对账。
 

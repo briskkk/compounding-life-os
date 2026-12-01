@@ -21,9 +21,11 @@ export function combineAssetPerformanceSeries(
     const priced = market.filter((item) => item.point.valuationCoverage === 1)
     const marketValue = market.reduce((sum, item) => sum + Math.abs(item.point.netWorth), 0)
     const pricedValue = priced.reduce((sum, item) => sum + Math.abs(item.point.netWorth), 0)
-    const observations = active.filter((item) => item.point.valuationStatus === 'SETTLED' || item.point.valuationStatus === 'LIVE')
+    const observations = active.filter(({ point }) => point.valuationStatus === 'SETTLED' || point.valuationStatus === 'LIVE'
+      || (point.valuationStatus === 'PARTIAL' && point.valuationCoverage === 1))
     const live = observations.some((item) => item.point.valuationStatus === 'LIVE')
-    const complete = market.every((item) => item.point.valuationCoverage === 1 || item.point.valuationStatus === 'CLOSED')
+    const complete = market.every((item) => item.point.valuationStatus === 'SETTLED'
+      || item.point.valuationStatus === 'LIVE' || item.point.valuationStatus === 'CLOSED')
     const valuationStatus = market.length > 0
       ? observations.length > 0 ? complete ? live ? 'LIVE' : 'SETTLED' : 'PARTIAL' : market.every((item) => item.point.valuationStatus === 'CLOSED') ? 'CLOSED' : 'NO_UPDATE'
       : observations.length > 0 ? live ? 'LIVE' : 'SETTLED' : active.some((item) => item.point.valuationStatus === 'FLOW_ONLY') ? 'FLOW_ONLY' : 'NO_UPDATE'
