@@ -143,7 +143,7 @@ export function WealthChart({
 
 export interface PortfolioReturnDatum {
   date: string
-  pct: number
+  pct: number | null
   amount: number
   netWorth: number
   mwrPct?: number | null
@@ -166,7 +166,7 @@ function PortfolioReturnTooltip({ active, payload, label, benchmarkLabel = '基�
       <div className="num mb-1 text-ink-faint">{label}</div>
       <div className="flex items-center gap-4 py-0.5">
         <span className="text-ink-dim">累计收益率</span>
-        <span className="num ml-auto text-ink">{point.pct >= 0 ? '+' : ''}{(point.pct * 100).toFixed(2)}%</span>
+        <span className="num ml-auto text-ink">{point.pct == null ? '—' : `${point.pct >= 0 ? '+' : ''}${(point.pct * 100).toFixed(2)}%`}</span>
       </div>
       {point.benchPct != null && (
         <div className="flex items-center gap-4 py-0.5">
@@ -194,8 +194,8 @@ export function PortfolioReturnChart({ data, benchmarkLabel = '基准', height =
   let amtLo = 0
   let amtHi = 0
   for (const d of data) {
-    if (d.pct < pctLo) pctLo = d.pct
-    if (d.pct > pctHi) pctHi = d.pct
+    if (d.pct != null && d.pct < pctLo) pctLo = d.pct
+    if (d.pct != null && d.pct > pctHi) pctHi = d.pct
     if (d.benchPct != null) {
       if (d.benchPct < pctLo) pctLo = d.benchPct
       if (d.benchPct > pctHi) pctHi = d.benchPct
@@ -288,7 +288,7 @@ function PortfolioPctTooltip({ active, payload, label, benchmarkLabel = '基准'
       <div className="num mb-1 text-ink-faint">{label}</div>
       <div className="flex items-center gap-4 py-0.5">
         <span className="text-ink-dim">时间加权收益率</span>
-        <span className="num ml-auto text-ink">{point.pct >= 0 ? '+' : ''}{(point.pct * 100).toFixed(2)}%</span>
+        <span className="num ml-auto text-ink">{point.pct == null ? '—' : `${point.pct >= 0 ? '+' : ''}${(point.pct * 100).toFixed(2)}%`}</span>
       </div>
       {point.mwrPct != null && (
         <div className="flex items-center gap-4 py-0.5">
@@ -316,8 +316,8 @@ export function PortfolioPctChart({ data, benchmarkLabel = '基准', height = 28
   let pctLo = 0
   let pctHi = 0
   for (const d of data) {
-    if (d.pct < pctLo) pctLo = d.pct
-    if (d.pct > pctHi) pctHi = d.pct
+    if (d.pct != null && d.pct < pctLo) pctLo = d.pct
+    if (d.pct != null && d.pct > pctHi) pctHi = d.pct
     if (d.mwrPct != null) {
       if (d.mwrPct < pctLo) pctLo = d.mwrPct
       if (d.mwrPct > pctHi) pctHi = d.mwrPct

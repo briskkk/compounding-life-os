@@ -362,6 +362,11 @@ export default async function AccountsPage({
               hint={unsettledAccounts.length > 0 ? `${unsettledAccounts.length} 个投资账户未配置结算` : '资金结算关系完整'}
             />
           </div>
+          {session?.accountResidual != null && session.accountResidual !== 0 && (
+            <p className="text-xs text-ink-dim">
+              组合与账户盈亏差额 <DeltaAmount value={session.accountResidual} />
+            </p>
+          )}
 
           <div className="space-y-3">
             <Panel
@@ -413,7 +418,10 @@ export default async function AccountsPage({
                                 <div className="text-[12px] text-ink-faint">≈ {fmtMoney(original, account.currency)}</div>
                               )}
                             </td>
-                            <td className="px-2 py-3 text-right"><DeltaAmount value={session?.byAccount.get(account.id) ?? null} /></td>
+                            <td className="px-2 py-3 text-right">
+                              <DeltaAmount value={session?.byAccount.get(account.id) ?? null} />
+                              {session?.partialAccounts.has(account.id) && <small className="block text-ink-faint">部分待估值</small>}
+                            </td>
                             <td className="num px-2 py-3 text-right text-ink-dim">{summary.cashCny > 0 ? fmtCNY(summary.cashCny) : '—'}</td>
                             <td className="px-4 py-3 text-ink-dim">
                               {account.settlementAccount ? (

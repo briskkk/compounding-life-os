@@ -84,6 +84,16 @@ export function tradingDayLedger(txs: LedgerTx[], assets: AssetInfo[], now: Date
   })
 }
 
+/** 即时或延迟结算跨越可投资范围时，资金腿计入该范围的外部流。 */
+export function scopeTradingDayLedger(ledger: LedgerTx[], assetIds: ReadonlySet<string>): LedgerTx[] {
+  const tradeById = new Map(ledger.map((tx) => [tx.id, tx]))
+  return ledger.flatMap((tx) => {
+    if (!assetIds.has(tx.assetId)) return []
+    const parent = tx.settleOfId ? tradeById.get(tx.settleOfId) : undefined
+    return [parent && !assetIds.has(parent.assetId) ? { ...tx, internal: false } : tx]
+  })
+}
+
 /** Missing prices in an uncovered weekday remain an estimation gap. */
 export function tradingMarketClosed(asset: Pick<AssetInfo, 'symbol' | 'cls'>, day: string): boolean {
   const date = new Date(tradingDayStamp(day))

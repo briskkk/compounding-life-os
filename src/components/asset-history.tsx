@@ -208,6 +208,7 @@ export function AssetHistory({
               <strong className={cx('num', pct == null ? 'text-ink-faint' : pct >= 0 ? 'text-up' : 'text-down')}>
                 {pct == null ? '—' : signedPct(pct)}
               </strong>
+              {performance.twrStatus === 'INVALID_CAPITAL' && <small>区间内缺少可链接的收益率</small>}
             </div>
             <div>
               <span>期间净资金流</span>

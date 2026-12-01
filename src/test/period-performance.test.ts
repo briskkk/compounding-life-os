@@ -175,7 +175,7 @@ describe('资金加权收益率（Modified Dietz）', () => {
     expect(result.curve[2].mwrPct).toBeCloseTo(1.1 * 1.0625 - 1)
     // TWR 不受资金流时间影响：1.1 × (1 + 10/110) − 1 = 0.2
     expect(result.curve[2].pct).toBeCloseTo(0.2)
-    expect(result.curve[2].mwrPct).toBeLessThan(result.curve[2].pct)
+    expect(result.curve[2].mwrPct).toBeLessThan(result.curve[2].pct!)
   })
 
   it('同样的收益，入金越早资金加权收益率越低（权重效应方向）', () => {

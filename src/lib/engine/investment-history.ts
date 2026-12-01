@@ -3,7 +3,7 @@
 // 纯函数：只消费流水/资产日序列与派生输入，不依赖 Prisma、React、网络。
 import { xirr, type XirrFlow } from './attribution'
 import type { AssetClass } from './types'
-import { performanceBetween, type PerformanceCurvePoint, type PerformancePoint } from './period-performance'
+import { performanceBetween, type PerformanceCurvePoint, type PerformancePoint, type PeriodPerformanceResult } from './period-performance'
 import { riskMetrics } from './risk'
 
 export type HistoryScope =
@@ -153,7 +153,8 @@ export interface ResultBridge {
 export interface TwrEvidence {
   pct: number | null // 区间累计 TWR
   annualizedPct: number | null
-  asOf: string | null // TWR 真实有效到哪一天
+  asOf: string | null // 最新估值证据日期
+  periodEndDate?: string | null // 对应市场收益观察日
   status: 'ELIGIBLE' | 'PARTIAL' | 'BLOCKED'
   observedDays: number
   limitations: string[]
@@ -186,17 +187,22 @@ export interface DrawdownEvidence {
 }
 
 export function twrEvidence(series: PerformancePoint[], startDate: string, endDate: string): TwrEvidence {
-  const performance = performanceBetween(series, startDate, endDate, '长期')
+  return twrEvidenceForPerformance(performanceBetween(series, startDate, endDate, '长期'), endDate)
+}
+
+function twrEvidenceForPerformance(performance: PeriodPerformanceResult, endDate: string): TwrEvidence {
   const observed = performance.curve.filter((point) => point.dailyPct != null)
   const lastObserved = observed.at(-1)
-  if (!lastObserved || performance.curve.length < 2) {
+  if (!lastObserved || performance.pct == null) {
     return {
       pct: null,
       annualizedPct: null,
       asOf: null,
       status: 'BLOCKED',
       observedDays: observed.length,
-      limitations: ['区间内没有可用的净值收益观察点，TWR 不可计算'],
+      limitations: [performance.twrStatus === 'INVALID_CAPITAL'
+        ? '区间内存在无法链接的收益观察，TWR 不可计算'
+        : '区间内没有可用的净值收益观察点，TWR 不可计算'],
     }
   }
   const asOf = lastObserved.latestValuationDate ?? lastObserved.date
@@ -216,10 +222,10 @@ export function twrEvidence(series: PerformancePoint[], startDate: string, endDa
   if (trailing?.valuationStatus && ['PARTIAL', 'NO_UPDATE', 'CLOSED'].includes(trailing.valuationStatus)) {
     limitations.push(`期末组合估值状态为 ${trailing.valuationStatus}，结果仅代表到 ${asOf} 的观察区间`)
   }
-  const spanDays = Math.max(1, (new Date(`${asOf}T00:00:00Z`).getTime() - new Date(`${startDate}T00:00:00Z`).getTime()) / 86400000)
-  const pct = performance.pct ?? null
-  const annualizedPct = pct != null && pct > -1 ? Math.pow(1 + pct, 365 / spanDays) - 1 : null
-  return { pct, annualizedPct, asOf, status, observedDays: observed.length, limitations }
+  return {
+    pct: performance.pct, annualizedPct: performance.annualizedPct, asOf,
+    periodEndDate: performance.twrAsOfDate, status, observedDays: observed.length, limitations,
+  }
 }
 
 function utcDateFromKey(key: string): Date {
@@ -240,6 +246,7 @@ export function xirrEvidence(input: {
   openingDate: string
   endingValue: number | null
   terminalDate: string
+  terminalAt?: Date
   valuationAsOf: string | null
   valuationStatus: 'ELIGIBLE' | 'PARTIAL' | 'BLOCKED'
   pendingPurchaseCount?: number
@@ -266,19 +273,19 @@ export function xirrEvidence(input: {
   const allAmounts = [...flows.map((flow) => flow.amount), input.endingValue]
   const hasInvestment = allAmounts.some((amount) => amount < -0.000001)
   const hasRecovery = allAmounts.some((amount) => amount > 0.000001)
-  const distinctDates = new Set([...flows.map((flow) => flow.date.toISOString().slice(0, 10)), input.terminalDate])
-  if (!hasInvestment || !hasRecovery || distinctDates.size < 2) {
+  const terminalAt = input.terminalAt ?? utcDateFromKey(input.terminalDate)
+  if (!hasInvestment || !hasRecovery || !flows.some((flow) => flow.date < terminalAt)) {
     return {
       pct: null,
       asOf: input.valuationAsOf,
       status: 'BLOCKED',
       cashFlowCount: flows.length,
       pendingPurchaseCount,
-      limitations: ['现金流缺少跨日期的投入与回收两端，XIRR 不可求解'],
+      limitations: ['现金流缺少跨时点的投入与回收两端，XIRR 不可求解'],
     }
   }
 
-  const pct = xirr(flows, input.endingValue, utcDateFromKey(input.terminalDate))
+  const pct = xirr(flows, input.endingValue, terminalAt)
   if (pct == null || !Number.isFinite(pct)) {
     return {
       pct: null,
@@ -332,7 +339,8 @@ export function drawdownEvidence(
   }
 
   const asOf = twr.asOf
-  const points = curve.filter((point) => point.date <= asOf && Number.isFinite(point.pct) && 1 + point.pct > 0)
+  const points = curve.filter((point): point is PerformanceCurvePoint & { pct: number } =>
+    point.date <= (twr.periodEndDate ?? asOf) && point.pct != null && Number.isFinite(point.pct))
   if (points.length < 2 || twr.observedDays < 1) {
     return {
       maxDrawdown: null,
@@ -396,7 +404,7 @@ export function drawdownEvidence(
       troughDate = point.date
     }
   }
-  if (underwaterStart) considerUnderwater(underwaterStart, asOf, false)
+  if (underwaterStart) considerUnderwater(underwaterStart, points[points.length - 1].date, false)
 
   const recovery = points.find((point) => point.date > troughDate && 1 + point.pct + EPSILON >= maxPeakLevel)
   const risk = riskMetrics(points)
@@ -462,33 +470,20 @@ export function investmentHistoryResult(input: {
   sleeveSeries: PerformancePoint[]
   flows: PortfolioFlowSummary
   xirrFlows?: XirrFlow[]
+  terminalAt?: Date
   pendingPurchaseCount?: number
   watermark: EvidenceWatermark
 }): HistoryResult {
   const { range, sleeveSeries, flows, watermark } = input
 
-  // 期初/期末可投资资产：期初取范围起点前最近组合点（成立以来 = 0，起点前无持仓）
-  const openingPoint = range.scope === 'INCEPTION'
-    ? null
-    : [...sleeveSeries].filter((point) => point.date < range.startDate).at(-1)
-  const endingPoint = [...sleeveSeries].filter((point) => point.date <= range.endDate).at(-1)
-  const openingValue = range.scope === 'INCEPTION'
-    ? 0
-    : openingPoint
-      ? openingPoint.netWorth
-      : 0
-  const endingValue = endingPoint?.netWorth ?? null
-  const openingContributions = openingPoint?.contributions ?? 0
-  const endingContributions = endingPoint?.contributions ?? null
-  // 组合曲线的 contributions 已把基金/ETF/股票买卖与现金结算腿互相抵消，
-  // 这里只取累计贡献差额，避免把组合内部换仓误当成新增投入。
-  const netInflow = endingContributions == null ? null : endingContributions - openingContributions
-  const investGain = openingValue != null && endingValue != null && netInflow != null
-    ? endingValue - openingValue - netInflow
-    : null
-
-  const twr = twrEvidence(sleeveSeries, range.startDate, range.endDate)
-  const drawdownCurve = performanceBetween(sleeveSeries, range.startDate, range.endDate, '长期').curve
+  const performance = performanceBetween(sleeveSeries, range.startDate, range.endDate, range.label)
+  const endingPoint = sleeveSeries.findLast((point) => point.date <= range.endDate)
+  const openingValue = performance.baseNetWorth
+  const endingValue = performance.endNetWorth
+  const netInflow = performance.netFlow
+  const investGain = performance.amount
+  const twr = twrEvidenceForPerformance(performance, range.endDate)
+  const drawdownCurve = performance.curve
 
   const hasNoPriceGap = endingPoint?.valuationGaps?.some((gap) => gap.reason === 'NO_PRICE') ?? false
   const bridgeCoverage = endingPoint?.valuationCoverage ?? null
@@ -507,10 +502,11 @@ export function investmentHistoryResult(input: {
 
   const xirrResult = xirrEvidence({
     flows: input.xirrFlows ?? [],
-    openingValue,
+    openingValue: openingValue ?? 0,
     openingDate: range.startDate,
     endingValue,
     terminalDate: range.endDate,
+    terminalAt: input.terminalAt,
     valuationAsOf: endingPoint?.latestValuationDate ?? endingPoint?.date ?? null,
     valuationStatus: bridgeStatus,
     pendingPurchaseCount: input.pendingPurchaseCount,
@@ -649,7 +645,7 @@ function sliceYears(rangeStart: string, rangeEnd: string): Array<{ startDate: st
 export function annualPath(series: PerformancePoint[], rangeStart: string, rangeEnd: string): AnnualPathRow[] {
   return sliceYears(rangeStart, rangeEnd).map(({ startDate, endDate }) => {
     const perf = performanceBetween(series, startDate, endDate, `${endDate.slice(0, 4)} 年`)
-    const twr = twrEvidence(series, startDate, endDate)
+    const twr = twrEvidenceForPerformance(perf, endDate)
     return {
       year: Number(startDate.slice(0, 4)),
       startDate: perf.startDate ?? startDate,
@@ -694,7 +690,7 @@ export function monthlyPath(series: PerformancePoint[], rangeStart: string, rang
       netInflow: performance.netFlow,
       investGain: performance.amount,
       endingValue: performance.endNetWorth,
-      twr: twrEvidence(series, startDate, endDate),
+      twr: twrEvidenceForPerformance(performance, endDate),
     })
     month = nextMonth(month)
   }

@@ -139,7 +139,7 @@ export interface ReviewClassContribution {
 export interface ReviewDay {
   date: string
   amount: number
-  pct: number
+  pct: number | null
 }
 
 export interface ReviewTiming {
@@ -265,7 +265,9 @@ function linkedContributionPct(
     const dailyLink = point.dailyPct === 0 ? 1 : Math.log1p(point.dailyPct) / point.dailyPct
     if (!Number.isFinite(dailyLink)) continue
     for (const [key, amount] of buckets.get(point.date) ?? []) {
-      const arithmeticContribution = amount / returnBase
+      const arithmeticContribution = Math.abs(point.dailyAmount) >= 0.005
+        ? amount * point.dailyPct / point.dailyAmount
+        : amount / returnBase
       result.set(key, (result.get(key) ?? 0) + arithmeticContribution * dailyLink / overallLink)
     }
   }
@@ -295,8 +297,8 @@ function transactionFee(tx: LedgerTx, rate: number): number {
 
 function reviewTiming(performance: PeriodPerformanceResult): ReviewTiming {
   const days = performance.curve
-    .filter((point) => point.dailyAmount != null && point.dailyPct != null)
-    .map((point) => ({ date: point.date, amount: point.dailyAmount!, pct: point.dailyPct! }))
+    .filter((point) => point.dailyAmount != null)
+    .map((point) => ({ date: point.date, amount: point.dailyAmount!, pct: point.dailyPct }))
   const grossProfit = days.reduce((sum, day) => sum + Math.max(0, day.amount), 0)
   const grossLoss = days.reduce((sum, day) => sum + Math.min(0, day.amount), 0)
   const bestDay = days.length > 0 ? [...days].sort((a, b) => b.amount - a.amount)[0] : null

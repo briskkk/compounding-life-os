@@ -89,7 +89,7 @@ function StrategyHeatmap({ groups, selected, onSelect }: {
               height: `${rect.height / bounds.height * 100}%`,
               '--heat-strength': `${intensity}%`,
             } as CSSProperties,
-            'aria-label': [name, `占比 ${fmtPct(group.weight)}`, `当日盈亏 ${dailyAmount(group.pnl)}`, `当日收益率 ${dailyPct(pct)}`, notes].filter(Boolean).join('，'),
+            'aria-label': [name, `占比 ${fmtPct(group.weight)}`, `当日盈亏 ${dailyAmount(group.pnl)}`, `当日 TWR ${dailyPct(pct)}`, notes].filter(Boolean).join('，'),
             title: [name, fmtPct(group.weight), dailyAmount(group.pnl), dailyPct(pct), notes].filter(Boolean).join(' · '),
           }
           const content = (
@@ -168,7 +168,7 @@ export function StrategyGroups({ date, groups, total, unallocatedPnl, requestedG
                       <th scope="col" aria-sort={sort === 'value' ? 'descending' : 'none'}><button type="button" aria-label="按市值排序" onClick={() => setSort('value')}>市值{sort === 'value' && <span aria-hidden> ↓</span>}</button></th>
                       <th scope="col">占比</th>
                       <th scope="col" aria-sort={sort === 'value' ? 'none' : sort}><button type="button" aria-label="按当日盈亏排序" onClick={() => setSort(sort === 'descending' ? 'ascending' : 'descending')}>当日盈亏{sort !== 'value' && <span aria-hidden>{sort === 'descending' ? ' ↓' : ' ↑'}</span>}</button></th>
-                      <th scope="col">收益率</th>
+                      <th scope="col">TWR</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -184,7 +184,7 @@ export function StrategyGroups({ date, groups, total, unallocatedPnl, requestedG
                           <td className="num" data-label="市值">{fmtCNY(group.value)}</td>
                           <td className="num" data-label="占比">{fmtPct(group.weight)}</td>
                           <td className={`num text-${toneOf(group.pnl)}`} data-label="当日盈亏">{dailyAmount(group.pnl)}</td>
-                          <td className={`num text-${toneOf(group.pct)}`} data-label="收益率">{dailyPct(group.pct)}</td>
+                          <td className={`num text-${toneOf(group.pct)}`} data-label="TWR">{dailyPct(group.pct)}</td>
                         </tr>
                       )
                     })}
@@ -218,18 +218,18 @@ export function StrategyGroups({ date, groups, total, unallocatedPnl, requestedG
                 </header>
                 <dl className="strategy-detail-metrics">
                   <div><dt>当日盈亏</dt><dd className={`num text-${toneOf(selected.pnl)}`}>{dailyAmount(selected.pnl)}</dd></div>
-                  <div><dt>当日收益率</dt><dd className={`num text-${toneOf(selected.pct)}`}>{dailyPct(selected.pct)}</dd></div>
+                  <div><dt>当日 TWR</dt><dd className={`num text-${toneOf(selected.pct)}`}>{dailyPct(selected.pct)}</dd></div>
                   <div><dt>当前市值</dt><dd className="num">{fmtCNY(selected.value)}</dd></div>
                 </dl>
                 <div className="strategy-table-scroll">
                   <table className="strategy-table strategy-holdings" aria-label="当日持仓贡献">
-                    <thead><tr><th scope="col">资产</th><th scope="col">当前市值</th><th scope="col">盈亏贡献</th><th scope="col">当日收益率</th><th scope="col">估值状态</th></tr></thead>
+                    <thead><tr><th scope="col">资产</th><th scope="col">当前市值</th><th scope="col">盈亏贡献</th><th scope="col">成交调整收益率</th><th scope="col">估值状态</th></tr></thead>
                     <tbody>{selected.holdings.map((holding) => (
                       <tr key={holding.id}>
                         <th scope="row"><Link href={`/positions/${holding.id}`}>{holding.name}</Link><small>{holding.symbol}{holding.closed && ' · 已清仓'}</small></th>
                         <td className="num" data-label="当前市值">{fmtCNY(holding.value)}</td>
                         <td className={`num text-${toneOf(holding.pnl)}`} data-label="盈亏贡献">{dailyAmount(holding.pnl)}</td>
-                        <td className={`num text-${toneOf(holding.pct)}`} data-label="当日收益率">{dailyPct(holding.pct)}</td>
+                        <td className={`num text-${toneOf(holding.pct)}`} data-label="成交调整收益率">{dailyPct(holding.pct)}</td>
                         <td data-label="估值状态">{labels[holding.status]}</td>
                       </tr>
                     ))}</tbody>

@@ -1,12 +1,15 @@
 import { isInvestableAsset } from '@/lib/asset-classification'
 import { prisma } from '@/lib/db'
+import { xirrFlowsFromTxs } from '@/lib/engine/attribution'
+import { foldTransactionsAt, pendingFundPurchasesAt, pendingSettlementsAt, roundMoney, type LedgerTx } from '@/lib/engine/ledger'
 import { buildAssetPerformanceSeries, type AssetNavPoint } from '@/lib/engine/asset-performance'
 import { performanceBetween, type PerformancePoint } from '@/lib/engine/period-performance'
 import { reviewRange, reviewRelevantAssetIds, type ReviewPeriod } from '@/lib/engine/review'
+import { valuePositions } from '@/lib/engine/valuation'
 import { isReturnObservation, type ValuationGap } from '@/lib/engine/valuation-status'
-import { REPORT_DAY_MS, tradingDayCutoff, tradingDayKey, tradingDayLedger, tradingDayStamp, tradingMarketClosed } from '@/lib/engine/trading-day'
+import { REPORT_DAY_MS, scopeTradingDayLedger, tradingDayCutoff, tradingDayKey, tradingDayLedger, tradingDayStamp, tradingMarketClosed } from '@/lib/engine/trading-day'
 import { dateKeyAt } from '@/lib/engine/watch-market'
-import { fxRateAt, loadFxSeries } from '@/lib/market/fx'
+import { fxValuation, loadFxSeries } from '@/lib/market/fx'
 import { simulatedAllowed } from '@/lib/market'
 import { loadAssetPriceSeries, priceObservationAtFn, type PriceObservation } from '@/lib/market/persist'
 import { assetTracksGoldBenchmark } from '@/lib/market/gold'
@@ -22,9 +25,9 @@ export async function loadTradingDayInputs(state: EngineState, now: Date, assetI
       ? loadFxSeries(prisma)
       : new Map(),
   ])
-  const rateAt = (currency: string, date?: Date) => fxRateAt(rates, {
+  const { rateAt, fxChangedAt } = fxValuation(rates, {
     USDCNY: state.currencyRates.USD, HKDCNY: state.currencyRates.HKD,
-  }, currency, date)
+  })
   const storedAt = priceObservationAtFn(prices)
   const today = dateKeyAt(now)
   const recent = tradingDayKey(tradingDayStamp(today) - 4 * REPORT_DAY_MS)
@@ -58,41 +61,95 @@ export async function loadTradingDayInputs(state: EngineState, now: Date, assetI
     })
     return points
   }
-  return { assets, ledger: tradingDayLedger(state.ledgerTxs, state.assets, now), rateAt, observationAt, navPoints, today }
+  return { assets, ledger: tradingDayLedger(state.ledgerTxs, state.assets, now), rateAt, fxChangedAt, observationAt, navPoints, today }
+}
+
+export function tradingDayXirrFlows(
+  ledger: LedgerTx[],
+  rawLedger: LedgerTx[],
+  rateAt: (currency: string, date: Date) => number,
+  now: Date,
+  range?: { startDate: string; endDate: string },
+) {
+  const actualDates = new Map(rawLedger.map((tx) => [tx.id, tx.occurredAt]))
+  return xirrFlowsFromTxs(ledger, rateAt, {
+    basis: 'market',
+    actualDate: (tx) => actualDates.get(tx.id) ?? tx.occurredAt,
+    select: (tx) => {
+      const actual = actualDates.get(tx.id)
+      if (!actual || actual > now) return false
+      const day = tradingDayKey(tx.occurredAt.getTime())
+      return !range || (day >= range.startDate && day <= range.endDate)
+    },
+  })
+}
+
+/** 请求时点的实际组合终值，出入金及在途不得重复进入 XIRR。 */
+export function tradingDayXirrTerminalValue(state: EngineState, now: Date) {
+  const assets = new Map(state.assets.filter(isInvestableAsset).map((asset) => [asset.id, asset]))
+  const ledger = scopeTradingDayLedger(state.ledgerTxs, new Set(assets.keys()))
+  const rateAt = (currency: string) => state.currencyRates[currency as keyof EngineState['currencyRates']] ?? 1
+  const actualLedger = ledger.filter((tx) => tx.occurredAt <= now)
+  const holdings = valuePositions(foldTransactionsAt(actualLedger, now), assets,
+    (symbol) => state.quotes.get(symbol)?.priceCny, rateAt)
+  const inTransit = [...pendingFundPurchasesAt(ledger, now), ...pendingSettlementsAt(ledger, now)]
+  return roundMoney(holdings.reduce((sum, position) => sum + position.investable, 0)
+    + inTransit.reduce((sum, item) => sum + item.amount * rateAt(item.currency), 0))
 }
 
 export function tradingDayPortfolio(
-  { assets, ledger, rateAt, observationAt, today }: Omit<Awaited<ReturnType<typeof loadTradingDayInputs>>, 'navPoints'>,
+  { assets, ledger, rateAt, fxChangedAt, observationAt, today }:
+    Omit<Awaited<ReturnType<typeof loadTradingDayInputs>>, 'navPoints' | 'fxChangedAt'>
+    & Partial<Pick<Awaited<ReturnType<typeof loadTradingDayInputs>>, 'fxChangedAt'>>,
   recentDays?: number,
 ) {
-  const assetIds = new Set(assets.map((asset) => asset.id))
-  const tradeById = new Map(ledger.map((tx) => [tx.id, tx]))
-  const transactions = ledger.flatMap((tx) => {
-    if (!assetIds.has(tx.assetId)) return []
-    const parent = tx.settleOfId ? tradeById.get(tx.settleOfId) : undefined
-    // A settlement against a non-investable asset is a cash movement across this report's boundary.
-    return [parent && !assetIds.has(parent.assetId) ? { ...tx, internal: false } : tx]
-  })
+  const transactions = scopeTradingDayLedger(ledger, new Set(assets.map((asset) => asset.id)))
   const earliest = transactions.reduce((day, tx) => Math.min(day, tx.occurredAt.getTime()), Infinity)
   if (!Number.isFinite(earliest)) return []
   const start = tradingDayStamp(tradingDayKey(earliest)) - REPORT_DAY_MS
   const end = tradingDayStamp(today)
   const from = new Date(recentDays == null ? start : Math.max(start, end - recentDays * REPORT_DAY_MS))
   const currencies = new Map(assets.map((asset) => [asset.symbol, asset.currency]))
-  return computeWealthSeries(transactions, assets, [], from, new Date(end),
+  const points = computeWealthSeries(transactions, assets, [], from, new Date(end),
     (symbol, date) => {
       const observation = observationAt(symbol, date)
       return observation ? observation.close * rateAt(currencies.get(symbol) ?? 'CNY', date) : undefined
-    }, rateAt, observationAt, 'market',
-  ).map((point) => ({
-    date: tradingDayKey(point.date.getTime()),
-    netWorth: point.investable,
-    contributions: point.contributions,
-    valuationStatus: point.valuationStatus,
-    valuationCoverage: point.valuationCoverage,
-    latestValuationDate: point.latestValuationDate,
-    valuationGaps: JSON.parse(point.valuationDetails) as ValuationGap[],
-  }))
+    }, rateAt, observationAt, 'market', fxChangedAt,
+  )
+  // 有完整人民币现金账本时，可在出入金时点直接还原资产。混合投资组合通常只有日终行情。
+  const cashByDay = new Map<string, LedgerTx[]>()
+  if (transactions.every((tx) => tx.assetClass === 'CASH' && tx.currency === 'CNY' && !tx.internal
+    && ['DEPOSIT', 'WITHDRAW', 'DIVIDEND', 'INTEREST'].includes(tx.type))) {
+    for (const tx of transactions) {
+      const day = tradingDayKey(tx.occurredAt.getTime())
+      const entries = cashByDay.get(day) ?? []
+      entries.push(tx)
+      cashByDay.set(day, entries)
+    }
+  }
+  return points.map((point, index): PerformancePoint => {
+    const date = tradingDayKey(point.date.getTime())
+    const flows = cashByDay.get(date)
+    let balance = points[index - 1]?.investable ?? 0
+    const flowValuations: NonNullable<PerformancePoint['flowValuations']> = []
+    if (flows && index > 0) {
+      for (const tx of flows) {
+        const change = tx.type === 'WITHDRAW' ? -tx.amount : tx.amount
+        if (tx.type === 'DEPOSIT' || tx.type === 'WITHDRAW') flowValuations.push({ valueBefore: balance, amount: change })
+        balance = roundMoney(balance + change)
+      }
+    }
+    return {
+      date,
+      netWorth: point.investable,
+      contributions: point.contributions,
+      valuationStatus: point.valuationStatus,
+      valuationCoverage: point.valuationCoverage,
+      latestValuationDate: point.latestValuationDate,
+      valuationGaps: JSON.parse(point.valuationDetails) as ValuationGap[],
+      ...(flowValuations.length > 0 && balance === point.investable ? { flowValuations } : {}),
+    }
+  })
 }
 
 export function latestTradingDayReturn(series: PerformancePoint[]) {
@@ -151,6 +208,7 @@ export function tradingDayReviewInputs(
       asset, transactions, prices: inputs.navPoints(asset.symbol),
       to: new Date(tradingDayStamp(range.endDate)),
       currencyRate: (date) => inputs.rateAt(asset.currency, date),
+      currencyRateChanged: (date) => inputs.fxChangedAt(asset.currency, date),
       basis: 'market',
     }),
   }))

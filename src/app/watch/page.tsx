@@ -15,12 +15,13 @@ export default async function WatchPage({
 }) {
   const [ctx, sp] = await Promise.all([getSession(), searchParams])
   if (!ctx) return <SetupScreen />
-  const { holdings, report, now, staticRows, staticValueCny, staticInvestableValueCny } = await loadWatchData(ctx)
+  const { holdings, report, groupReturns, now, staticRows, staticValueCny, staticInvestableValueCny } = await loadWatchData(ctx)
 
   return (
     <WatchClient
       holdings={holdings}
       report={report}
+      groupReturns={groupReturns}
       loadedDay={dateKeyAt(now)}
       staticValueCny={staticValueCny}
       staticInvestableValueCny={staticInvestableValueCny}

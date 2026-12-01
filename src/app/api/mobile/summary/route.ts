@@ -68,6 +68,7 @@ export async function GET(req: NextRequest) {
       marketValue: accountValue.get(acc.id) ?? 0,
       dayPnl: session.byAccount.get(acc.id) ?? 0,
       dayPnlDate: session.date,
+      dayPnlStatus: !session.byAccount.has(acc.id) ? 'UNAVAILABLE' : session.partialAccounts.has(acc.id) ? 'PARTIAL' : 'OBSERVED',
       note: acc.note,
       isSettlement: acc.settlementFor.length > 0,
     }
@@ -156,6 +157,7 @@ export async function GET(req: NextRequest) {
       dayPnl: Math.round((marketDay?.dailyAmount ?? 0) * 100) / 100,
       dayPct: Math.round((marketDay?.dailyPct ?? 0) * 10000) / 100,
       pnlAsOfDate: marketDay?.date ?? null,
+      accountPnlResidual: session.accountResidual,
       pnlValuationStatus: marketDay?.valuationStatus ?? null,
       delta30: delta30 != null ? Math.round(delta30 * 100) / 100 : null,
       delta30Pct: delta30Pct != null ? Math.round(delta30Pct * 100) / 100 : null,
@@ -171,7 +173,9 @@ export async function GET(req: NextRequest) {
     positions: state.valued
       .filter((p) => p.asset.cls !== 'CASH' && hasDailyPositionActivity(p))
       .map((p) => buildPositionItem(p, state.quotes.get(p.asset.symbol), quoteNow, {
-        date: session.date, mark: session.byPosition.get(positionKey(p.accountId, p.assetId)),
+        date: session.date,
+        mark: session.byPosition.get(positionKey(p.accountId, p.assetId)),
+        partial: session.partialPositions.has(positionKey(p.accountId, p.assetId)),
       })),
   })
 }

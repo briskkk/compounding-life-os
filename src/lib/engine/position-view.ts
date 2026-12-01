@@ -26,17 +26,18 @@ export interface PositionItem {
   dayPnl: number
   dayPnlPct: number | null
   dayPnlDate?: string | null
+  dayPnlStatus?: 'OBSERVED' | 'PARTIAL' | 'UNAVAILABLE'
   source: string
   confidencePct: number | null
   manual: boolean
 }
 
-/** 将估值持仓 + 报价装配为 API 持仓项；归属日不是北京当天、或缺昨收时当日盈亏为 0、百分比为 null */
+/** 装配持仓 API。旧金额字段保留数值，状态字段区分缺估值和真实零收益。 */
 export function buildPositionItem(
   position: ValuedPosition,
   quote: PositionQuoteView | undefined,
   now: Date = new Date(),
-  session?: { date: string | null; mark?: { amount: number; basis: number } },
+  session?: { date: string | null; mark?: { amount: number; basis: number }; partial?: boolean },
 ): PositionItem {
   const previousCloseCny = session ? null : livePreviousClose({
     asset: { symbol: position.asset.symbol, currency: position.asset.currency, cls: position.asset.cls },
@@ -58,7 +59,10 @@ export function buildPositionItem(
     marketValue: position.value,
     dayPnl,
     dayPnlPct: basis != null && basis > 0 ? dayPnl / basis : null,
-    ...(session && { dayPnlDate: session.date }),
+    ...(session && {
+      dayPnlDate: session.date,
+      dayPnlStatus: !session.mark ? 'UNAVAILABLE' : session.partial ? 'PARTIAL' : 'OBSERVED',
+    }),
     source: quote?.source ?? position.priceSource,
     confidencePct: quote?.confidencePct ?? null,
     manual: position.asset.manual,

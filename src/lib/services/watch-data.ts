@@ -2,6 +2,7 @@ import { loadEngineState } from '@/lib/queries'
 import { prisma } from '@/lib/db'
 import { scopedDb, type FamilyCtx } from '@/lib/scoped'
 import { cnyRateFor } from '@/lib/market/fx'
+import { strategyTradingDayReturns } from '@/lib/group-performance'
 import { mergePositionsByAsset } from '@/lib/engine/merge'
 import { dailyTradeActivities, type DailyTradeActivity } from '@/lib/engine/daily-trades'
 import { foldTransactionsAt, positionKey } from '@/lib/engine/ledger'
@@ -25,6 +26,10 @@ export async function loadWatchData(ctx: FamilyCtx) {
   const session = await loadTradingDayPositions(state, now, tradingInputs)
   const report = session.report
   const reportDay = report?.date
+  const groupReturns = reportDay ? strategyTradingDayReturns(
+    state, tradingInputs.assets.map((asset) => ({ ...asset, strategyGroup: groups.get(asset.id) })),
+    tradingInputs, now, reportDay,
+  ) : []
   const reportDate = reportDay ? new Date(tradingDayStamp(reportDay)) : null
   const reportIds = new Set(tradingInputs.ledger.filter((tx) => tx.id != null).map((tx) => tx.id))
   const assetsById = new Map(state.assets.map((asset) => [asset.id, asset]))
@@ -68,6 +73,7 @@ export async function loadWatchData(ctx: FamilyCtx) {
     const onDay = observation?.valuationDate === reportDay ? observation : undefined
     const preceding = previousReportDate && tradingInputs.observationAt(asset.symbol, previousReportDate)
     const closed = reportDay != null && tradingMarketClosed(asset, reportDay)
+    const fxOnly = reportDate != null && mark != null && tradingInputs.fxChangedAt(asset.currency, reportDate)
     return {
       assetId: asset.id,
       symbol: asset.symbol,
@@ -81,10 +87,10 @@ export async function loadWatchData(ctx: FamilyCtx) {
       reportQty,
       reportPnl: mark?.amount ?? null,
       reportPnlBasis: mark?.basis ?? null,
-      reportPrice: (onDay ?? (closed ? observation : undefined))?.close ?? null,
+      reportPrice: (onDay ?? (closed || fxOnly ? observation : undefined))?.close ?? null,
       reportPrevious: preceding?.close ?? (onDay?.live && quote?.tradingDate === reportDay ? quote?.prevClose ?? null : null),
       reportRate: tradingInputs.rateAt(asset.currency, reportDate ?? undefined),
-      reportQuoteStatus: closed && !onDay ? 'market-closed' : onDay?.source === 'SIMULATED' ? 'simulated'
+      reportQuoteStatus: closed && !onDay ? 'market-closed' : fxOnly && !onDay ? 'missing' : onDay?.source === 'SIMULATED' ? 'simulated'
         : asset.cls === 'FUND' ? onDay?.live ? 'estimate' : 'nav' : 'market',
       rateToCny: cnyRateFor(asset.symbol, rates),
       prevClose: quote?.prevClose ?? null,
@@ -108,6 +114,7 @@ export async function loadWatchData(ctx: FamilyCtx) {
     ...staticPositions.map((v) => ({
       assetId: v.assetId,
       strategyGroup: groups.get(v.assetId),
+      reportPnl: session.byAsset.get(v.assetId)?.amount ?? null,
       strategyStatus: v.asset.cls === 'CASH' ? 'cash' as const : v.investable > 0 ? 'manual' as const : undefined,
       symbol: v.asset.symbol,
       name: v.asset.name,
@@ -129,5 +136,5 @@ export async function loadWatchData(ctx: FamilyCtx) {
     }] : []),
   ]
 
-  return { now, holdings, report, staticRows, staticValueCny, staticInvestableValueCny }
+  return { now, holdings, report, groupReturns, staticRows, staticValueCny, staticInvestableValueCny }
 }

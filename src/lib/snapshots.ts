@@ -53,6 +53,7 @@ export function computeWealthSeries(
   currencyRate: (currency: string, date?: Date) => number = () => 1,
   observationAt?: PriceObservationAtFn,
   basis: 'beijing' | 'market' = 'beijing',
+  fxChangedAt?: (currency: string, day: Date) => boolean,
 ): WealthPoint[] {
   const market = basis === 'market'
   const assetMap = new Map(assets.map((a) => [a.id, a]))
@@ -107,8 +108,9 @@ export function computeWealthSeries(
     }
     // 在途资产：赎回未到账 + 只已知金额、净值份额待确认的申购（ADR-012 / ADR-019）
     const pendingPurchases = purchases.filter((purchase) => purchase.orderedAt.getTime() <= cutoffMs)
+    const pendingSettlements = settlements.filter((settlement) => isSettlementPendingAt(settlement, cutoffMs))
     const inTransit = roundMoney(
-      settlements.filter((settlement) => isSettlementPendingAt(settlement, cutoffMs))
+      pendingSettlements
         .reduce((s, p) => s + p.amount * currencyRate(p.currency, date), 0)
       + pendingPurchases.reduce((s, p) => s + p.amount * currencyRate(p.currency, date), 0),
     )
@@ -183,11 +185,23 @@ export function computeWealthSeries(
       }
     }
     const hasExternalFlow = Math.abs(flows.get(currentDay) ?? 0) >= 0.005
+    const fxMove = (currency: string) => fxChangedAt
+      ? fxChangedAt(currency, date)
+      : Math.abs(currencyRate(currency, date) - currencyRate(currency, new Date(date.getTime() - DAY))) >= 1e-12
+    const fxObserved = market && (
+      valued.some((position) => Math.abs(position.investable) >= 0.005 && fxMove(position.asset.currency))
+      || [...pendingSettlements, ...pendingPurchases].some(({ amount, currency }) => Math.abs(amount) >= 0.005 && fxMove(currency))
+    )
+    if (fxObserved) latestValuationDate = valuationDate
     const hasReturnEvent = returnEventDays.has(currentDay)
     let valuationStatus: ValuationStatus
     if (!observationAt) valuationStatus = 'LEGACY'
-    else if ((market ? byAsset.size === 0 : pricedValue < 0.005) && pendingGapCount === 0) valuationStatus = hasReturnEvent ? 'SETTLED' : hasExternalFlow ? 'FLOW_ONLY' : weekend ? 'CLOSED' : 'NO_UPDATE'
-    else if (freshAssetCount === 0) valuationStatus = hasReturnEvent ? 'PARTIAL' : hasExternalFlow ? 'FLOW_ONLY' : pendingGapCount === 0 || (!market && weekend) ? 'CLOSED' : 'NO_UPDATE'
+    else if ((market ? byAsset.size === 0 : pricedValue < 0.005) && pendingGapCount === 0) valuationStatus = hasReturnEvent || fxObserved ? 'SETTLED' : hasExternalFlow ? 'FLOW_ONLY' : weekend ? 'CLOSED' : 'NO_UPDATE'
+    else if (freshAssetCount === 0) {
+      if (hasReturnEvent) valuationStatus = 'PARTIAL'
+      else if (fxObserved) valuationStatus = pendingGapCount > 0 ? 'PARTIAL' : 'SETTLED'
+      else valuationStatus = hasExternalFlow ? 'FLOW_ONLY' : pendingGapCount === 0 || (!market && weekend) ? 'CLOSED' : 'NO_UPDATE'
+    }
     else if (pendingGapCount > 0) valuationStatus = 'PARTIAL'
     else valuationStatus = usedLive ? 'LIVE' : 'SETTLED'
     const valuationCoverage = pricedValue > 0 ? freshValue / pricedValue : null

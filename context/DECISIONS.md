@@ -20,7 +20,7 @@ last_verified: 2026-11-30
 | FIRE 纳入家庭净资产 | 退休目标纳入员工持股、房产等长期资产并扣除负债；使用综合资产手工假设，不改变可投资组合口径 | [ADR-034](../docs/adr/034-fire-includes-household-net-worth.md) |
 | 生产不伪造行情 | 默认真实 provider chain，模拟源只能显式启用 | [ADR-004](../docs/adr/004-real-market-data-only.md) |
 | 基金估算与官方净值隔离 | 官方历史进 PriceBar；盘中估算进 FundEstimate，不能覆盖官方值 | [ADR-005](../docs/adr/005-separate-fund-estimates.md) |
-| TWR 与 XIRR 各司其职 | TWR 衡量组合；XIRR 衡量实际资金体验；非收益快照不造收益点 | [ADR-006](../docs/adr/006-performance-semantics.md) |
+| TWR 与 XIRR 各司其职 | 共用外部资金流；TWR 检查正资本净值链，XIRR 保留实际时刻 | [ADR-006](../docs/adr/006-performance-semantics.md) · [ADR-060](../docs/adr/060-investment-return-reconciliation.md) |
 | Local-first，保留 PG 生产路径 | SQLite 开箱即用；PostgreSQL 独立 schema + RLS 用于正式多家庭 | [ADR-007](../docs/adr/007-local-first-database-strategy.md) |
 | 家庭作用域与审计链属于安全边界 | 业务数据按 family scope；关键动作追加审计，不绕过权限层 | [ADR-008](../docs/adr/008-family-scope-and-audit.md) |
 | 旧洞察、建议与通用 LLM 层保持移除 | 不恢复旧洞察页、资产聊天、规则建议及其数据表 | [ADR-011](../docs/adr/011-remove-insights-advice-llm.md) |
@@ -49,6 +49,7 @@ last_verified: 2026-11-30
 | 定投未买入由用户按日核对 | 同日已买入写账本，未买入只存可撤销的计划核对证据；确认状态不改变计划金额或财务口径 | [ADR-026](../docs/adr/026-investment-plan-no-buy-review.md) |
 | 资金日历只呈现真实账本活动 | 只展示有效 BUY/SELL 与赎回到账在途；定投计划在定投页核对。账户中心不再提供手工资金计划入口，既有 CashPlan 数据与写入动作保留 | [ADR-031](../docs/adr/031-cash-calendar-ledger-activity-only.md)（替代 ADR-029） · [ADR-059](../docs/adr/059-asset-detail-and-cash-plan-surface.md) |
 | 投资收益统计共用市场交易日回放 | 美股按美东场次，上金所夜市归下一场，官方净值归净值日；组合总览、看盘、收益日历、复盘及对应接口共用归期 | [ADR-054](../docs/adr/054-shared-market-trading-day-statistics.md)（扩展 ADR-052） |
+| 投资收益金额按观察日统一汇总 | 日历与长期复盘共用金额序列，账户差额单列，热力图与历史共用分组 TWR | [ADR-060](../docs/adr/060-investment-return-reconciliation.md) |
 | 家庭会计快照与原有独立对账口径采用北京日期 | 美股美东 D 日在北京归属视图计入 D+1；PriceBar 保存交易所交易日，账本保存真实发生时刻 | [ADR-027](../docs/adr/027-beijing-attribution-of-exchange-sessions.md)（适用范围见 ADR-054） |
 
 | 投资日报由客户端提供 | 网页看盘移除日报入口、预览及导图；旧链接跳回看盘；桌面及创作者快照保留 | [ADR-048](../docs/adr/048-retire-web-investment-daily.md) |

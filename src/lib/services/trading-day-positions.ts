@@ -1,6 +1,7 @@
 import { dailyTradeActivities } from '@/lib/engine/daily-trades'
-import { foldTransactionsAt, positionKey } from '@/lib/engine/ledger'
+import { foldTransactionsAt, positionKey, roundMoney } from '@/lib/engine/ledger'
 import { REPORT_DAY_MS, tradingDayCutoff, tradingDayStamp, tradingMarketClosed } from '@/lib/engine/trading-day'
+import { goldUsesMarketQuote } from '@/lib/market/gold'
 import type { EngineState } from '@/lib/queries'
 import { currentTradingDayReturn, loadTradingDayInputs } from './trading-day-performance'
 
@@ -20,7 +21,10 @@ export async function loadTradingDayPositions(
   const byPosition = new Map<string, TradingDayPositionPnl>()
   const byAsset = new Map<string, TradingDayPositionPnl>()
   const byAccount = new Map<string, number>()
-  if (!date) return { report, date, byPosition, byAsset, byAccount }
+  const partialPositions = new Set<string>()
+  const partialAssets = new Set<string>()
+  const partialAccounts = new Set<string>()
+  if (!date) return { report, date, byPosition, byAsset, byAccount, partialPositions, partialAssets, partialAccounts, accountResidual: null }
 
   const dayStamp = tradingDayStamp(date)
   const previous = new Date(dayStamp - REPORT_DAY_MS)
@@ -29,8 +33,8 @@ export async function loadTradingDayPositions(
   const opening = foldTransactionsAt(inputs.ledger, new Date(dayStamp - 1))
   const closing = foldTransactionsAt(inputs.ledger, closingCutoff)
   const positions = new Map([...opening, ...closing].map(({ accountId, assetId }) => [positionKey(accountId, assetId), { accountId, assetId }]))
-  const openingQuantity = new Map(opening.map((p) => [positionKey(p.accountId, p.assetId), p.quantity]))
-  const closingQuantity = new Map(closing.map((p) => [positionKey(p.accountId, p.assetId), p.quantity]))
+  const openingByKey = new Map(opening.map((p) => [positionKey(p.accountId, p.assetId), p]))
+  const closingByKey = new Map(closing.map((p) => [positionKey(p.accountId, p.assetId), p]))
   const sessionTxs = inputs.ledger.filter((tx) => tx.occurredAt >= asOf && tx.occurredAt <= closingCutoff)
   const txIds = new Set(sessionTxs.map((tx) => tx.id))
   const assets = new Map(inputs.assets.map((asset) => [asset.id, asset]))
@@ -39,9 +43,20 @@ export async function loadTradingDayPositions(
     (currency) => inputs.rateAt(currency, asOf), now, date,
   )
   const transferred = new Map<string, number>()
+  const cashPrincipal = new Map<string, number>()
+  const transactionsById = new Map(inputs.ledger.map((tx) => [tx.id, tx]))
   for (const tx of sessionTxs) {
     const key = positionKey(tx.accountId, tx.assetId)
     positions.set(key, { accountId: tx.accountId, assetId: tx.assetId })
+    if (assets.get(tx.assetId)?.cls === 'CASH' && (tx.type === 'DEPOSIT' || tx.type === 'WITHDRAW')) {
+      // Stock settlement belongs to the stock's contribution. A leg of a cash event
+      // (for example a fee charged to a linked cash account) belongs to cash itself.
+      const parent = tx.settleOfId ? transactionsById.get(tx.settleOfId) : undefined
+      if (parent?.assetClass !== 'CASH') {
+        const amount = tx.type === 'DEPOSIT' ? tx.amount : -tx.amount
+        cashPrincipal.set(key, (cashPrincipal.get(key) ?? 0) + amount)
+      }
+    }
     if (tx.type === 'TRANSFER_IN' || tx.type === 'TRANSFER_OUT') {
       const qty = (tx.quantity ?? 0) * (tx.type === 'TRANSFER_IN' ? 1 : -1)
       transferred.set(key, (transferred.get(key) ?? 0) + qty)
@@ -50,28 +65,53 @@ export async function loadTradingDayPositions(
 
   for (const [key, { assetId, accountId }] of positions) {
     const asset = assets.get(assetId)
-    if (!asset || asset.cls === 'CASH') continue
+    if (!asset) continue
     const daily = activity.get(key)
-    const before = openingQuantity.get(key) ?? 0
-    const after = closingQuantity.get(key) ?? 0
-    if (Math.abs(before) <= 1e-9 && Math.abs(after) <= 1e-9 && !daily) continue
-    const next = inputs.observationAt(asset.symbol, asOf)
-    const quote = state.quotes.get(asset.symbol)
-    if (!next || (next.valuationDate !== date && !tradingMarketClosed(asset, date))) continue
-    const previousPrice = inputs.observationAt(asset.symbol, previous)?.close
-      ?? (next.live && quote?.tradingDate === date && quote.prevClose > 0 ? quote.prevClose : null)
-    if (previousPrice == null) continue
-    const close = next.close * inputs.rateAt(asset.currency, asOf)
-    const basis = before * previousPrice * inputs.rateAt(asset.currency, previous) - (daily?.cashFlowCny ?? 0)
-    // Account transfers enter at the session mark; the receiving account does not inherit the prior account's price move.
-    const currentValue = after * close - (transferred.get(key) ?? 0) * close
-    const mark = { amount: currentValue - basis, basis }
+    const start = openingByKey.get(key)
+    const end = closingByKey.get(key)
+    const before = start?.quantity ?? 0
+    const after = end?.quantity ?? 0
+    const transfer = transferred.get(key) ?? 0
+    const previousRate = inputs.rateAt(asset.currency, previous)
+    const rate = inputs.rateAt(asset.currency, asOf)
+    let mark: TradingDayPositionPnl
+    if (asset.cls === 'CASH') {
+      const basis = before * previousRate + ((cashPrincipal.get(key) ?? 0) + transfer) * rate
+      mark = { amount: roundMoney(after * rate - basis), basis }
+    } else if (asset.cls === 'GOLD' && !goldUsesMarketQuote(asset, before) && !goldUsesMarketQuote(asset, after)) {
+      const basis = (start?.manualValue ?? (start?.costBasis ?? 0) * previousRate) - (daily?.cashFlowCny ?? 0)
+      const value = end?.manualValue ?? (end?.costBasis ?? 0) * rate
+      mark = { amount: roundMoney(value - basis), basis }
+    } else {
+      if (Math.abs(before) <= 1e-9 && Math.abs(after) <= 1e-9 && !daily) continue
+      const next = inputs.observationAt(asset.symbol, asOf)
+      const quote = state.quotes.get(asset.symbol)
+      const previousPrice = inputs.observationAt(asset.symbol, previous)?.close
+        ?? (next?.live && quote?.tradingDate === date && quote.prevClose > 0 ? quote.prevClose : null)
+      const needsPriceUpdate = next?.valuationDate !== date && !tradingMarketClosed(asset, date)
+      const closeIsUsable = next != null && (!needsPriceUpdate || inputs.fxChangedAt(asset.currency, asOf))
+      const needsOpeningPrice = Math.abs(before) > 1e-9
+      const needsClosingPrice = Math.abs(after - transfer) > 1e-9
+      const missingPrice = (needsOpeningPrice && previousPrice == null) || (needsClosingPrice && !closeIsUsable)
+      if (missingPrice || (needsClosingPrice && needsPriceUpdate)) {
+        partialPositions.add(key)
+        partialAssets.add(assetId)
+        partialAccounts.add(accountId)
+      }
+      if (missingPrice) continue
+      const basis = before * (previousPrice ?? 0) * previousRate - (daily?.cashFlowCny ?? 0)
+      // Account transfers enter at the session mark, leaving the price move with the sender.
+      const currentValue = (after - transfer) * (next?.close ?? 0) * rate
+      mark = { amount: roundMoney(currentValue - basis), basis }
+    }
     byPosition.set(key, mark)
     const combined = byAsset.get(assetId) ?? { amount: 0, basis: 0 }
-    combined.amount += mark.amount
+    combined.amount = roundMoney(combined.amount + mark.amount)
     combined.basis += mark.basis
     byAsset.set(assetId, combined)
-    byAccount.set(accountId, (byAccount.get(accountId) ?? 0) + mark.amount)
+    byAccount.set(accountId, roundMoney((byAccount.get(accountId) ?? 0) + mark.amount))
   }
-  return { report, date, byPosition, byAsset, byAccount }
+  const attributed = [...byAccount.values()].reduce((sum, amount) => sum + amount, 0)
+  const accountResidual = report?.dailyAmount == null ? null : roundMoney(report.dailyAmount - attributed)
+  return { report, date, byPosition, byAsset, byAccount, partialPositions, partialAssets, partialAccounts, accountResidual }
 }

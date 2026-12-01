@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
     .filter(hasDailyPositionActivity)
     .map((v) => {
       const item = buildPositionItem(v, state.quotes.get(v.asset.symbol), now, {
-        date: session.date, mark: session.byAsset.get(v.assetId),
+        date: session.date, mark: session.byAsset.get(v.assetId), partial: session.partialAssets.has(v.assetId),
       })
       const meta = metaById.get(v.assetId)
       return {

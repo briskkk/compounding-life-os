@@ -7,7 +7,7 @@ last_verified: 2026-08-05
 
 ## 状态
 
-Accepted
+Accepted。外部流识别和收益率资格见 [ADR-060](060-investment-return-reconciliation.md)。
 
 ## 决策
 
