@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { CreatorCalendar, CreatorProfile, CreatorSnapshot } from '@/lib/creator-export-contract'
 import { isInvestableAsset } from '@/lib/asset-classification'
 import { parseSymbol } from '@/lib/market/symbols'
+import { assetTracksGoldBenchmark, goldUsesMarketQuote, SGE_BENCHMARK_SYMBOL } from '@/lib/market/gold'
 import { foldTransactionsAt, roundMoney, type LedgerTx } from './ledger'
 import type { AssetInfo } from './types'
 import { dateKeyAt } from './watch-market'
@@ -94,9 +95,10 @@ export function buildCreatorSnapshot(
       return rate.rate
     }
     const price = (asset: AssetInfo, key: string): number => {
-      const market = parseSymbol(asset.symbol, asset.cls === 'FUND' ? 'FUND' : 'EXCHANGE').market
+      const pricedSymbol = assetTracksGoldBenchmark(asset) ? SGE_BENCHMARK_SYMBOL : asset.symbol
+      const market = parseSymbol(pricedSymbol, asset.cls === 'FUND' ? 'FUND' : 'EXCHANGE').market
       const calendar = profile.valuationCalendars[asset.id]
-        ?? (asset.cls === 'FUND' || market === 'CN_A' || market === 'INDEX' ? { kind: 'CN_FUND' as const } : null)
+        ?? (asset.cls === 'FUND' || market === 'CN_A' || market === 'INDEX' || market === 'SGE' ? { kind: 'CN_FUND' as const } : null)
       if (!calendar) return pending()
       const trading = creatorSession(calendar, key)
       if (trading == null) return pending()
@@ -104,11 +106,13 @@ export function buildCreatorSnapshot(
       if (!expected) return pending()
       // A same-day closing bar cannot settle a snapshot with a pre-close cutoff.
       if (expected === key) {
-        const earliestClose = asset.cls === 'FUND' || market === 'CN_A' || market === 'INDEX' ? '15:00:00'
+        const earliestClose = asset.cls === 'FUND' || market === 'CN_A' || market === 'INDEX' || market === 'SGE' ? '15:00:00'
           : market === 'HK' ? '16:15:00' : market === 'US' ? '06:00:00' : '23:59:59'
         if (profile.cutoffTime < earliestClose) return pending()
       }
-      const row = source.prices.find((item) => item.symbol === asset.symbol && item.date === expected)
+      const row = source.prices.find((item) => (
+        (item.symbol === asset.symbol || item.symbol === pricedSymbol) && item.date === expected
+      ))
       if (!row || !usable(row.close) || !realSource(row.source)
         || (asset.cls === 'FUND' && row.source.toUpperCase() !== 'EASTMONEY-FUND')
         || (asset.cls !== 'FUND' && row.source.toUpperCase() === 'EASTMONEY-FUND')) return pending()
@@ -129,7 +133,8 @@ export function buildCreatorSnapshot(
         const asset = assets.get(position.assetId)!
         if (asset.cls === 'CASH') total += position.quantity * fx(asset.currency, key)
         else if (Math.abs(position.quantity) > 1e-9 || position.manualValue != null) {
-          if (asset.manual) {
+          if (goldUsesMarketQuote(asset, position.quantity)) total += position.quantity * price(asset, key)
+          else if (asset.manual) {
             // Manual gold needs an explicit valuation at this cutoff, never a cost fallback.
             if (position.manualValue == null || !position.lastValuationAt || dateKeyAt(position.lastValuationAt) !== key) return pending()
             total += position.manualValue
@@ -205,7 +210,7 @@ export function buildCreatorSnapshot(
         if (Math.abs(quantity) < 1e-9) continue
         if (internalTransferAssets.has(assetId)) return pending()
         const asset = assets.get(assetId)!
-        if (asset.manual) return pending()
+        if (asset.manual && !assetTracksGoldBenchmark(asset)) return pending()
         flows += quantity * (asset.cls === 'CASH' ? fx(asset.currency, date) : price(asset, date))
       }
       netContribution = money(flows)

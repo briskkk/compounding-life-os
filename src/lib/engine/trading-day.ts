@@ -61,7 +61,7 @@ export function tradingMarketClosed(asset: Pick<AssetInfo, 'symbol' | 'cls'>, da
   if (weekday === 0 || weekday === 6) return true
   try {
     const market = parseSymbol(asset.symbol, asset.cls === 'FUND' ? 'FUND' : 'EXCHANGE').market
-    return (market === 'CN_A' || market === 'INDEX' || asset.cls === 'FUND') && !isChinaFundTradingDay(date)
+    return (market === 'CN_A' || market === 'INDEX' || market === 'SGE' || asset.cls === 'FUND') && !isChinaFundTradingDay(date)
   } catch {
     return false
   }

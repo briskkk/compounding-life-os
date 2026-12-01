@@ -59,6 +59,51 @@ describe('双口径估值', () => {
     expect(result.liquidity.illiquid).toBe(0)
   })
 
+  it('有克数的上金所黄金按元/克行情计价，手工估值只在没有行情时兜底', () => {
+    const goldAssets = new Map<string, AssetInfo>([
+      ['gold', { id: 'gold', symbol: 'AU9999', name: '可交易黄金', cls: 'GOLD', manual: true, currency: 'CNY' }],
+    ])
+    const goldPositions = foldTransactions([
+      { accountId: 'a', assetId: 'gold', type: 'BUY', quantity: 10, price: 100, amount: 1000, fee: 0, occurredAt: D('2026-08-01'), assetClass: 'GOLD' },
+      { accountId: 'a', assetId: 'gold', type: 'VALUATION', quantity: null, price: null, amount: 1200, fee: 0, occurredAt: D('2026-08-02'), assetClass: 'GOLD' },
+    ])
+    const [priced] = valuePositions(goldPositions, goldAssets, () => 780)
+    expect(priced.priceSource).toBe('MARKET')
+    expect(priced.price).toBe(780)
+    expect(priced.value).toBe(7800)
+    expect(priced.investable).toBe(7800)
+
+    const [fallback] = valuePositions(goldPositions, goldAssets, () => undefined)
+    expect(fallback.priceSource).toBe('MANUAL')
+    expect(fallback.value).toBe(1200)
+    expect(fallback.investable).toBe(1200)
+  })
+
+  it('没有克数时不按金价反推数量，首饰继续手工估值', () => {
+    const lump = new Map<string, AssetInfo>([
+      ['gold', { id: 'gold', symbol: 'AU9999', name: '只记总额的黄金', cls: 'GOLD', manual: true, currency: 'CNY' }],
+    ])
+    const lumpPositions = foldTransactions([
+      { accountId: 'a', assetId: 'gold', type: 'VALUATION', quantity: null, price: null, amount: 50000, fee: 0, occurredAt: D('2026-08-02'), assetClass: 'GOLD' },
+    ])
+    const [lumpValue] = valuePositions(lumpPositions, lump, () => 780)
+    expect(lumpValue.quantity).toBe(0)
+    expect(lumpValue.priceSource).toBe('MANUAL')
+    expect(lumpValue.value).toBe(50000)
+
+    const jewelry = new Map<string, AssetInfo>([
+      ['ring', { id: 'ring', symbol: 'RING-01', name: '金饰', cls: 'GOLD', manual: true, currency: 'CNY' }],
+    ])
+    const ringPositions = foldTransactions([
+      { accountId: 'a', assetId: 'ring', type: 'BUY', quantity: 12, price: 900, amount: 10800, fee: 0, occurredAt: D('2026-08-01'), assetClass: 'GOLD' },
+      { accountId: 'a', assetId: 'ring', type: 'VALUATION', quantity: null, price: null, amount: 15000, fee: 0, occurredAt: D('2026-08-02'), assetClass: 'GOLD' },
+    ])
+    const [ring] = valuePositions(ringPositions, jewelry, () => 780)
+    expect(ring.priceSource).toBe('MANUAL')
+    expect(ring.value).toBe(15000)
+    expect(ring.investable).toBe(15000)
+  })
+
   it('流动性分桶：房产计入低流动性资产', () => {
     expect(metrics.liquidity.illiquid).toBe(3_300_000)
     expect(metrics.liquidity.cash).toBe(100_000)

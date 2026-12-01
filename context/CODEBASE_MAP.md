@@ -163,7 +163,7 @@ Route Handlers：
 - `src/lib/market/refresh-plan.ts`：从账本当前持仓生成日常/分市场/完整行情刷新计划，统一人工操作与后台定时任务的标的边界。
 - `src/lib/market/fx.ts`：新浪实时汇率 + ECB 官方日度交叉汇率回填 + `RateBar` 按日折算；纯 CNY 组合不加载汇率。
 - `src/lib/market/intraday.ts`、`yahoo.ts`：分钟线。
-- `src/lib/market/symbols.ts`、`lookup.ts`：市场代码与资产识别。
+- `src/lib/market/symbols.ts`、`lookup.ts`、`gold.ts`：市场代码与资产识别。上金所 Au99.99 为 `SGE`，有克数的可交易黄金按该基准计价。
 - `src/lib/market/simulated.ts`：仅显式模拟环境。
 
 ## 数据与运维

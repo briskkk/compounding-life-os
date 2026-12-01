@@ -176,6 +176,12 @@ export const assetUpdateSchema = z.object({
   strategyGroup: z.string().trim().max(40).optional(),
 })
 
+export const goldQuantitySchema = z.object({
+  assetId: z.string().min(1),
+  grams: z.number().positive('克数必须大于 0').max(1_000_000),
+  applyBuyCost: z.boolean().optional(),
+})
+
 export const assetClassificationBatchSchema = z.object({
   changes: z.array(z.object({
     id: z.string().min(1),

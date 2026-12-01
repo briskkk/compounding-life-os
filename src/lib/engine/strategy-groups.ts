@@ -6,6 +6,7 @@ import { dailyTradeActivities, type DailyTradeActivity } from './daily-trades'
 import { foldTransactionsAt, positionKey, roundMoney } from './ledger'
 import { mergePositionsByAsset } from './merge'
 import { attributionDateKey, exchangeDateForAttribution, portfolioDayOffset } from './portfolio-day'
+import { assetTracksGoldBenchmark } from '../market/gold'
 import { strategyName } from './strategy-allocation'
 import { dateKeyAt } from './watch-market'
 import type { AssetInfo } from './types'
@@ -125,7 +126,8 @@ export function buildStrategyDayGroups(
     const preferLive = hasLiveDayPrice && (asset.cls !== 'FUND' || !seedHasOfficialNav || candidate.kind === 'OFFICIAL_NAV')
     const quoteForDay = preferLive ? candidate : seeded
     const currentQuote = asset.cls === 'FUND' && live?.tradingDate === quoteForDay?.tradingDate ? quoteForDay : live
-    const investable = currentQuote && currentQuote.priceCny > 0 && !asset.manual && asset.cls !== 'CASH'
+    const tracksGold = assetTracksGoldBenchmark(asset) && Math.abs(quantity) > 1e-9
+    const investable = currentQuote && currentQuote.priceCny > 0 && asset.cls !== 'CASH' && (!asset.manual || tracksGold)
       ? currentQty * currentQuote.priceCny : position.currentValue
     const current = Math.abs(currentQty) > 1e-9 || investable > 0
     const dayHeld = Math.abs(quantity) > 1e-9 || Boolean(dailyActivity) || (asset.manual && investable > 0)
@@ -145,7 +147,7 @@ export function buildStrategyDayGroups(
     const pnl = previousValueCny == null ? null : roundMoney(valuation.currentValueCny - previousValueCny)
     let status: StrategyDayStatus
     if (cash) status = 'cash'
-    else if (asset.manual) status = 'manual'
+    else if (asset.manual && !tracksGold) status = 'manual'
     else if (!dayHeld) status = 'next-session'
     else if (pnl == null) status = asset.cls === 'FUND' ? 'waiting-nav' : 'missing'
     else if (quote?.kind === 'SIMULATED') status = 'simulated'

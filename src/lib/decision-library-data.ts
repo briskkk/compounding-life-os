@@ -3,7 +3,7 @@ import { prisma } from './db'
 import { scopedDb, type FamilyCtx } from './scoped'
 import { getSession } from './session'
 import { fxRateAtFactory } from './market/fx'
-import { loadPriceSeries } from './market/persist'
+import { loadAssetPriceSeries } from './market/persist'
 import { dateKeyAt } from './engine/watch-market'
 import { deriveDecisionEvents, type DecisionEvent } from './engine/decision-events'
 import { behaviorSummary, type BehaviorSummary } from './engine/behavior-analysis'
@@ -59,15 +59,13 @@ export async function getDecisionLibraryPageData(
     }
   }
   const assetIds = new Set(rawAssets.map((asset) => asset.id))
-  const symbols = rawAssets.filter((asset) => asset.cls !== 'CASH').map((asset) => asset.symbol)
-
   const [txRows, priceMap, rateAt, snapshots] = await Promise.all([
     db.transaction.findMany({
       where: { assetId: { in: [...assetIds] } },
       include: { asset: true },
       orderBy: { occurredAt: 'asc' },
     }),
-    loadPriceSeries(prisma, symbols),
+    loadAssetPriceSeries(prisma, rawAssets),
     fxRateAtFactory(prisma, rawAssets.map((asset) => asset.currency)),
     // 日均占用资本：取区间内快照的可投资口径均值（快照是派生数据；区间在下方算出后再过滤）
     db.snapshot.findMany({ orderBy: { date: 'asc' }, select: { date: true, investable: true } }),

@@ -216,6 +216,64 @@ describe('单资产历史收益', () => {
     expect(result.curve.find((point) => point.date === '2026-08-03')?.dailyAmount).toBe(10)
   })
 
+  it('有克数的黄金按日线重估，不再停在最后一笔手工总市值', () => {
+    const gold: AssetInfo = { ...stock, id: 'gold', symbol: 'AU9999', name: '黄金', cls: 'GOLD', manual: true }
+    const series = buildAssetPerformanceSeries({
+      asset: gold,
+      transactions: [
+        tx({
+          assetId: 'gold',
+          assetClass: 'GOLD',
+          type: 'BUY',
+          quantity: 10,
+          price: 100,
+          amount: 1000,
+          occurredAt: new Date('2026-11-02T10:00:00+08:00'),
+        }),
+        tx({
+          assetId: 'gold',
+          assetClass: 'GOLD',
+          type: 'VALUATION',
+          amount: 1200,
+          occurredAt: new Date('2026-11-02T15:00:00+08:00'),
+        }),
+      ],
+      prices: [
+        { date: '2026-11-02', nav: 700, source: 'EASTMONEY-KLINE' },
+        { date: '2026-11-03', nav: 710, source: 'EASTMONEY-KLINE' },
+      ],
+      to: new Date('2026-11-03T16:00:00+08:00'),
+    })
+    expect(series.find((point) => point.date === '2026-11-03')).toMatchObject({
+      quantity: 10,
+      nav: 710,
+      netWorth: 7100,
+      latestValuationDate: '2026-11-03',
+    })
+  })
+
+  it('没有克数的黄金继续沿用手工估值', () => {
+    const gold: AssetInfo = { ...stock, id: 'gold', symbol: 'AU9999', name: '黄金', cls: 'GOLD', manual: true }
+    const series = buildAssetPerformanceSeries({
+      asset: gold,
+      transactions: [
+        tx({
+          assetId: 'gold',
+          assetClass: 'GOLD',
+          type: 'VALUATION',
+          amount: 1200,
+          occurredAt: new Date('2026-11-02T15:00:00+08:00'),
+        }),
+      ],
+      prices: [
+        { date: '2026-11-02', nav: 700, source: 'EASTMONEY-KLINE' },
+        { date: '2026-11-03', nav: 710, source: 'EASTMONEY-KLINE' },
+      ],
+      to: new Date('2026-11-03T16:00:00+08:00'),
+    })
+    expect(series.find((point) => point.date === '2026-11-03')?.netWorth).toBe(1200)
+  })
+
   it('交易日有新价格但涨跌恰好为零时保留 0% 收益', () => {
     const series = buildAssetPerformanceSeries({
       asset: stock,

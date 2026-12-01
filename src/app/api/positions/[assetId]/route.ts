@@ -7,6 +7,7 @@ import { apiReadAuthCtx } from '@/lib/services/api-auth'
 import { mergePositionsByAsset } from '@/lib/engine/merge'
 import { isPortfolioAssetClass } from '@/lib/asset-classification'
 import { historySmart } from '@/lib/market'
+import { assetTracksGoldBenchmark, marketPriceSymbol } from '@/lib/market/gold'
 import { eastmoneyFundProvider } from '@/lib/market/eastmoney-fund'
 import { buildPositionItem, toOhlcBars, buildTradeMarks, type OhlcBar } from '@/lib/engine/position-view'
 
@@ -53,9 +54,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ asse
     } catch {
       bars = []
     }
-  } else if (!asset.manual && asset.cls !== 'CASH' && asset.cls !== 'REAL_ESTATE') {
+  } else if (asset.cls !== 'CASH' && asset.cls !== 'REAL_ESTATE' && (!asset.manual || assetTracksGoldBenchmark(asset))) {
     try {
-      bars = toOhlcBars((await historySmart(asset.symbol, from, to, { route: 'EXCHANGE' })).bars)
+      bars = toOhlcBars((await historySmart(marketPriceSymbol(asset), from, to, { route: 'EXCHANGE' })).bars)
     } catch {
       bars = []
     }

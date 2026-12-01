@@ -61,6 +61,17 @@ describe('行情刷新计划', () => {
     expect(plan.assets).toHaveLength(5)
   })
 
+  it('有持仓的上金所黄金进入境内收盘刷新，首饰不进入', () => {
+    const gold: AssetInfo = { id: 'gold', symbol: 'AU999', name: '金条', cls: 'GOLD', manual: true, currency: 'CNY' }
+    const ring: AssetInfo = { id: 'ring', symbol: 'RING-01', name: '金饰', cls: 'GOLD', manual: true, currency: 'CNY' }
+    const plan = buildMarketRefreshPlan([...assets, gold, ring], new Set(['gold', 'ring']), 'cn-close')
+    expect(plan.marketSymbols).toContain('AU9999')
+    expect(plan.marketSymbols).not.toContain('RING-01')
+    expect(plan.marketSymbols).not.toContain('AU999')
+    expect(plan.assets.map((asset) => asset.id)).toContain('gold')
+    expect(plan.assets.map((asset) => asset.id)).not.toContain('ring')
+  })
+
   it('未知定时槽回落到显式默认值', () => {
     expect(refreshSlotOf('unknown', 'full')).toBe('full')
     expect(refreshSlotOf('fund-nav')).toBe('fund-nav')

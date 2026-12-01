@@ -6,6 +6,7 @@ import { eastmoneyFundProvider } from './eastmoney-fund'
 import { closeAt } from './simulated'
 import { simulatedAllowed } from './index'
 import { parseSymbol } from './symbols'
+import { SGE_BENCHMARK_SYMBOL, aliasGoldPrices, isSgeGoldSymbol, priceLookupSymbols } from './gold'
 import { dateKeyAt } from '../engine/watch-market'
 import { attributionDateKey, portfolioDayOffset } from '../engine/portfolio-day'
 import type { MarketRoute } from './index'
@@ -95,7 +96,8 @@ export async function persistHistory(
   options?: { route?: MarketRoute },
 ): Promise<PersistHistoryResult[]> {
   const results: PersistHistoryResult[] = []
-  for (const symbol of symbols) {
+  const canonicalSymbols = [...new Set(symbols.map((symbol) => isSgeGoldSymbol(symbol) ? SGE_BENCHMARK_SYMBOL : symbol))]
+  for (const symbol of canonicalSymbols) {
     let count = 0
     let changedFrom: Date | undefined
     let attempted = false
@@ -261,7 +263,22 @@ export async function loadPriceSeries(db: PrismaClient, symbols: string[], basis
     s.valuationDates.push(offset === 0 ? exchangeDateKey : attributionDateKey({ symbol: r.symbol }, exchangeDateKey)!)
     s.sources.push(r.source)
   }
+  const benchmark = map.get(SGE_BENCHMARK_SYMBOL)
+  if (benchmark) {
+    for (const symbol of symbols) {
+      if (isSgeGoldSymbol(symbol) && !map.has(symbol)) map.set(symbol, benchmark)
+    }
+  }
   return map
+}
+
+export async function loadAssetPriceSeries(
+  db: PrismaClient,
+  assets: { cls: string; symbol: string; manual: boolean }[],
+  basis: 'beijing' | 'market' = 'beijing',
+): Promise<Map<string, PriceSeries>> {
+  const map = await loadPriceSeries(db, priceLookupSymbols(assets), basis)
+  return aliasGoldPrices(map, assets)
 }
 
 function lastIndexAtOrBefore(s: PriceSeries, ms: number): number {
@@ -282,7 +299,7 @@ function lastIndexAtOrBefore(s: PriceSeries, ms: number): number {
 /** 返回估值价格及其所属市场/基金估值日期，供快照判断是否沿用旧价格。 */
 export function priceObservationAtFn(map: Map<string, PriceSeries>): (symbol: string, date: Date) => PriceObservation | undefined {
   return (symbol, date) => {
-    const s = map.get(symbol)
+    const s = map.get(symbol) ?? (isSgeGoldSymbol(symbol) ? map.get(SGE_BENCHMARK_SYMBOL) : undefined)
     if (!s) return undefined
     const index = lastIndexAtOrBefore(s, date.getTime())
     if (index < 0) return undefined

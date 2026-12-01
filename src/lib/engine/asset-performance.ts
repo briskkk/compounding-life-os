@@ -3,6 +3,7 @@ import { dateKeyAt } from './watch-market'
 import type { AssetInfo } from './types'
 import type { ValuationGap, ValuationStatus } from './valuation-status'
 import { tradingDayCutoff, tradingDayKey, tradingMarketClosed } from './trading-day'
+import { goldUsesMarketQuote } from '../market/gold'
 
 const DAY = 86400000
 const MAX_SUPPORTED_DAYS = 36525
@@ -167,13 +168,18 @@ export function buildAssetPerformanceSeries({
     const dailyRate = currencyRateAt(currencyRate, replayDate)
     const quantity = positions.reduce((sum, position) => sum + position.quantity, 0)
     const costBasis = positions.reduce((sum, position) => sum + position.costBasis, 0)
+    const quoteGold = goldUsesMarketQuote(asset, quantity)
+    const marketGold = quoteGold && lastMarketNav != null
     let nav: number | null = null
     let netWorth = 0
 
     if (asset.cls === 'CASH') {
       nav = 1
       netWorth = quantity * dailyRate
-    } else if (asset.manual || asset.cls === 'REAL_ESTATE') {
+    } else if (marketGold && lastMarketNav != null) {
+      nav = lastMarketNav
+      netWorth = quantity * lastMarketNav * dailyRate
+    } else if (asset.manual || asset.cls === 'REAL_ESTATE' || asset.cls === 'GOLD') {
       netWorth = positions.reduce(
         (sum, position) => sum + (position.manualValue ?? position.costBasis * dailyRate),
         0,
@@ -220,7 +226,7 @@ export function buildAssetPerformanceSeries({
       null,
     )
     let valuationStatus: ValuationStatus
-    if (asset.cls === 'CASH' || asset.manual || asset.cls === 'REAL_ESTATE') {
+    if (asset.cls === 'CASH' || (!quoteGold && (asset.manual || asset.cls === 'REAL_ESTATE' || asset.cls === 'GOLD'))) {
       valuationStatus = hasReturnEvent || hasCurrencyReturn ? 'SETTLED' : hasAssetFlow ? 'FLOW_ONLY' : 'NO_UPDATE'
     } else if (hasFreshPrice) {
       valuationStatus = lastPriceStatus ?? 'SETTLED'
@@ -233,7 +239,7 @@ export function buildAssetPerformanceSeries({
     } else {
       valuationStatus = 'NO_UPDATE'
     }
-    const valuationGaps: ValuationGap[] = !hasFreshPrice && !asset.manual && asset.cls !== 'CASH' && asset.cls !== 'REAL_ESTATE'
+    const valuationGaps: ValuationGap[] = !hasFreshPrice && (quoteGold || (!asset.manual && asset.cls !== 'CASH' && asset.cls !== 'REAL_ESTATE' && asset.cls !== 'GOLD'))
       ? [{
           symbol: asset.symbol,
           name: asset.name,
@@ -251,7 +257,7 @@ export function buildAssetPerformanceSeries({
       nav,
       valuationStatus,
       valuationCoverage: hasFreshPrice && (!market || Math.abs(netWorth) > 0.005 || hasAssetFlow || hasReturnEvent) ? 1 : 0,
-      latestValuationDate: asset.manual && latestManualValuation
+      latestValuationDate: !quoteGold && (asset.manual || asset.cls === 'GOLD') && latestManualValuation
         ? dateKeyAt(latestManualValuation)
         : lastMarketDate,
       valuationGaps,

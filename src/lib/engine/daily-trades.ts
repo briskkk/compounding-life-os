@@ -1,6 +1,7 @@
 import { emptyPosition, positionKey, roundMoney, type LedgerTx, type Position } from './ledger'
 import type { AssetInfo } from './types'
 import { liveQuoteAttribution, portfolioDayOffset } from './portfolio-day'
+import { assetTracksGoldBenchmark } from '../market/gold'
 import { dateKeyAt } from './watch-market'
 import type { IntradayTrade } from './intraday'
 
@@ -53,7 +54,8 @@ export function dailyTradeActivities(
   const result = new Map<string, DailyTradeActivity>()
   for (const tx of txs) {
     const asset = assets.get(tx.assetId)
-    if (!asset || !eligible(tx) || asset.manual || asset.cls === 'CASH' || asset.cls === 'REAL_ESTATE') continue
+    if (!asset || !eligible(tx) || asset.cls === 'CASH' || asset.cls === 'REAL_ESTATE') continue
+    if (asset.manual && !assetTracksGoldBenchmark(asset)) continue
     const tradingDate = tradingDateFor(asset.symbol)
     if (!tradingDate || transactionTradingDate(tx, asset) !== tradingDate
       || (marketDay == null

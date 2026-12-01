@@ -25,7 +25,11 @@ export const sinaProvider: MarketDataProvider = {
     const f = payload.split(',')
     let price = NaN
     let prevClose = NaN
-    if (parsed.market === 'CN_A' || parsed.market === 'INDEX') {
+    if (parsed.market === 'SGE') {
+      // gds_AU9999：最新价, …, 时间, 昨收, …, 日期。昨收在第 8 项，与黄金延期报文不同。
+      price = Number(f[0])
+      prevClose = Number(f[7])
+    } else if (parsed.market === 'CN_A' || parsed.market === 'INDEX') {
       // 名称,今开,昨收,现价,…
       price = Number(f[3])
       prevClose = Number(f[2])
@@ -42,11 +46,13 @@ export const sinaProvider: MarketDataProvider = {
     if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(prevClose) || prevClose <= 0) {
       throw new Error(`新浪源报价解析失败：${symbol}`)
     }
-    const rawTime = parsed.market === 'CN_A' || parsed.market === 'INDEX'
-      ? `${f[30] ?? ''} ${f[31] ?? ''}`.trim()
-      : parsed.market === 'HK'
-        ? `${f[17] ?? ''} ${f[18] ?? ''}`.trim()
-        : ''
+    const rawTime = parsed.market === 'SGE'
+      ? `${f[12] ?? ''} ${f[6] ?? ''}`.trim()
+      : parsed.market === 'CN_A' || parsed.market === 'INDEX'
+        ? `${f[30] ?? ''} ${f[31] ?? ''}`.trim()
+        : parsed.market === 'HK'
+          ? `${f[17] ?? ''} ${f[18] ?? ''}`.trim()
+          : ''
     const exchangeAsOf = exchangeTimeToIso(rawTime, parsed.market)
     const tradingDate = rawTime.replaceAll('/', '-').match(/^(\d{4}-\d{2}-\d{2})/)?.[1] ?? null
     return {
