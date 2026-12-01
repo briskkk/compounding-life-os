@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { getSession } from '@/lib/session'
 import { getGroupPerformance } from '@/lib/group-performance'
-import { performanceBetween, performancePresetOf, performancePresetRange, type PerformancePreset } from '@/lib/engine/period-performance'
+import { performanceBetween, performancePresetRange } from '@/lib/engine/period-performance'
 import { reviewRange } from '@/lib/engine/review'
 import { dateKeyAt } from '@/lib/engine/watch-market'
 import { riskMetrics } from '@/lib/engine/risk'
@@ -12,19 +12,10 @@ import { GroupReviewComparison } from '@/components/group-review-comparison'
 import { GroupReviewMonthControl } from '@/components/group-review-month-control'
 import { cx, fmtCNY, fmtPct, toneOf } from '@/lib/format'
 import { reviewMonthOf, reviewPerformanceQuery, reviewQueryString } from '@/lib/review-workspace'
+import { HISTORY_RANGE_OPTIONS, historyPresetOf } from '@/lib/preferences'
 import './group-review.css'
 
 export const dynamic = 'force-dynamic'
-
-const PERIODS: { key: PerformancePreset; label: string }[] = [
-  { key: 'THIS_WEEK', label: '本周' },
-  { key: 'THIS_MONTH', label: '按月' },
-  { key: 'THIS_YEAR', label: '今年' },
-  { key: 'LAST_7_DAYS', label: '近 7 日' },
-  { key: 'LAST_30_DAYS', label: '近 30 日' },
-  { key: 'LAST_YEAR', label: '近一年' },
-  { key: 'ALL', label: '全部' },
-]
 
 export default async function GroupReviewPage({ searchParams }: { searchParams: Promise<{ scope?: string; period?: string; month?: string }> }) {
   const params = await searchParams
@@ -32,7 +23,7 @@ export default async function GroupReviewPage({ searchParams }: { searchParams: 
   if (!ctx) return <SetupScreen />
   const data = await getGroupPerformance(ctx, params.scope, true)
   if (!data) redirect('/login')
-  const period = performancePresetOf(params.period) ?? 'THIS_MONTH'
+  const period = historyPresetOf(params.period) ?? 'THIS_MONTH'
   const now = new Date()
   const currentMonth = dateKeyAt(now).slice(0, 7)
   const reportingNow = data.activeTradingDay ? new Date(`${data.activeTradingDay}T12:00:00+08:00`) : now
@@ -56,7 +47,7 @@ export default async function GroupReviewPage({ searchParams }: { searchParams: 
   })).filter((asset) => asset.result.endDate != null).sort((a, b) => Math.abs(b.result.amount ?? 0) - Math.abs(a.result.amount ?? 0))
   const result = selected?.result
   const coverage = result?.curve.at(-1)?.valuationCoverage
-  const historyHref = `/review/returns${reviewQueryString(reviewPerformanceQuery({ scope: data.scope.key, period, month }))}`
+  const historyHref = `/positions/returns${reviewQueryString(reviewPerformanceQuery({ scope: data.scope.key, period, month }))}`
 
   return (
     <div className="page-shell review-shell group-review-page">
@@ -72,8 +63,8 @@ export default async function GroupReviewPage({ searchParams }: { searchParams: 
         <div className="group-review-period-row">
           <span>查看周期</span>
           <div role="group" aria-label="分组复盘周期">
-            {PERIODS.map((item) => (
-              <Link key={item.key} href={`/review/groups${reviewQueryString(reviewPerformanceQuery({ scope: data.scope.key, period: item.key, month }))}`} aria-current={period === item.key ? 'page' : undefined} className="group-review-period" prefetch={false}>{item.label}</Link>
+            {HISTORY_RANGE_OPTIONS.map((item) => (
+              <Link key={item.value} href={`/review/groups${reviewQueryString(reviewPerformanceQuery({ scope: data.scope.key, period: item.value, month }))}`} aria-current={period === item.value ? 'page' : undefined} className="group-review-period" prefetch={false}>{item.value === 'THIS_MONTH' ? '按月' : item.label}</Link>
             ))}
           </div>
           {month && <GroupReviewMonthControl scope={data.scope.key} month={month} currentMonth={currentMonth} />}

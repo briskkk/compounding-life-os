@@ -95,7 +95,7 @@ test('偏好：收益历史默认区间', async ({ page }) => {
   await page.goto('/settings')
   await page.getByLabel('默认收益区间').selectOption('THIS_YEAR')
   await expect(page.locator('section', { hasText: '偏好' }).getByText('默认区间已保存')).toBeVisible()
-  await page.goto('/review/returns')
+  await page.goto('/positions/returns')
   await expect(page.getByRole('button', { name: '今年', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })
 
@@ -115,7 +115,7 @@ test('偏好保存失败时保留原值并提示错误', async ({ page }) => {
   await page.goto('/settings')
   const range = page.getByLabel('默认收益区间')
   const original = await range.inputValue()
-  const next = original === 'THIS_YEAR' ? 'LAST_30_DAYS' : 'THIS_YEAR'
+  const next = original === 'THIS_YEAR' ? 'THIS_MONTH' : 'THIS_YEAR'
   await page.route('**/api/account/preferences', async (route) => {
     if (route.request().method() === 'PATCH') {
       await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, error: '暂时无法保存' }) })

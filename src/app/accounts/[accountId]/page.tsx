@@ -9,9 +9,9 @@ import { loadEngineState } from '@/lib/queries'
 import { Empty, Panel, SetupScreen, Tag } from '@/components/ui'
 import { SettlementAccountForm } from '@/components/account-forms'
 import { TxForm } from '@/components/tx-form'
-import { ACCOUNT_TYPE_LABEL, ASSET_CLASS_LABEL, TX_TYPE_LABEL } from '@/lib/labels'
+import { ACCOUNT_TYPE_LABEL, TX_TYPE_LABEL } from '@/lib/labels'
 import { cx, fmtCNY, fmtDate, fmtMoney, fmtPct, fmtQty } from '@/lib/format'
-import { CLASS_COLORS } from '@/lib/colors'
+import { strategyName } from '@/lib/engine/strategy-allocation'
 import { PositionSourceTag } from '@/components/valuation-source'
 import { summarizeAccountPositions } from '@/lib/engine/account-summary'
 import { hasDailyPositionActivity } from '@/lib/engine/daily-trades'
@@ -83,6 +83,7 @@ export default async function AccountDetailPage({ params }: { params: Promise<{ 
       && isPortfolioAssetClass(position.asset.cls)
       && (hasDailyPositionActivity(position) || Math.abs(position.value) > 1e-9))
     .sort((a, b) => b.value - a.value)
+  const groupByAsset = new Map(assets.map(({ id, strategyGroup }) => [id, strategyGroup]))
   const session = await loadTradingDayPositions(state, now)
   const summary = summarizeAccountPositions(positions)
   const accountWeight = state.metrics.portfolioValue > 0 ? summary.valueCny / state.metrics.portfolioValue : null
@@ -223,9 +224,8 @@ export default async function AccountDetailPage({ params }: { params: Promise<{ 
                     return (
                       <tr key={position.assetId} className="transition-colors hover:bg-panel2/50">
                         <td className="px-4 py-3">
-                          <span className="mr-2 inline-block h-1.5 w-1.5 rounded-full align-middle" style={{ background: CLASS_COLORS[position.asset.cls] }} />
                           <Link href={`/positions/${position.assetId}`} className="text-ink hover:text-accent">{position.asset.name}</Link>
-                          <div className="num ml-3.5 mt-0.5 text-[12px] text-ink-faint">{position.asset.symbol} · {ASSET_CLASS_LABEL[position.asset.cls]}</div>
+                          <div className="num mt-0.5 text-[12px] text-ink-faint">{position.asset.symbol} · {strategyName(groupByAsset.get(position.assetId))}</div>
                         </td>
                         <td className="num px-2 py-3 text-right text-ink-dim">{fmtQty(position.quantity)}</td>
                         <td className="px-2 py-3 text-right">

@@ -34,13 +34,15 @@ test('账户对账只追加外部凭证，不改写账本余额', async ({ page 
 
 test('目标配置以当前权重预填并可保存为观察基准', async ({ page }) => {
   await page.goto('/allocation?view=class')
-  await expect(page.getByRole('heading', { level: 1, name: '目标配置偏离' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: '组合配置目标' })).toBeVisible()
   await expect(page.getByText('合计').last()).toBeVisible()
   await expect(page.getByText('100.0%', { exact: true }).first()).toBeVisible()
 
-  await page.getByRole('button', { name: '保存目标配置' }).click()
-  await expect(page.getByText('目标配置已保存')).toBeVisible()
+  await page.getByRole('button', { name: '保存组合目标' }).click()
+  await expect(page.getByText('自定义组合目标已保存')).toBeVisible()
   await expect(page.getByText('目标合计').locator('..').getByText('100.0%')).toBeVisible()
+  await page.getByRole('button', { name: '清除组合目标' }).click()
+  await expect(page.getByTestId('write-flash')).toContainText('自定义组合目标已清除')
 })
 
 test('资金计划在账户页维护，日历不再承载计划事项', async ({ page }) => {
@@ -70,6 +72,10 @@ test('资金计划在账户页维护，日历不再承载计划事项', async ({
 
 test('资金日历只列账本实际买卖，并可下钻到当日流水', async ({ page }) => {
   await page.goto('/accounts?view=calendar&month=2026-06&day=2026-06-15')
+  await expect(page.getByRole('heading', { level: 1, name: '资金日历' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: '资产视图' }).getByRole('link', { name: '资金日历' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: '账户中心视图' })).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: '记录视图' })).toHaveCount(0)
   await expect(page.getByText('实际买入').first()).toBeVisible()
   // 计划层内容不再出现在日历上
   await expect(page.getByText('本月定投计划')).toHaveCount(0)

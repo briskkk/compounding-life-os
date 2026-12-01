@@ -71,6 +71,7 @@ export interface ReviewPageData {
   benchmarkSymbol: string
   benchmarks: typeof BENCHMARK_INDICES
   result: ReviewResult
+  strategyByAsset: Map<string, string>
   inTransit: number
   pendingPurchases: ReviewPendingPurchaseView[]
   pendingSettlements: ReviewPendingSettlementView[]
@@ -105,7 +106,7 @@ export async function getReviewPageData(options: {
   const db = scopedDb(prisma, ctx)
   const [state, rawAssets, rawAccounts] = await Promise.all([
     loadEngineState(ctx),
-    db.asset.findMany({ select: { id: true, name: true, style: true } }),
+    db.asset.findMany({ select: { id: true, name: true, style: true, strategyGroup: true } }),
     db.account.findMany({ select: { id: true, name: true } }),
   ])
   const { range, portfolioSeries, assets: marketAssets, transactions, rateAt, cutoff } =
@@ -181,6 +182,7 @@ export async function getReviewPageData(options: {
     benchmarkSymbol,
     benchmarks: BENCHMARK_INDICES,
     result,
+    strategyByAsset: new Map(rawAssets.map(({ id, strategyGroup }) => [id, strategyGroup])),
     inTransit,
     pendingPurchases,
     pendingSettlements,

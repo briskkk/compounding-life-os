@@ -5,8 +5,8 @@ import { expect, test } from '@playwright/test'
 
 const PAGES = [
   ['/', '总览'],
-  ['/?view=investment', '总览投资表现'],
   ['/positions', '持仓'],
+  ['/positions?group=指数与消费', '持仓组合摘要'],
   ['/positions?view=composition', '资产结构'],
   ['/watch', '今日投资'],
   ['/transactions', '流水'],
@@ -17,7 +17,7 @@ const PAGES = [
   ['/allocation', '配置目标'],
   ['/review', '复盘'],
   ['/review?period=THIS_MONTH&month=2026-08&step=conclusion', '复盘结论步'],
-  ['/review/returns', '收益历史'],
+  ['/positions/returns', '收益历史'],
   ['/review/groups', '分组复盘'],
   ['/review/history', '长期复盘'],
   ['/review/decisions', '决策库'],

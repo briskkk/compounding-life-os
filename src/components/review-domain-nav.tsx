@@ -12,14 +12,13 @@ import {
   type ReviewWorkspaceContext,
 } from '@/lib/review-workspace'
 
-export type ReviewDomainView = 'month-close' | 'cyclical' | 'returns' | 'group-review' | 'history' | 'decisions'
+export type ReviewDomainView = 'month-close' | 'cyclical' | 'group-review' | 'history' | 'decisions'
 
 // 只保留模式名：二级入口本身要能一眼读完，周期与范围身份由页面内的上下文条承担，
 // 避免入口文字与页面里的范围标签（例如「成立以来」）在可访问名称上重复。
 const REVIEW_DOMAIN_VIEWS: Array<{ key: ReviewDomainView; label: string }> = [
   { key: 'month-close', label: '月结中心' },
   { key: 'cyclical', label: '周期复盘' },
-  { key: 'returns', label: '收益历史' },
   { key: 'group-review', label: '分组复盘' },
   { key: 'history', label: '长期复盘' },
   { key: 'decisions', label: '决策库' },
@@ -51,7 +50,7 @@ export function reviewWorkspaceContext(params: ReviewWorkspaceParams): ReviewWor
 /**
  * 复盘域二级入口：保留现有路由与深链，同时把周期上下文带到目标页面。
  * 月结中心按月份打开；周期复盘保留日 / 周 / 月 / 季度身份；
- * 收益历史、长期复盘与决策库沿用月份，便于回到同一段时期。
+ * 分组复盘、长期复盘与决策库沿用月份，便于回到同一段时期。
  */
 function reviewDomainHref(view: ReviewDomainView, context: ReviewWorkspaceContext, performance?: Record<string, string>): string {
   const carried = reviewContextQuery(context)
@@ -64,8 +63,6 @@ function reviewDomainHref(view: ReviewDomainView, context: ReviewWorkspaceContex
       return `/month-close${reviewQueryString(carried.month ? { month: carried.month } : {})}`
     case 'cyclical':
       return `/review${reviewQueryString(cyclical)}`
-    case 'returns':
-      return `/review/returns${reviewQueryString(performance ?? month)}`
     case 'group-review':
       return `/review/groups${reviewQueryString(performance ?? month)}`
     case 'history':
@@ -77,7 +74,7 @@ function reviewDomainHref(view: ReviewDomainView, context: ReviewWorkspaceContex
 
 export function ReviewDomainNav({ active, params }: { active: ReviewDomainView; params: ReviewWorkspaceParams }) {
   const context = reviewWorkspaceContext(params)
-  const performance = active === 'returns' || active === 'group-review'
+  const performance = active === 'group-review'
     ? reviewPerformanceQuery(params)
     : active === 'cyclical' && context.period === 'THIS_WEEK' ? { period: context.period } : undefined
   return (

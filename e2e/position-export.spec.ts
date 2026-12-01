@@ -4,12 +4,12 @@ import Papa from 'papaparse'
 
 test('持仓导出：下载当前筛选和排序，明细顺序与页面一致', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto('/positions?cls=STOCK&sort=name-asc')
+  await page.goto(`/positions?group=${encodeURIComponent('指数与消费')}&sort=name-asc`)
   const table = page.getByRole('region', { name: '持仓明细表' })
   const names = await table.locator('tbody tr td:first-child a').allTextContents()
   expect(names.length).toBeGreaterThan(0)
   const link = page.getByRole('link', { name: '导出持仓 CSV' })
-  await expect(link).toHaveAttribute('href', '/api/export/positions?sort=name-asc&cls=STOCK')
+  expect(new URL((await link.getAttribute('href'))!, 'http://localhost').searchParams.get('group')).toBe('指数与消费')
   const downloadEvent = page.waitForEvent('download')
   await link.click()
   const download = await downloadEvent
@@ -18,18 +18,19 @@ test('持仓导出：下载当前筛选和排序，明细顺序与页面一致',
   expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
   const records = Papa.parse<Record<string, string>>(bytes.toString('utf8'), { header: true, skipEmptyLines: true }).data
   expect(records.map((r) => r.资产)).toEqual(names)
-  expect(records.every((r) => r.资产大类 === '股票' && r.账户 && r.估值来源)).toBe(true)
+  expect(new Set(records.map((r) => r.资产大类))).toEqual(new Set(['基金', 'ETF']))
+  expect(records.every((r) => r.账户 && r.估值来源)).toBe(true)
   expect(records.every((r) => Number.isFinite(Number(r['市值(CNY)'])))).toBe(true)
-  await expect(page).toHaveURL(/\/positions\?cls=STOCK&sort=name-asc$/)
+  await expect(page).toHaveURL(/\/positions\?group=.*&sort=name-asc$/)
   await page.screenshot({ path: testInfo.outputPath('positions-export.png'), fullPage: true })
 })
 
-test('持仓导出：无匹配返回表头，标签筛选链接保留中文', async ({ page, request }) => {
-  const tag = '没有这项标签'
-  await page.goto(`/positions?tag=${encodeURIComponent(tag)}&sort=value-asc`)
+test('持仓导出：未知组合返回表头，筛选链接保留中文', async ({ page, request }) => {
+  const group = '没有这项组合'
+  await page.goto(`/positions?group=${encodeURIComponent(group)}&sort=value-asc`)
   const link = page.getByRole('link', { name: '导出持仓 CSV' })
   const href = await link.getAttribute('href')
-  expect(new URL(href!, 'http://localhost').searchParams.get('tag')).toBe(tag)
+  expect(new URL(href!, 'http://localhost').searchParams.get('group')).toBe(group)
   const response = await request.get(href!)
   expect(response.ok()).toBe(true)
   expect(response.headers()['cache-control']).toBe('private, no-store')

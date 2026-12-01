@@ -12,18 +12,18 @@ last_verified: 2026-11-30
 
 | 领域 | 页面/API | 主要数据与交互 |
 | --- | --- | --- |
-| 总览 | `src/app/page.tsx` | `getDashboard(period)`；`/` 展示家庭资产、净资产走势、构成图与分类明细；`/?view=investment` 展示组合收益、曲线、投资账户和年度对比（`overview-book-details.tsx`） |
-| 持仓 | `src/app/positions/page.tsx` | `loadEngineState`；持仓优先展示市值、权重、成本、未实现盈亏；结构视图共享配置目标口径，只整理当前可投资持仓的组合归属，链接至看盘所选分组 |
+| 总览 | `src/app/page.tsx` | `/` 展示家庭资产、净资产走势和流动性构成 |
+| 持仓 | `src/app/positions/page.tsx` | `loadEngineState`；持仓按组合分组筛选，同步展示摘要与市值、权重、成本、未实现盈亏明细；结构视图共享配置目标口径，只整理当前可投资持仓的组合归属，链接至看盘所选分组 |
 | 资产详情 | `src/app/positions/[assetId]/page.tsx` | 价格/净值历史、基金估值、持仓概览、流水与带账本锁的安全编辑/删除 |
-| 看盘 | `src/app/watch/page.tsx` | `loadEngineState`；全宽盘中曲线、组合热力图与当日贡献、行情证据和实时估值表（默认 8 项，筛选或显式展开后展示全部）；排序与筛选状态走 `sort`/`q`/`cls`/`excl` 深链；`group` 深链选中指定组合；点表格行在曲线上叠加该标的当日盈亏 |
-| 周期复盘 | `src/app/review/page.tsx` | `getReviewPageData`；周/月/季及任意历史自然月的结果、归因子视图、行为风险与结构化用户笔记；当前步骤走 `step` 深链，所选周期身份与对账/估值/在途证据由常驻上下文条在四步之间保持可见 |
-| 收益历史 | `src/app/review/returns/page.tsx` | `getWatchData` + `loadBenchmarks`；全部可投资资产或指定组合，预设/自定义区间、四基准对比、收益率/金额/资产曲线和日/月/年收益日历 |
+| 看盘 | `src/app/watch/page.tsx` | `loadEngineState`；中美指数行情带、全宽盘中曲线、组合热力图与当日贡献、行情证据和实时估值表（默认 8 项，筛选或显式展开后展示全部）；排序与筛选状态走 `sort`/`q`/`portfolio`/`excl` 深链；`group` 深链选中指定组合；点表格行在曲线上叠加该标的当日盈亏 |
+| 周期复盘 | `src/app/review/page.tsx` | `getReviewPageData`；周/月/季及历史自然月的结果、标的/收益来源/组合归因、行为风险与结构化用户笔记；当前步骤走 `step` 深链，所选周期身份与对账/估值/在途证据由常驻上下文条在四步之间保持可见 |
+| 收益历史 | `src/app/positions/returns/page.tsx` | `getGroupPerformance` + `loadBenchmarks`；全部可投资资产或指定组合，预设/自定义区间、四基准对比、收益率/金额/资产曲线和日/月/年收益日历 |
 | 分组复盘 | `src/app/review/groups/page.tsx` | 周期 → 组合对比 → 单组详情；同区间按金额、TWR、回撤排序，当前成员的账本日序列供对比与详情复用，与收益历史共享组合和月份 |
-| 配置目标 | `src/app/allocation/page.tsx` | 默认组合目标，旧资产大类目标可用 `?view=class` 直达；计算目标权重与当前可投资资产偏离 |
+| 配置目标 | `src/app/allocation/page.tsx` | 展示当前组合分组和目标权重，用可投资资产计算偏离 |
 | 流水 | `src/app/transactions/page.tsx` | 默认有效流水视图、可展开冲正历史、筛选、分页、录入、CSV、冲正、导出 |
 | 基金确认 | `src/app/fund-confirmations/page.tsx` | 待确认基金集中队列、官方净值只读预览、平台份额比对与确认写入 |
 | 目标测算 | `src/app/goals/page.tsx` | 账本资本、达成时间、所需月投入、三档结果、本金/复利拆分与临时试算构成连续决策流；高级区保留退休压力测试与收支证据；VIEWER 只读 |
-| 账户 | `src/app/accounts/page.tsx`、`accounts/[accountId]/page.tsx` | 账户、资产目录、结算关系、负债 |
+| 账户 | `src/app/accounts/page.tsx`、`accounts/[accountId]/page.tsx` | 账户、资产目录、结算关系、负债及资产导航下的资金日历 |
 | 定投管理 | `src/app/investment-plans/page.tsx` | 定投节奏、月度计划与有效 BUY 核对；用户核对实际申购后按日批量快速录入 |
 | 月结中心 | `src/app/month-close/page.tsx` | 首屏先回答能否结账与还缺哪些证据（结论 → 缺口 → 证据），四步编排数据确认、账户对账、定投核对与月度复盘的既有证据 |
 | 数据治理 | `src/app/health/page.tsx`、`health/market/page.tsx`、`reconciliation/page.tsx`、`audit/page.tsx` | 异常影响排序、行情来源与失败证据、追加式账户凭证、审计哈希链；共享 `GovernanceNav` |
@@ -46,6 +46,7 @@ Route Handlers：
 
 - `src/app/api/health/route.ts`：行情/汇率与数据库、快照、备份、审计链、维护任务健康状态。
 - `src/app/api/prices/route.ts`：实时报价。
+- `src/app/api/market-indices/route.ts`：登录后读取固定市场名单的指数点位；中国 A 股使用既有报价链，美股使用 Yahoo Finance。
 - `src/app/api/intraday/route.ts`：股票/基金盘中曲线。
 - `src/app/api/lookup/route.ts`：资产代码查找。
 - `src/app/api/export/*/route.ts`：流水/快照/持仓 CSV；持仓按当前标签、大类与排序导出。
@@ -89,13 +90,13 @@ Route Handlers：
 - `src/lib/services/transactions.ts`：共享事务写服务（流水创建/冲正的校验、结算联动、审计、快照刷新）—— Server Actions 与移动端 API 复用同一写路径。
 - `src/lib/services/fund-confirmations.ts`、`reviews.ts`、`reconciliation.ts`：基金确认、复盘保存与账户对账的 Web / APP 共享写服务；基金确认先生成官方净值与应确认份额预览，写入时重新校验平台份额。
 - `src/lib/services/api-auth.ts`：API 认证分界：读可回落全局 Key，写必须真实用户会话。
-- `src/lib/queries.ts`：页面 View Model 装配、实时估值、目标与家庭净资产序列。投资总览和数据健康通过 `src/lib/services/trading-day-performance.ts` 装配组合收益与估值覆盖。
+- `src/lib/queries.ts`：页面 View Model 装配、实时估值、目标与家庭净资产序列。看盘由 `src/lib/services/watch-data.ts` 装配持仓与行情，交易日组合收益由 `trading-day-performance.ts` 提供。
 - `src/lib/review-data.ts`：复盘页 View Model；历史价格/汇率、同源组合/资产日曲线、在途资金、基准与已保存记录装配。
 - `src/lib/review-workspace.ts`：复盘域 URL 上下文纯函数（月份/日期/范围/步骤解析与非法值回落），供复盘二级入口与页面共用。
-- `src/components/review-domain-nav.tsx`：复盘域二级入口（月结中心 / 周期复盘 / 收益历史 / 分类复盘 / 长期复盘 / 决策库），把当前周期上下文带到目标页面。
+- `src/components/review-domain-nav.tsx`：复盘域二级入口（月结中心 / 周期复盘 / 分组复盘 / 长期复盘 / 决策库），把当前周期上下文带到目标页面。
 - `src/lib/group-performance.ts`、`src/lib/engine/group-performance.ts`、`performance-scope.ts`：按当前资产分类选择历史账本与资产日序列，合并为分类收益；标签可能重叠。
-- `src/components/strategy-groups.tsx`、`src/lib/engine/strategy-groups.ts`：看盘分组热力图使用所选市场交易日的持仓贡献，组合总额与分组贡献的差额单列。
-- `src/components/asset-classification-editor.tsx`、`strategy-target-editor.tsx`、`performance-scope-picker.tsx`：结构页直接分组、自定义目标编辑和分类收益筛选。
+- `src/components/strategy-groups.tsx`、`src/lib/engine/strategy-groups.ts`：看盘热力图使用市场交易日的持仓贡献，组合总额与分组贡献的差额单列。
+- `src/components/asset-classification-editor.tsx`、`strategy-target-editor.tsx`、`performance-scope-picker.tsx`：结构页直接分组、自定义目标编辑和组合收益筛选。
 - `src/lib/snapshots.ts`：从首笔流水完整回放财富序列；日格按北京日历日切分、快照终点取北京今天（ADR-027）；`rebuildSnapshots` 支持按 `affectedSince` 增量重建，异常超长日期显式拒绝而不静默截断。`src/lib/engine/portfolio-day.ts` 是北京归属日的唯一判定（美股 +1、实时窗口与昨收基线）。
 - `src/lib/services/trading-day-performance.ts`、`src/lib/engine/trading-day.ts`：组合收益、复盘和客户端接口共用市场交易日读模型，按原始 PriceBar 和投影账本回放。财富序列与逐资产收益使用 `src/lib/engine/ledger.ts` 的同一逐日估值回放。
 - `src/lib/services/trading-day-positions.ts`、`src/lib/services/trading-day-transactions.ts`：按同一交易日计算账户和持仓盈亏，查询家庭作用域内的日历流水。

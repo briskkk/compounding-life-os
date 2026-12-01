@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 
-/** 看盘历史收益的收益率曲线 / 收益日历默认折叠，需要按需展开后再断言内部证据。 */
+/** 复用已有页面的开合状态。 */
 async function expandHistorySection(page: Page, title: '收益率曲线' | '收益日历') {
   const details = page.locator('details', { has: page.locator('summary', { hasText: title }) })
   if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open))) {
@@ -54,7 +54,7 @@ test('页面搜索可发现二级任务，键盘焦点停留在弹窗并归还',
   await expect(page).toHaveURL(/\/accounts\?view=calendar/)
 })
 
-test('总览：家庭资产与投资表现按视图分开，投资周期可直达', async ({ page }) => {
+test('总览：只展示家庭资产，旧投资视图链接仍可打开总览', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '总览' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '净资产走势' })).toBeVisible()
@@ -74,73 +74,21 @@ test('总览：家庭资产与投资表现按视图分开，投资周期可直�
   await expect(scopes.getByTestId('overview-total-assets')).toBeVisible()
   await expect(scopes.getByTestId('overview-liabilities')).toBeVisible()
   await expect(page.getByTestId('overview-today-pnl')).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: '本月投资表现' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '投资表现' })).toHaveCount(0)
   const tasks = page.getByRole('complementary').filter({ has: page.getByRole('heading', { name: '待核对' }) })
   await expect(tasks.getByText('待核对不等于未执行')).toBeVisible()
 
-  const views = page.getByRole('navigation', { name: '总览视图' })
-  await expect(views.getByRole('link', { name: '家庭资产' })).toHaveAttribute('aria-current', 'page')
-  await views.getByRole('link', { name: '投资表现' }).click()
-  await expect(page).toHaveURL(/view=investment/)
-  await expect(views.getByRole('link', { name: '投资表现' })).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByTestId('overview-net-worth')).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: '家庭资产构成' })).toHaveCount(0)
-  await expect(page.getByTestId('overview-investable')).toBeVisible()
-  await expect(page.getByRole('heading', { name: '可投资资产构成' })).toBeVisible()
-  const investmentAccounts = page.getByRole('region', { name: '投资账户明细' })
-  await expect(investmentAccounts.getByRole('table')).toBeVisible()
-  await expect(investmentAccounts.getByRole('row', { name: /自住房产|华为持股计划/ })).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: '年度收益对比' })).toBeVisible()
-  await expect(page.getByRole('region', { name: '年度组合与基准收益' }).getByRole('columnheader', { name: '沪深300' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: '在途与资金状态' })).toBeVisible()
-  await expect(page.getByText(/最大可投资持仓/).first()).toBeVisible()
-  await expect(page.locator('.overview-allocation-note')).not.toContainText('自住房产')
-
-  const evidence = page.getByRole('region', { name: '数据证据' })
-  await expect(evidence.getByText('估值日')).toBeVisible()
-  await expect(evidence.getByText('估值覆盖')).toBeVisible()
-  await expect(page.getByTestId('overview-today-pnl')).toContainText('当日盈亏')
-  await expect(evidence.getByRole('link', { name: '数据健康 →' })).toBeVisible()
-
-  const performance = page.getByRole('region', { name: '本月投资表现' })
-  await expect(performance.getByText('投资收益', { exact: true }).first()).toBeVisible()
-  await expect(performance.getByText('净投入', { exact: true }).first()).toBeVisible()
-  await expect(performance.getByText('组合收益率 TWR', { exact: true })).toBeVisible()
-
-  // 账本可对账结果桥与双口径
-  await performance.getByText('期初与期末对账', { exact: true }).click()
-  await expect(page.getByText(/期初可投资资产/).first()).toBeVisible()
-  const bridge = page.locator('.overview-equation')
-  await expect(bridge.locator('time')).toHaveCount(2)
-  await expect(bridge.locator('.overview-equation-result')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  await expect(page.getByText('净投入').first()).toBeVisible()
-  await expect(page.getByText('投资收益', { exact: true }).first()).toBeVisible()
-  await expect(page.getByText(/期末可投资资产/).first()).toBeVisible()
-
-  const curves = performance.getByRole('group', { name: '投资曲线' })
-  await expect(curves.getByRole('button', { name: '收益率', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await curves.getByRole('button', { name: '累计收益', exact: true }).click()
-  await expect(performance.getByRole('region', { name: '区间累计投资收益' })).toBeVisible()
-  await curves.getByRole('button', { name: '资产走势', exact: true }).click()
-  await expect(performance.getByRole('region', { name: '可投资资产', exact: true }).locator('.recharts-responsive-container')).toBeVisible()
-
-  // 图表渲染
-  await expect(page.locator('.recharts-responsive-container').first()).toBeVisible()
-  // 周/月/季使用同一自然周期口径，并保持桌面端无横向压缩溢出
-  const periods = page.getByRole('navigation', { name: '总览周期' })
-  await expect(periods.getByRole('link', { name: '本月', exact: true })).toHaveAttribute('aria-current', 'page')
-  await periods.getByRole('link', { name: '本周', exact: true }).click()
-  await expect(page).toHaveURL(/period=week/)
-  await expect(page.getByRole('heading', { name: '本周投资表现' })).toBeVisible()
-  await page.goto('/?period=week')
-  await expect(page.getByRole('heading', { name: '本周投资表现' })).toBeVisible()
-  await views.getByRole('link', { name: '家庭资产' }).click()
-  await expect(scopes).toBeVisible()
+  await expect(page.getByRole('link', { name: '投资表现', exact: true })).toHaveCount(0)
+  for (const path of ['/?view=investment', '/?period=week']) {
+    await page.goto(path)
+    await expect(scopes.getByTestId('overview-net-worth')).toBeVisible()
+    await expect(page.getByRole('group', { name: '组合热力图' })).toHaveCount(0)
+  }
   await page.setViewportSize({ width: 1280, height: 800 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
 
-test('持仓页：类别汇总与明细表', async ({ page }) => {
+test('持仓页：组合配置与明细表', async ({ page }) => {
   await page.goto('/positions')
   await expect(page.getByRole('heading', { name: '持仓明细' })).toBeVisible()
   await expect(page.getByRole('button', { name: /^手动估值/ })).toBeVisible()
@@ -181,7 +129,7 @@ test('持仓页：类别汇总与明细表', async ({ page }) => {
   }
 })
 
-test('看盘页：首屏是今日工作台，历史分析进入复盘', async ({ page }) => {
+test('看盘页：首屏是今日工作台', async ({ page }) => {
   await page.goto('/watch')
   await expect(page.getByRole('heading', { name: '看盘', level: 1 })).toBeVisible()
   const today = page.getByRole('region', { name: '组合当日盈亏' })
@@ -210,15 +158,16 @@ test('看盘页：首屏是今日工作台，历史分析进入复盘', async ({
 })
 
 test('收益历史：支持预设周期、自定义日期、曲线与收益日历', async ({ page }) => {
-  await page.goto('/review/returns')
-  await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '复盘' })).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('navigation', { name: '投资视图' })).toHaveCount(0)
-  await expect(page.getByLabel('复盘视图').getByRole('link', { name: '收益历史' })).toHaveAttribute('aria-current', 'page')
+  await page.goto('/positions/returns')
+  await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '资产' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByLabel('资产视图').getByRole('link', { name: '收益历史' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByLabel('复盘视图')).toHaveCount(0)
+  await expect(page.getByRole('group', { name: '收益查询周期' }).getByRole('button')).toHaveText(['本周', '本月', '今年', '全部', '自定义'])
   await expect(page.getByRole('heading', { name: '组合历史收益' })).toBeVisible()
   await expect(page.getByText('收益金额', { exact: true })).toBeVisible()
   await expect(page.getByText('时间加权收益率', { exact: true })).toBeVisible()
-  // 收益率曲线默认折叠：展开后才加载图表视图切换
-  await expect(page.locator('#history-chart')).toHaveJSProperty('open', false)
+  // 收益率曲线与日历直接显示。
+  await expect(page.locator('#history-chart')).toHaveJSProperty('open', true)
   await expandHistorySection(page, '收益率曲线')
   // 图表区按 收益率曲线 / 累计收益曲线 / 资产趋势 三个视图切换，默认收益率曲线（时间加权 + 资金加权）
   const chartTabs = page.getByRole('group', { name: '历史收益图表视图' })
@@ -233,8 +182,8 @@ test('收益历史：支持预设周期、自定义日期、曲线与收益日�
   await expect(chartLegend.getByText('可投资资产', { exact: true })).toBeVisible()
   await expect(page.locator('.history-chart-surface .recharts-responsive-container')).toBeVisible()
   await chartTabs.getByRole('button', { name: '收益率曲线', exact: true }).click()
-  // 收益日历：同样默认折叠，展开后验证月份标签、当日收益单元格、导航与当月合计
-  await expect(page.locator('#history-calendar')).toHaveJSProperty('open', false)
+  // 收益日历直接显示月份、日格和当月合计
+  await expect(page.locator('#history-calendar')).toHaveJSProperty('open', true)
   await expandHistorySection(page, '收益日历')
   const calendar = page.locator('.returns-cal')
   await expect(calendar).toBeVisible()
@@ -270,6 +219,7 @@ test('收益历史：支持预设周期、自定义日期、曲线与收益日�
   await expect(dayDialog).toBeHidden()
   // 固定已结算的历史周六，避开其他规格新录的待确认基金和当前时区。
   await page.goto('/review/returns?month=2025-03#history-calendar')
+  await expect(page).toHaveURL(/\/positions\/returns\?month=2025-03#history-calendar$/)
   await expandHistorySection(page, '收益日历')
   await calendar.locator('button[data-date="2025-03-08"]').click()
   await expect(dayDialog).toBeVisible()
@@ -277,7 +227,7 @@ test('收益历史：支持预设周期、自定义日期、曲线与收益日�
   await expect(dayDialog.locator('.returns-day-gaps li')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(dayDialog).toBeHidden()
-  await page.goto('/review/returns')
+  await page.goto('/positions/returns')
   await expandHistorySection(page, '收益日历')
   // 月收益：年网格 12 格、年份导航（钳制在有收益观察的年份）、点击月份跳回日收益对应月份
   await calendar.getByRole('button', { name: '月收益', exact: true }).click()
@@ -307,8 +257,8 @@ test('收益历史：支持预设周期、自定义日期、曲线与收益日�
     expect(text.trim()).toMatch(/^[+-]?¥[\d,]+\.\d{2}$/)
   }
   await calendar.getByRole('button', { name: '日收益', exact: true }).click()
-  await page.getByRole('button', { name: '近一年', exact: true }).click()
-  await expect(page.getByRole('button', { name: '近一年', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: '今年', exact: true }).click()
+  await expect(page.getByRole('button', { name: '今年', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('button', { name: '自定义', exact: true }).click()
   await expect(page.getByLabel('开始日期')).toBeVisible()
   await expect(page.getByLabel('结束日期')).toBeVisible()
@@ -324,7 +274,7 @@ test('收益历史：最近交易日与看盘使用同一天的组合收益', as
   const watchAmountText = await page.getByTestId('watch-today-pnl').getAttribute('data-amount')
   expect(watchAmountText).not.toBeNull()
 
-  await page.goto('/review/returns')
+  await page.goto('/positions/returns')
   await expandHistorySection(page, '收益日历')
   const today = page.getByTestId('returns-calendar-today')
   await expect(today).toBeVisible()
@@ -339,12 +289,13 @@ test('收益历史：最近交易日与看盘使用同一天的组合收益', as
 })
 
 test('收益历史：基准指数可选（沪深300/上证指数/创业板指/科创50）', async ({ page }) => {
-  await page.goto('/review/returns')
+  await page.goto('/positions/returns')
   const group = page.getByRole('group', { name: '基准指数' })
   await expect(group.getByRole('button', { name: '沪深300', exact: true })).toBeVisible()
   await expect(group.getByRole('button', { name: '上证指数', exact: true })).toBeVisible()
   await expect(group.getByRole('button', { name: '创业板指', exact: true })).toBeVisible()
   await expect(group.getByRole('button', { name: '科创50', exact: true })).toBeVisible()
+  await page.locator('#history-evidence > summary').click()
   // 默认沪深300；切换后指标格与选中态同步
   await expect(page.getByText('同期沪深300', { exact: true })).toBeVisible()
   await group.getByRole('button', { name: '科创50', exact: true }).click()

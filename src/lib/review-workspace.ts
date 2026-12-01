@@ -1,7 +1,7 @@
 import { performancePresetOf } from './engine/period-performance'
 
 // 复盘域共享上下文：月份、日期、长期复盘范围和周期复盘步骤都只从 URL 读取，
-// 这样「月结中心 / 周期复盘 / 收益历史 / 长期复盘 / 决策库」之间切换时不会丢失当前周期，
+// 这样「月结中心 / 周期复盘 / 分组复盘 / 长期复盘 / 决策库」之间切换时不会丢失当前周期，
 // 页面之间也不通过客户端状态互相耦合。纯函数，便于单测覆盖深链规则。
 
 export type ReviewStep = 'outcome' | 'attribution' | 'behavior' | 'conclusion'

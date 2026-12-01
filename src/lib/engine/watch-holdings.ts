@@ -1,0 +1,85 @@
+import type { DailyTradeActivity } from './daily-trades'
+import type { PriceSource } from './types'
+import { summarizeStrategyDay, type StrategyDayStatus } from './strategy-groups'
+
+export interface WatchHolding {
+  assetId: string
+  symbol: string
+  quoteSymbol: string
+  strategyGroup?: string
+  name: string
+  cls: string
+  currency: string
+  qty: number
+  dailyActivity?: DailyTradeActivity
+  reportQty: number
+  reportPrice: number | null
+  reportPrevious: number | null
+  reportRate: number
+  reportPnl: number | null
+  reportPnlBasis: number | null
+  reportQuoteStatus: StrategyDayStatus
+  rateToCny: number
+  prevClose: number | null
+  price: number | null
+  tradingDate: string | null
+  source: string | null
+  fallbackValueCny: number
+  priceSource: PriceSource
+  /** 基金模型估值的置信度（%）；低置信时来源列弱化标注。 */
+  confidencePct?: number | null
+}
+
+export interface StaticRow {
+  assetId: string | null
+  symbol: string
+  name: string
+  valueCny: number
+  note: string
+  priceSource: PriceSource
+  sourceLabel?: string
+  strategyGroup?: string
+  strategyStatus?: 'cash' | 'manual'
+}
+
+export function watchHoldingValue(holding: WatchHolding, price: number | null = holding.price) {
+  return price == null ? holding.fallbackValueCny : holding.qty * price * holding.rateToCny
+}
+
+export function hasWatchDayPrice(holding: WatchHolding) {
+  return holding.reportPrice != null
+    && (Math.abs(holding.reportQty) > 1e-9 || holding.dailyActivity != null || holding.reportPnl != null)
+}
+
+export function summarizeWatchGroups(
+  holdings: (WatchHolding & { valueCny?: number })[],
+  staticRows: StaticRow[],
+  portfolioPnl: number | null,
+) {
+  return summarizeStrategyDay([
+    ...holdings.map((row) => {
+      const pnl = hasWatchDayPrice(row) ? row.reportPnl : null
+      const basis = row.reportPnlBasis
+      const status: StrategyDayStatus = pnl != null || row.reportQuoteStatus === 'market-closed' ? row.reportQuoteStatus
+        : row.reportQty === 0 && !row.dailyActivity ? 'next-session' : row.cls === 'FUND' ? 'waiting-nav' : 'missing'
+      return {
+        group: row.strategyGroup,
+        baseline: basis,
+        holding: {
+          id: row.assetId, name: row.name, symbol: row.symbol,
+          value: Math.max(0, row.valueCny ?? watchHoldingValue(row)),
+          pnl, pct: pnl != null && basis != null && basis > 0 ? pnl / basis : null,
+          status, closed: Math.abs(row.qty) <= 1e-9,
+        },
+      }
+    }),
+    ...staticRows.flatMap((row) => row.assetId && row.strategyStatus ? [{
+      group: row.strategyGroup,
+      baseline: row.strategyStatus === 'cash' ? row.valueCny : null,
+      holding: {
+        id: row.assetId, name: row.name, symbol: row.symbol, value: Math.max(0, row.valueCny),
+        pnl: row.strategyStatus === 'cash' ? 0 : null, pct: null, status: row.strategyStatus, closed: false,
+      },
+    }] : []),
+  ], portfolioPnl)
+}

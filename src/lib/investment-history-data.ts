@@ -8,33 +8,26 @@ import { fxRateAtFactory } from './market/fx'
 import { loadAssetPriceSeries, loadPriceSeries, priceObservationAtFn } from './market/persist'
 import { dateKeyAt } from './engine/watch-market'
 import { buildAssetPerformanceSeries, type AssetNavPoint } from './engine/asset-performance'
-import type { AssetClass } from './engine/types'
+import { strategyName } from './engine/strategy-allocation'
 import {
   annualPath,
-  assetClassContributions,
   assetContributions,
   investmentHistoryResult,
-  marketContributions,
   monthlyPath,
   resolveHistoryRange,
   sleeveEventsFromTxs,
-  styleContributions,
   type ContributionResult,
   type EvidenceWatermark,
-  type AssetClassContributionRow,
   type PortfolioFlowSummary,
   type HistoryScope,
   type HistoryRange,
-  type MarketContributionRow,
   type SleeveEventPoint,
-  type StyleContributionRow,
 } from './engine/investment-history'
 import { isQdiiFund } from './engine/fund-order'
 import { roundMoney } from './engine/ledger'
 import type { LedgerTx } from './engine/ledger'
 import { xirrFlowsFromTxs } from './engine/attribution'
 import { isInvestableAsset } from './asset-classification'
-import { parseSymbol } from './market/symbols'
 import { tradingDayCutoff, tradingDayKey, tradingDayLedger, tradingDayStamp } from './engine/trading-day'
 import { tradingDayPortfolio } from './services/trading-day-performance'
 
@@ -46,13 +39,16 @@ export interface HistoryScopeOption {
   active: boolean
 }
 
+interface GroupContribution {
+  name: string
+  amount: number | null
+  missingCount: number
+}
+
 export interface ContributionDimensionView {
   byAsset: ContributionResult
-  byClass: AssetClassContributionRow[]
-  byMarket: MarketContributionRow[]
-  byStyle: StyleContributionRow[]
-  attributedAmount: number
-  reconciliationAmount: number | null
+  byGroup: GroupContribution[]
+  strategyByAsset: Map<string, string>
 }
 
 export interface InvestmentHistoryPageData {
@@ -132,17 +128,6 @@ function summarizePortfolioFlows(
     }
   }
   return flows
-}
-
-function marketLabel(asset: { cls: AssetClass; symbol: string; name: string; currency: string }): string {
-  if (asset.cls === 'CASH') return asset.currency === 'CNY' ? '人民币现金' : `${asset.currency} 现金`
-  if (asset.cls === 'GOLD') return '黄金'
-  if (isQdiiFund(asset.symbol, asset.name)) return 'QDII（境外市场）'
-  const market = parseSymbol(asset.symbol).market
-  if (market === 'US') return '美国市场'
-  if (market === 'HK') return '香港市场'
-  if (market === 'CN_A' || market === 'FUND') return '境内市场'
-  return '其他市场'
 }
 
 function digestLines(prefix: string, lines: string[]): string {
@@ -261,11 +246,8 @@ export async function getInvestmentHistoryPageData(
       monthly: [],
       contributions: {
         byAsset: { rows: [], attributedAmount: 0, blockedCount: 0, reconciliationAmount: 0 },
-        byClass: [],
-        byMarket: [],
-        byStyle: [],
-        attributedAmount: 0,
-        reconciliationAmount: 0,
+        byGroup: [],
+        strategyByAsset: new Map(),
       },
       events: [],
       pendingPurchaseCount,
@@ -283,7 +265,6 @@ export async function getInvestmentHistoryPageData(
       style: asset.style,
       qdii: isQdiiFund(asset.symbol, asset.name),
       assetClass: cls,
-      marketLabel: marketLabel({ cls, symbol: asset.symbol, name: asset.name, currency: asset.currency }),
       series: buildAssetPerformanceSeries({
         asset: {
           id: asset.id,
@@ -335,7 +316,7 @@ export async function getInvestmentHistoryPageData(
     coveragePct: null,
     asOf: null,
     methodVersion: METHOD_VERSION,
-    limitations: ['尚未配置按时期生效的多资产政策基准；不能用单一指数替代现金、基金、ETF、股票与黄金的混合组合'],
+    limitations: ['尚未配置按时期生效的多资产政策基准'],
   })
 
   const annual = annualPath(sleeveSeries, range.startDate, range.endDate)
@@ -348,7 +329,6 @@ export async function getInvestmentHistoryPageData(
     style: asset.style,
     qdii: asset.qdii,
     assetClass: asset.assetClass,
-    marketLabel: asset.marketLabel,
     series: asset.series,
   }))
   const byAsset = assetContributions({
@@ -361,7 +341,7 @@ export async function getInvestmentHistoryPageData(
   const contributionEligibleCount = byAsset.rows.length - byAsset.blockedCount
   result.metrics.push({
     key: 'contribution',
-    label: '收益贡献（资产/类别/市场/策略桶）',
+    label: '收益贡献（标的与组合分组）',
     status: byAsset.blockedCount > 0
       ? 'BLOCKED'
       : bridgeMetric?.status === 'PARTIAL' ? 'PARTIAL' : 'ELIGIBLE',
@@ -376,13 +356,20 @@ export async function getInvestmentHistoryPageData(
         ? ['贡献金额使用各资产最近可得价格，期末不是同一估值日']
         : [],
   })
+  const strategyByAsset = new Map(rawAssets.map(({ id, strategyGroup }) => [id, strategyName(strategyGroup)]))
+  const groupAmounts = new Map<string, GroupContribution>()
+  for (const row of byAsset.rows) {
+    const name = strategyName(strategyByAsset.get(row.key))
+    const group = groupAmounts.get(name) ?? { name, amount: null, missingCount: 0 }
+    if (row.amount == null) group.missingCount++
+    else group.amount = (group.amount ?? 0) + row.amount
+    groupAmounts.set(name, group)
+  }
   const contributions: ContributionDimensionView = {
     byAsset,
-    byClass: assetClassContributions(byAsset.rows),
-    byMarket: marketContributions(byAsset.rows),
-    byStyle: styleContributions(byAsset.rows),
-    attributedAmount: byAsset.attributedAmount,
-    reconciliationAmount: byAsset.reconciliationAmount,
+    strategyByAsset,
+    byGroup: [...groupAmounts.values()].sort((a, b) => (b.amount ?? -Infinity) - (a.amount ?? -Infinity)
+      || a.name.localeCompare(b.name, 'zh-CN')),
   }
   const events = sleeveEventsFromTxs(
     ledgerTxs,

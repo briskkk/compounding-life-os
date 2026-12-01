@@ -1,5 +1,6 @@
 'use client'
 
+import { strategyName } from '@/lib/engine/strategy-allocation'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useNavigateAfterWrite } from '@/lib/write-navigation'
@@ -22,7 +23,7 @@ import type { ReactNode } from 'react'
 import { ScopeLabel, ReadOnlyNotice } from '@/components/ui'
 import { useConfirm } from '@/components/confirm-dialog'
 
-type Dimension = 'asset' | 'source' | 'class'
+type Dimension = 'asset' | 'source' | 'group'
 type AttributionView = 'contribution' | 'timing' | 'evidence'
 type ReviewNotePart = 'facts' | 'judgment' | 'next'
 
@@ -58,16 +59,6 @@ function parseReviewNote(note: string): ReviewNoteParts {
 function serializeReviewNote(parts: ReviewNoteParts): string {
   if (!parts.facts.trim() && !parts.judgment.trim() && !parts.next.trim()) return ''
   return `${NOTE_FACTS}\n${parts.facts.trim()}\n\n${NOTE_JUDGMENT}\n${parts.judgment.trim()}\n\n${NOTE_NEXT}\n${parts.next.trim()}`
-}
-
-const CLASS_LABELS: Record<string, string> = {
-  STOCK: '股票',
-  FUND: '基金',
-  ETF: 'ETF',
-  CASH: '现金',
-  GOLD: '黄金',
-  REAL_ESTATE: '不动产',
-  HUAWEI_STOCK: '长期持股',
 }
 
 const RECONCILIATION_STATUS = {
@@ -229,17 +220,20 @@ export function ReviewClient({ data, initialStep }: { data: ReviewPageData; init
         feeAmount: row.key === 'FEES' ? row.amount : 0,
       }))
     }
-    return result.classes.map((row) => ({
-      ...row,
-      name: CLASS_LABELS[row.key] ?? row.key,
-      code: row.key,
-      returnPct: null,
-      tradeCount: 0,
-      marketAmount: row.amount,
-      incomeAmount: 0,
-      feeAmount: 0,
-    }))
-  }, [dimension, result.assets, result.classes, result.sources])
+    const groups = new Map<string, ReviewContribution>()
+    for (const row of result.assets) {
+      const group = strategyName(data.strategyByAsset.get(row.key))
+      const current = groups.get(group) ?? {
+        key: group, name: group, code: '', amount: 0, contributionPct: null, returnPct: null,
+        averageWeight: null, tradeCount: 0, marketAmount: 0, incomeAmount: 0, feeAmount: 0,
+      }
+      current.amount += row.amount
+      if (row.contributionPct != null) current.contributionPct = (current.contributionPct ?? 0) + row.contributionPct
+      groups.set(group, current)
+    }
+    return [...groups.values()].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))
+  }, [dimension, result.assets, result.sources, data.strategyByAsset])
+
 
   function href(next: { period?: string; benchmark?: string; month?: string; date?: string; step?: ReviewStep }) {
     const period = next.period ?? data.period
@@ -448,7 +442,7 @@ export function ReviewClient({ data, initialStep }: { data: ReviewPageData; init
         <div className="review-section-heading">
           <div><span>2.1</span><h2 title="金额贡献与 TWR 百分点分别对账，不把在途或估值差额摊给任何标的">收益归因</h2></div>
           <div className="review-tabs" role="tablist" aria-label="贡献维度">
-            {([['asset', '按标的'], ['source', '按来源'], ['class', '按资产类别']] as const).map(([key, label]) => (
+            {([['asset', '按标的'], ['source', '按来源'], ['group', '按组合分组']] as const).map(([key, label]) => (
               <button key={key} type="button" role="tab" aria-selected={dimension === key} className={dimension === key ? 'is-active' : ''} onClick={() => setDimension(key)}>{label}</button>
             ))}
           </div>
@@ -459,7 +453,7 @@ export function ReviewClient({ data, initialStep }: { data: ReviewPageData; init
             {dimension === 'asset' && selected ? (
               <>
                 <h3>{selected.name}</h3>
-                <p>{selected.code} · {CLASS_LABELS[selected.cls ?? ''] ?? '差异项'}</p>
+                <p>{selected.code} · {strategyName(data.strategyByAsset.get(selected.key))}</p>
                 <div className="review-detail-grid">
                   <Metric label="区间贡献" value={fmtCNY(selected.amount, { sign: true })} className={tone(selected.amount)} />
                   <Metric label="收益率" value={fmtPct(selected.returnPct, { sign: true })} className={tone(selected.returnPct)} />

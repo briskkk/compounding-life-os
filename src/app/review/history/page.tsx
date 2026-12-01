@@ -22,7 +22,8 @@ export default async function InvestmentHistoryPage({
   }))
 
   // 贡献维度走 URL 参数：该路由不能含客户端组件（见 P0-12），维度切换用真实链接
-  const view = isContributionView(params.view) ? params.view : 'asset'
+  const view = isContributionView(params.view) ? params.view
+    : ['class', 'market', 'style'].includes(params.view ?? '') ? 'group' : 'asset'
   const viewQuery = new URLSearchParams()
   if (params.scope) viewQuery.set('scope', params.scope)
   if (params.month) viewQuery.set('month', params.month)

@@ -1,49 +1,22 @@
-// 总览按家庭资产与投资表现分视图，沿用同一账本、快照与复盘引擎。
+// 家庭总览通过账本和快照展示资产、待核对事项与目标。
 import Link from 'next/link'
 import { loadEngineState, loadGoals, loadHouseholdWealthSeries, type EngineState } from '@/lib/queries'
 import { getSession } from '@/lib/session'
-import { loadPortfolioPerformance } from '@/lib/services/trading-day-performance'
 import { prisma } from '@/lib/db'
 import { scopedDb, type FamilyCtx } from '@/lib/scoped'
 import { Empty, SetupScreen, ScopeLabel } from '@/components/ui'
-import { PendingNavLink } from '@/components/pending-nav-link'
-import { HouseholdCompositionChart, OverviewPerformanceChart, WealthChart } from '@/components/charts'
-import { OverviewAnnualReturns, OverviewInvestmentAccounts } from '@/components/overview-book-details'
-import { wealthScope } from '@/lib/wealth-scope'
+import { HouseholdCompositionChart, WealthChart } from '@/components/charts'
 import { isInvestableAsset } from '@/lib/asset-classification'
-import { C, CLASS_COLORS } from '@/lib/colors'
-import { ASSET_CLASS_LABEL } from '@/lib/labels'
+import { C } from '@/lib/colors'
 import { cx, fmtCNY, fmtDate, fmtMonth, fmtPct } from '@/lib/format'
 import { ValuationSourceSummary } from '@/components/valuation-source'
 import { mergePositionsByAsset } from '@/lib/engine/merge'
-import type { AssetClass } from '@/lib/engine/types'
-import type { ReviewPeriod } from '@/lib/engine/review'
 import { compactRecentSeries } from '@/lib/engine/series-sampling'
 import { dateKeyAt } from '@/lib/engine/watch-market'
 import { buildOverviewTasks, type OverviewTask } from '@/lib/engine/overview-tasks'
 import type { InvestmentPlanInput, InvestmentPlanBuy } from '@/lib/engine/investment-plan'
 
 export const dynamic = 'force-dynamic'
-
-const PERIODS: { key: ReviewPeriod; label: string; value: string }[] = [
-  { key: 'THIS_WEEK', label: '本周', value: 'week' },
-  { key: 'THIS_MONTH', label: '本月', value: 'month' },
-  { key: 'THIS_QUARTER', label: '本季度', value: 'quarter' },
-]
-
-function periodFrom(value?: string): ReviewPeriod | undefined {
-  if (value === 'week') return 'THIS_WEEK'
-  if (value === 'quarter') return 'THIS_QUARTER'
-  if (value === 'month') return 'THIS_MONTH'
-}
-
-function periodHref(value: string): string {
-  return value === 'month' ? '/?view=investment' : `/?view=investment&period=${value}`
-}
-
-function money(value: number | null, sign = false): string {
-  return value == null ? '—' : fmtCNY(value, { sign })
-}
 
 /** 目标达成月份：与目标页同一写法（null = 按当前投入 100 年内未达标） */
 function targetMonth(months: number | null): string {
@@ -81,15 +54,9 @@ function taskDetail(task: OverviewTask): string {
   return task.detail
 }
 
-export default async function OverviewPage({ searchParams }: {
-  searchParams: Promise<{ view?: string; period?: string }>
-}) {
-  const [ctx, { view, period: periodParam }] = await Promise.all([getSession(), searchParams])
+export default async function OverviewPage() {
+  const ctx = await getSession()
   if (!ctx) return <SetupScreen />
-  const selectedPeriod = periodFrom(periodParam)
-  // 旧版周、月、季链接继续打开投资表现。
-  const isInvestment = view === 'investment' || (view == null && selectedPeriod != null)
-  const period = selectedPeriod ?? 'THIS_MONTH'
   const state = loadEngineState(ctx)
 
   return (
@@ -98,11 +65,7 @@ export default async function OverviewPage({ searchParams }: {
         <h1>总览</h1>
         {ctx.role !== 'VIEWER' && <Link href="/transactions#new-entry" className="overview-entry-action">＋ 录入流水</Link>}
       </header>
-      <nav className="workflow-domain-nav" aria-label="总览视图">
-        <PendingNavLink href="/" aria-label="家庭资产" aria-current={!isInvestment ? 'page' : undefined} className={cx(!isInvestment && 'is-active')}>家庭资产</PendingNavLink>
-        <PendingNavLink href={isInvestment && selectedPeriod && periodParam ? periodHref(periodParam) : '/?view=investment'} aria-label="投资表现" aria-current={isInvestment ? 'page' : undefined} className={cx(isInvestment && 'is-active')}>投资表现</PendingNavLink>
-      </nav>
-      {isInvestment ? <InvestmentOverview ctx={ctx} statePromise={state} period={period} /> : <HouseholdOverview ctx={ctx} statePromise={state} />}
+      <HouseholdOverview ctx={ctx} statePromise={state} />
     </div>
   )
 }
@@ -371,222 +334,6 @@ async function HouseholdOverview({ ctx, statePromise }: { ctx: FamilyCtx; stateP
 
       <ValuationSourceSummary
         items={mergePositionsByAsset(state.valued).map((position) => ({
-          priceSource: position.priceSource,
-          marketSource: state.quotes.get(position.asset.symbol)?.source,
-          value: position.value,
-        }))}
-      />
-    </>
-  )
-}
-
-async function InvestmentOverview({ ctx, statePromise, period }: { ctx: FamilyCtx; statePromise: Promise<EngineState>; period: ReviewPeriod }) {
-  const state = await statePromise
-  const { series, marketDay, performance, valuationCoverage, latestValuationDate, valuationGapCount } =
-    await loadPortfolioPerformance(state, period)
-  const valuationRows = mergePositionsByAsset(state.valued.filter(({ asset }) => isInvestableAsset(asset)))
-  const periodLabel = performance.label
-  const reviewHref = `/review?period=${period}`
-  const allocationByClass = new Map<AssetClass, number>()
-  for (const position of state.valued) {
-    if (position.investable <= 0.005) continue
-    allocationByClass.set(
-      position.asset.cls,
-      (allocationByClass.get(position.asset.cls) ?? 0) + position.investable,
-    )
-  }
-  const allocationRows = [...allocationByClass.entries()]
-    .map(([key, value]) => ({ key, label: ASSET_CLASS_LABEL[key], value, color: CLASS_COLORS[key] }))
-    .sort((a, b) => b.value - a.value)
-  const allocationTotal = allocationRows.reduce((sum, item) => sum + item.value, 0) + state.inTransit
-  const largestInvestablePosition = valuationRows.reduce<(typeof valuationRows)[number] | null>((largest, position) => {
-    if (position.asset.cls === 'CASH' || position.investable <= 0.005) return largest
-    return !largest || position.investable > largest.investable ? position : largest
-  }, null)
-  const concentration = largestInvestablePosition
-    ? {
-        name: largestInvestablePosition.asset.name,
-        weight: allocationTotal > 0 ? largestInvestablePosition.investable / allocationTotal : 0,
-      }
-    : null
-
-  // 数据质量结论：除缺口外还要看估值日是否落后于已取得的最新行情交易日，
-  // 否则“数据已更新”会在行情已更新的情况下持续显示为正常。
-  const valuationNotice = (() => {
-    if (valuationGapCount > 0) {
-      return { warning: true, label: `${valuationGapCount} 项数据待更新` }
-    }
-    const heldAssets = [...new Map(valuationRows.map((position) => [position.asset.symbol, position.asset])).values()]
-    const quoteDates = heldAssets
-      .map((asset) => state.quotes.get(asset.symbol)?.tradingDate)
-      .filter((value): value is string => Boolean(value && value <= dateKeyAt(new Date())))
-      .sort()
-    const newestQuoteDate = quoteDates.length > 0 ? quoteDates[quoteDates.length - 1] : null
-    if (newestQuoteDate && latestValuationDate && latestValuationDate < newestQuoteDate) {
-      return { warning: true, label: `估值日落后最新行情（${newestQuoteDate}）` }
-    }
-    if (!latestValuationDate) return { warning: true, label: '暂无估值日期' }
-    return { warning: false, label: '数据已更新' }
-  })()
-
-  return (
-    <>
-      <section className="overview-performance" aria-labelledby="overview-performance-title">
-        <div className="overview-section-heading">
-          <div>
-            <h2 id="overview-performance-title">{periodLabel}投资表现</h2>
-            <span className="overview-scope-label">可投资组合</span>
-          </div>
-          <div className="overview-performance-actions">
-            <nav className="overview-period-tabs" aria-label="总览周期">
-              {PERIODS.map((item) => (
-                <Link
-                  key={item.key}
-                  href={periodHref(item.value)}
-                  aria-current={period === item.key ? 'page' : undefined}
-                  data-period={item.value}
-                >
-                  {item.label}
-                </Link>
-              ))}
-            </nav>
-            <Link href={reviewHref}>查看复盘 →</Link>
-          </div>
-        </div>
-
-        <div className="overview-performance-grid">
-          <div className="overview-investment-summary" role="region" aria-label="投资摘要">
-            <div className="overview-balance-primary">
-              <ScopeLabel scope="INVESTABLE" />
-              <strong className="num" data-testid="overview-investable">{fmtCNY(state.investable)}</strong>
-              {state.inTransit > 0 && <small>含在途 {fmtCNY(state.inTransit)}</small>}
-            </div>
-            <div className="overview-performance-metrics">
-              <div>
-                <span>投资收益</span>
-                <strong className={cx('num', (performance.amount ?? 0) >= 0 ? 'text-up' : 'text-down')}>{money(performance.amount, true)}</strong>
-              </div>
-              <div>
-                <span>组合收益率 TWR</span>
-                <strong className={cx('num', (performance.pct ?? 0) >= 0 ? 'text-up' : 'text-down')}>{fmtPct(performance.pct, { sign: true })}</strong>
-              </div>
-              <div>
-                <span title="组合外部流入减流出，不含内部买卖与结算">净投入</span>
-                <strong className="num">{money(performance.netFlow, true)}</strong>
-              </div>
-            </div>
-            <div className="overview-book-day" data-testid="overview-today-pnl" data-amount={marketDay?.dailyAmount?.toFixed(2)}>
-              <ScopeLabel scope="MARKET_DAY_PNL" />
-              {marketDay && <time className="num" dateTime={marketDay.date}>{marketDay.date}</time>}
-              <strong className={cx('num', (marketDay?.dailyAmount ?? 0) > 0 && 'text-up', (marketDay?.dailyAmount ?? 0) < 0 && 'text-down')}>
-                {money(marketDay?.dailyAmount ?? null, true)} · {fmtPct(marketDay?.dailyPct ?? null, { sign: true })}
-              </strong>
-              <Link href="/watch">看盘 →</Link>
-            </div>
-          </div>
-          <OverviewPerformanceChart
-            data={performance.curve.map(({ date, pct, amount, netWorth }) => ({ date, pct, amount, netWorth }))}
-            hasReturnObservation={performance.pct != null && performance.curve.some((point) => point.dailyPct != null)}
-          />
-        </div>
-
-        <section className="overview-evidence" aria-label="数据证据">
-          {valuationNotice.warning && <span className="overview-evidence-state is-warning">{valuationNotice.label}</span>}
-          <span>估值日 <b className="num">{latestValuationDate ?? '—'}</b></span>
-          <span>估值覆盖 <b className="num">{fmtPct(valuationCoverage)}</b></span>
-          <span>
-            {valuationGapCount > 0
-              ? <><b className="num">{valuationGapCount}</b> 项估值缺口<Link href="/health">数据健康 →</Link></>
-              : <Link href="/health">数据健康 →</Link>}
-          </span>
-        </section>
-
-        <details className="overview-book-reconciliation">
-          <summary>期初与期末对账</summary>
-          <div className="overview-equation" aria-label={`${periodLabel}结果桥`}>
-            <div>
-              <span title={wealthScope('PERIOD_START_INVESTABLE').detail}>期初可投资资产</span>
-              <strong className="num">{money(performance.baseNetWorth)}</strong>
-              {performance.basisDate && <time className="num" dateTime={performance.basisDate}>{performance.basisDate}</time>}
-            </div>
-            <i aria-hidden="true">+</i>
-            <div><span>净投入</span><strong className="num">{money(performance.netFlow, true)}</strong></div>
-            <i aria-hidden="true">+</i>
-            <div><span>投资收益</span><strong className={cx('num', (performance.amount ?? 0) >= 0 ? 'text-up' : 'text-down')}>{money(performance.amount, true)}</strong></div>
-            <i aria-hidden="true">=</i>
-            <div className="overview-equation-result">
-              <span title={wealthScope('PERIOD_END_INVESTABLE').detail}>期末可投资资产</span>
-              <strong className="num">{money(performance.endNetWorth)}</strong>
-              {performance.endDate && <time className="num" dateTime={performance.endDate}>{performance.endDate}</time>}
-            </div>
-          </div>
-        </details>
-      </section>
-
-      <OverviewInvestmentAccounts ctx={ctx} state={state} />
-      <OverviewAnnualReturns series={series} />
-
-      <div className="overview-secondary-grid">
-        <div className="overview-compact-panel">
-          <div className="overview-section-heading">
-            <div><h2>可投资资产构成</h2></div>
-            <Link href="/positions">查看持仓 →</Link>
-          </div>
-          {allocationRows.length === 0 && state.inTransit <= 0 ? <Empty>暂无可投资资产</Empty> : (
-            <>
-              <div className="overview-allocation-track" aria-label="可投资资产构成">
-                {allocationRows.map((item) => (
-                  <i key={item.key} style={{ width: `${allocationTotal > 0 ? item.value / allocationTotal * 100 : 0}%`, background: item.color }} />
-                ))}
-                {state.inTransit > 0 && <i style={{ width: `${state.inTransit / allocationTotal * 100}%`, background: C.amber }} />}
-              </div>
-              <div className="overview-allocation-list">
-                {allocationRows.map((item) => (
-                  <div key={item.key}><i style={{ background: item.color }} /><span>{item.label}</span><strong className="num">{fmtCNY(item.value)}</strong><em className="num">{fmtPct(allocationTotal > 0 ? item.value / allocationTotal : 0)}</em></div>
-                ))}
-                {state.inTransit > 0 && <div><i style={{ background: C.amber }} /><span>在途资金</span><strong className="num">{fmtCNY(state.inTransit)}</strong><em className="num">{fmtPct(allocationTotal > 0 ? state.inTransit / allocationTotal : 0)}</em></div>}
-              </div>
-              <p className="overview-allocation-note">
-                构成按可投资资产口径；最大可投资持仓 {concentration ? `${concentration.name} ${fmtPct(concentration.weight)}` : '暂无非现金持仓'}
-              </p>
-            </>
-          )}
-        </div>
-
-        <div className="overview-compact-panel">
-          <div className="overview-section-heading">
-            <div><h2>在途与资金状态</h2></div>
-            <Link href="/accounts?view=calendar">资金日历 →</Link>
-          </div>
-          <div className="overview-state-list">
-            <Link href="/accounts?view=calendar" className={state.pendingSettlements.length + state.pendingFundPurchases.length > 0 ? 'is-info' : 'is-ok'}>
-              <i aria-hidden="true" /><span className="num">{state.inTransit > 0 ? fmtCNY(state.inTransit) : '已结清'}</span><strong>{state.pendingSettlements.length + state.pendingFundPurchases.length > 0 ? `${state.pendingSettlements.length + state.pendingFundPurchases.length} 笔在途` : '当前无在途资产'}</strong>
-            </Link>
-            <Link href="/fund-confirmations" className={state.pendingFundPurchases.length > 0 ? 'is-warning' : 'is-ok'}>
-              <i aria-hidden="true" /><span className="num">{state.pendingFundPurchases.length}</span><strong>{state.pendingFundPurchases.length > 0 ? '笔基金份额待确认' : '无待确认基金份额'}</strong>
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      {state.pendingSettlements.length > 0 && (
-        <section className="overview-transit-list" aria-label="赎回在途">
-          {state.pendingSettlements.map((item) => {
-            const assetName = state.assets.find((asset) => asset.id === item.sellAssetId)?.name ?? '基金赎回'
-            const rate = state.currencyRates[item.currency as keyof typeof state.currencyRates] ?? 1
-            return (
-              <div key={item.sellTxId}>
-                <span>赎回在途</span><strong>{assetName}</strong>
-                <em>预计 {fmtDate(item.settlementDate)} 到账</em>
-                <b className="num">{fmtCNY(item.amount * rate)}</b>
-              </div>
-            )
-          })}
-        </section>
-      )}
-
-      <ValuationSourceSummary
-        items={valuationRows.map((position) => ({
           priceSource: position.priceSource,
           marketSource: state.quotes.get(position.asset.symbol)?.source,
           value: position.value,

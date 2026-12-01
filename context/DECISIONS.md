@@ -35,11 +35,11 @@ last_verified: 2026-11-30
 | 计划数据与交易账本分离 | 目标权重和未来现金安排只用于观察/计划；不改余额、不生成交易、不自动买卖 | [ADR-016](../docs/adr/016-planning-data-separate-from-ledger.md) |
 | 自定义组合分组与分类收益 | 互斥策略分组用于自定义配置目标，当前分组应用于历史账本重算；标签可重叠但不用于权重求和，目标不生成交易 | [ADR-036](../docs/adr/036-strategy-allocation-and-group-performance.md) |
 | 分组编辑只列当前持仓 | 结构分析只整理当前有持仓的可投资资产；已清仓资产可在非组合分组维度回看 | [ADR-037](../docs/adr/037-current-holdings-group-editor.md)（替代 ADR-036 的编辑范围条款） |
-| 结构分析看组合配置，看盘看分组当日表现 | 结构分析展示权重、目标和偏离；看盘热力图按市值分配面积并按北京归属日收益率着色，可展开资产贡献；收益历史归复盘 | [ADR-047](../docs/adr/047-strategy-groups-workspace.md)（替代 ADR-036 的结构页展示与编辑字段） |
-| 分组复盘和收益历史统一组合口径 | 分组范围基于当前持仓，历史按当前设置回算。复盘与收益历史共享组合及周期上下文，日历流水按同组限定 | [ADR-038](../docs/adr/038-current-holdings-strategy-review.md) · [ADR-049](../docs/adr/049-align-review-with-strategy-groups.md) |
+| 结构分析看组合配置，看盘看分组当日表现 | 结构分析展示权重、目标和偏离；看盘热力图按市值分配面积并按北京归属日收益率着色，可展开资产贡献；收益历史及资金日历归资产 | [ADR-047](../docs/adr/047-strategy-groups-workspace.md)（替代 ADR-036 的结构页展示与编辑字段） · [ADR-055](../docs/adr/055-asset-calendars-and-combination-heatmap.md) |
+| 分组复盘和收益历史统一组合口径 | 分组范围基于当前持仓，历史按当前设置回算。复盘与收益历史共享组合及周期上下文，日历流水按同组限定；持仓、看盘筛选、网页配置与复盘分组归因均使用组合分组 | [ADR-038](../docs/adr/038-current-holdings-strategy-review.md) · [ADR-049](../docs/adr/049-align-review-with-strategy-groups.md) · [ADR-055](../docs/adr/055-asset-calendars-and-combination-heatmap.md) |
 | 运行核对只追加证据 | 实时/结算分轨；账户对账、任务与到账确认写审计凭证，不建立可写余额 | [ADR-017](../docs/adr/017-operational-evidence-not-second-ledger.md) |
 | 看盘估值证据随相关数字展示 | 行情异常和所影响的盈亏或历史表现就近关联，估值明细进入对应表格 | [ADR-043](../docs/adr/043-inline-valuation-evidence.md)（替代 ADR-017 的状态行展示条款） |
-| 看盘顶部只展示当日盈亏与分时 | 移除右侧关注和近 30 日快照，曲线占满面板；历史分析由复盘承接 | [ADR-050](../docs/adr/050-watch-chart-without-context-sidebar.md)（替代 ADR-043/047 的侧栏快照条款） |
+| 总览展示家底，看盘展示主要指数与组合当日盈亏 | 总览保留家庭资产；看盘首屏横向滚动显示指定的七个中美指数点位及昨收涨跌，组合分时占满面板；持仓摘要跟随当前组合筛选 | [ADR-058](../docs/adr/058-watch-index-lineup.md) · [ADR-057](../docs/adr/057-cn-us-index-ticker.md) · [ADR-056](../docs/adr/056-overview-holdings-and-market-indices.md) · [ADR-050](../docs/adr/050-watch-chart-without-context-sidebar.md) |
 | 运营事件、基金规则与行情质量分层 | 公司行动展开为流水；规则与质量只保存证据，不自动改持仓、费用或行情源 | [ADR-018](../docs/adr/018-operational-ledgers-and-market-quality.md) |
 | 份额未知的基金申购先记录金额 | `PENDING` BUY 不猜净值份额，必须现金联动；金额作为在途资产派生，官方确认走冲正替换 | [ADR-019](../docs/adr/019-pending-fund-purchase-evidence.md) |
 | 定投计划只定义节奏，实际投入由账本派生 | 同币种候选资产可合并核对；计划不自动生成流水、下单或独立收益 | [ADR-023](../docs/adr/023-investment-plan-ledger-reconciliation.md) |

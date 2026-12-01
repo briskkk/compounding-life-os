@@ -5,11 +5,9 @@ import { loadEngineState } from '@/lib/queries'
 import { prisma } from '@/lib/db'
 import { scopedDb } from '@/lib/scoped'
 import { Empty, PageHeader, Panel, SetupScreen, Tag, ScopeLabel } from '@/components/ui'
-import { groupByTag, parseTags } from '@/lib/engine/groups'
-import { buildPositionTable, POSITION_CLASSES } from '@/lib/engine/position-table'
-import { ASSET_CLASS_LABEL } from '@/lib/labels'
+import type { ValuedPosition } from '@/lib/engine/valuation'
+import { buildPositionTable } from '@/lib/engine/position-table'
 import { cx, fmtCNY, fmtCNYExact, fmtNum, fmtPct, fmtPrice, fmtQty } from '@/lib/format'
-import { CLASS_COLORS } from '@/lib/colors'
 import { PositionSourceTag, ValuationSourceSummary } from '@/components/valuation-source'
 import { holdingAriaSort } from '@/lib/engine/holding-sort'
 import { PositionSortHeader } from '@/components/position-sort-header'
@@ -19,11 +17,25 @@ import { MobilePositionList } from '@/components/mobile-position-list'
 import { HashOpenDetails } from '@/components/hash-open-details'
 import { AssetDomainNav } from '@/components/asset-domain-nav'
 import { AssetClassificationEditor, type ClassificationRow } from '@/components/asset-classification-editor'
-import { buildPortfolioStrategyAllocation, UNASSIGNED_STRATEGY } from '@/lib/engine/strategy-allocation'
+import { buildPortfolioStrategyAllocation, strategyName, UNASSIGNED_STRATEGY } from '@/lib/engine/strategy-allocation'
 
 export const dynamic = 'force-dynamic'
 
-export default async function PositionsPage({ searchParams }: { searchParams: Promise<{ tag?: string; sort?: string; cls?: string; view?: string }> }) {
+function summarizePositions(positions: ValuedPosition[], accountsByAsset: Map<string, Set<string>>) {
+  let value = 0
+  let cost = 0
+  let unrealized = 0
+  const accounts = new Set<string>()
+  for (const position of positions) {
+    value += position.value
+    cost += position.costCny
+    unrealized += position.unrealized
+    for (const id of accountsByAsset.get(position.assetId) ?? []) accounts.add(id)
+  }
+  return { value, cost, unrealized, accountCount: accounts.size }
+}
+
+export default async function PositionsPage({ searchParams }: { searchParams: Promise<{ group?: string; sort?: string; view?: string }> }) {
   const sp = await searchParams
   const ctx = await getSession()
   if (!ctx) return <SetupScreen />
@@ -36,28 +48,28 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
     activeView === 'composition' ? db.strategyTarget.findMany({ select: { name: true, targetWeight: true, tolerance: true } }) : [],
   ])
   const accountName = new Map(accounts.map((a) => [a.id, a.name]))
-  const assetTags = new Map(assetsRaw.map((a) => [a.id, parseTags(a.tags)]))
-  const m = state.metrics
+  const groupByAsset = new Map(assetsRaw.map((asset) => [asset.id, asset.strategyGroup]))
 
   const currentPositions = state.valued.filter(({ quantity, value }) => Math.abs(quantity) > 1e-9 || value > 0)
-  const { allRows, mergedRows, activeTag, activeSort, activeClass, totalHeld, rows, accountsByAsset } =
-    buildPositionTable(currentPositions, state.quotes, assetTags, { ...sp, sort: sp.sort?.startsWith('dayPnl-') ? undefined : sp.sort })
-  const groups = groupByTag(allRows, assetTags)
-  const classOrder = POSITION_CLASSES
+  const { mergedRows, activeGroup, groupCounts, activeSort, totalHeld, rows, accountsByAsset } =
+    buildPositionTable(currentPositions, state.quotes, new Map(), {
+      group: activeView === 'holdings' && typeof sp.group === 'string' ? sp.group : undefined,
+      strategyByAsset: groupByAsset,
+      sort: sp.sort?.startsWith('dayPnl-') ? undefined : sp.sort,
+    })
+  const groups = [...groupCounts.entries()].sort(([a], [b]) => Number(a === UNASSIGNED_STRATEGY) - Number(b === UNASSIGNED_STRATEGY)
+    || a.localeCompare(b, 'zh-CN'))
   const exportParams = new URLSearchParams({ sort: activeSort })
-  if (activeTag) exportParams.set('tag', activeTag)
-  if (activeClass) exportParams.set('cls', activeClass)
+  if (activeGroup) exportParams.set('group', activeGroup)
 
   const manualAssets = state.assets.filter((a) => isPortfolioAssetClass(a.cls) && (a.manual || a.cls === 'REAL_ESTATE'))
-  const totalUnrealized = mergedRows.reduce((sum, position) => sum + position.unrealized, 0)
-  const heldClassCount = classOrder.filter((cls) => m.byClass[cls] > 0).length
-  const heldAccountCount = new Set(allRows.map((v) => v.accountId)).size
+  const displayedPositions = activeGroup ? rows.map(({ position }) => position) : mergedRows
+  const { value, cost, unrealized, accountCount } = summarizePositions(displayedPositions, accountsByAsset)
 
   let strategyAllocation: ReturnType<typeof buildPortfolioStrategyAllocation> | null = null
   let classificationRows: ClassificationRow[] = []
   let strategyGroupNames: string[] = []
   if (activeView === 'composition') {
-    const groupByAsset = new Map(assetsRaw.map((asset) => [asset.id, asset.strategyGroup]))
     strategyAllocation = buildPortfolioStrategyAllocation(state, groupByAsset, strategyTargets)
     const heldAssetIds = new Set(mergedRows.map(({ assetId }) => assetId))
     classificationRows = assetsRaw
@@ -76,70 +88,72 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
 
       <AssetDomainNav active={activeView} />
 
-      <section className="asset-summary-grid" aria-label="资产概况">
-        <div>
+      {activeView === 'holdings' && <section className="asset-filter-bar" aria-label="持仓筛选">
+        <Link
+          href={`/positions?sort=${activeSort}`}
+          aria-current={!activeGroup ? 'page' : undefined}
+          className={cx('rounded-lg border px-4 py-2 text-[15px]', !activeGroup ? 'border-accent bg-accent text-bg' : 'border-line text-ink-dim hover:border-ink-faint')}
+        >全部</Link>
+        {groups.map(([name, count]) => (
+          <Link
+            key={name}
+            href={`/positions?${new URLSearchParams({ group: name, sort: activeSort })}`}
+            aria-current={activeGroup === name ? 'page' : undefined}
+            className={cx('max-w-full rounded-lg border px-4 py-2 text-[15px]', activeGroup === name ? 'border-accent bg-accent text-bg' : 'border-line text-ink-dim hover:border-ink-faint')}
+          >
+            <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span> <span className="num ml-1 shrink-0 text-[13px]">({count})</span>
+          </Link>
+        ))}
+      </section>}
+
+      <section className="asset-summary-grid" aria-label={activeGroup ? `${activeGroup}持仓概况` : '资产概况'}>
+        {activeGroup ? (
+          <div>
+            <span>持仓市值</span>
+            <strong className="num">{fmtCNY(value)}</strong>
+            <p>占全部持仓市值 {fmtPct(totalHeld > 0 ? value / totalHeld : null)}</p>
+          </div>
+        ) : <div>
           <span>可投资资产</span>
           <strong className="num">{fmtCNY(state.investable)}</strong>
           <p>现金与可交易资产 + 在途</p>
-        </div>
-        <div>
+        </div>}
+        {activeGroup ? (
+          <div>
+            <span>持仓成本</span>
+            <strong className="num">{fmtCNY(cost)}</strong>
+            <p>剩余持仓成本</p>
+          </div>
+        ) : <div>
           <span title="含房产，不含在途资金和长期持股">持仓总市值</span>
           <strong className="num">{fmtCNY(totalHeld)}</strong>
           <p>含房产 · 不含在途 {fmtCNY(state.inTransit)}</p>
-        </div>
+        </div>}
         <div>
           <span>未实现盈亏</span>
-          <strong className={cx('num', totalUnrealized >= 0 ? 'text-up' : 'text-down')}>{fmtCNY(totalUnrealized, { sign: true })}</strong>
+          <strong className={cx('num', unrealized >= 0 ? 'text-up' : 'text-down')}>{fmtCNY(unrealized, { sign: true })}</strong>
           <p>当前市值与剩余成本之差</p>
         </div>
         <div>
           <span>持仓与账户</span>
-          <strong className="num">{mergedRows.length} 项 · {heldAccountCount} 个</strong>
-          <p>{heldClassCount} 类资产，同一资产跨账户合并</p>
+          <strong className="num">{displayedPositions.length} 项 · {accountCount} 个</strong>
+          <p>同一资产跨账户合并</p>
         </div>
       </section>
 
       <ValuationSourceSummary
-        items={mergedRows.map((p) => ({
+        items={displayedPositions.map((p) => ({
           priceSource: p.priceSource,
           marketSource: state.quotes.get(p.asset.symbol)?.source,
           value: p.value,
         }))}
       />
 
-      {activeView === 'holdings' && <section className="asset-filter-bar" aria-label="持仓筛选">
-        <Link href={`/positions?sort=${activeSort}${activeTag ? `&tag=${encodeURIComponent(activeTag)}` : ''}`} className={cx('rounded-lg border px-4 py-2 text-[15px] transition-colors', !activeClass ? 'border-accent bg-accent text-bg' : 'border-line text-ink-dim hover:border-ink-faint')}>全部</Link>
-        {classOrder.map((cls) => (
-          <Link
-            key={cls}
-            href={`/positions?sort=${activeSort}&cls=${cls}${activeTag ? `&tag=${encodeURIComponent(activeTag)}` : ''}`}
-            className={cx('rounded-lg border px-4 py-2 text-[15px] transition-colors', activeClass === cls ? 'border-accent bg-accent text-bg' : 'border-line text-ink-dim hover:border-ink-faint')}
-          >
-            {ASSET_CLASS_LABEL[cls]}
-          </Link>
-        ))}
-        {groups.length > 0 && <span className="mx-2 h-5 w-px bg-line" />}
-        {groups.map((g) => (
-            <Link
-              key={g.tag}
-              href={activeTag === g.tag
-                ? `/positions?sort=${activeSort}${activeClass ? `&cls=${activeClass}` : ''}`
-                : `/positions?tag=${encodeURIComponent(g.tag)}&sort=${activeSort}${activeClass ? `&cls=${activeClass}` : ''}`}
-              className={cx(
-                'rounded-lg border px-4 py-2 text-[15px] transition-colors',
-                activeTag === g.tag ? 'border-accent text-accent' : 'border-line text-ink-faint hover:border-ink-faint',
-              )}
-            >
-              {g.tag} <span className="num ml-1 text-[13px]">({g.count})</span>
-            </Link>
-        ))}
-      </section>}
-
       {activeView === 'holdings' && <>
       <div>
         {/* 持仓明细 */}
         <Panel
-          title={activeTag ? `持仓明细 · ${activeTag}` : '持仓明细'}
+          title={activeGroup ? `持仓明细 · ${activeGroup}` : '持仓明细'}
           bodyClassName="p-0"
           right={(
             <div className="flex flex-wrap items-center gap-2">
@@ -151,8 +165,8 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
               >
                 导出持仓 CSV
               </a>
-              {activeTag && (
-                <Link href={`/positions?sort=${activeSort}${activeClass ? `&cls=${activeClass}` : ''}`} className="text-[12px] text-ink-faint hover:text-ink">
+              {activeGroup && (
+                <Link href={`/positions?sort=${activeSort}`} className="text-[12px] text-ink-faint hover:text-ink">
                   清除筛选 ×
                 </Link>
               )}
@@ -160,7 +174,9 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
           )}
         >
           {rows.length === 0 ? (
-            <Empty action={{ href: '/transactions#new-entry', label: '录入流水' }}>暂无持仓 — 先录入流水</Empty>
+            activeGroup
+              ? <Empty action={{ href: `/positions?sort=${activeSort}`, label: '查看全部持仓' }}>该分组暂无持仓</Empty>
+              : <Empty action={{ href: '/transactions#new-entry', label: '录入流水' }}>暂无持仓</Empty>
           ) : (
             <>
               <MobilePositionList
@@ -168,6 +184,7 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
                 sort={activeSort}
                 accountNames={accountName}
                 accountsByAsset={accountsByAsset}
+                strategyByAsset={groupByAsset}
                 marketSources={new Map([...state.quotes].map(([symbol, quote]) => [symbol, quote.source]))}
               />
               <PositionTableScroll
@@ -205,18 +222,15 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
                     <tr key={`${p.accountId}:${p.assetId}`} className="transition-colors hover:bg-panel2/50">
                       <td className="px-4 py-2.5">
                         <div className="flex items-center gap-2">
-                          <i className="inline-block h-1.5 w-1.5 rounded-full" style={{ background: CLASS_COLORS[p.asset.cls] }} />
                           <div>
                             <Link href={`/positions/${p.assetId}`} className="text-ink transition-colors hover:text-accent">
                               {p.asset.name}
                             </Link>
                             <div className="num text-[12px] text-ink-faint">
                               {p.asset.symbol}
-                              {(assetTags.get(p.assetId) ?? []).map((t) => (
-                                <span key={t} className="ml-1.5 rounded border border-line bg-panel2 px-1 py-px text-[12px] text-ink-faint">
-                                  {t}
-                                </span>
-                              ))}
+                              <span className="ml-1.5 rounded border border-line bg-panel2 px-1 py-px text-[12px] text-ink-faint">
+                                {strategyName(groupByAsset.get(p.assetId))}
+                              </span>
                             </div>
                           </div>
                         </div>
@@ -279,7 +293,7 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
       </div>
       <section className="asset-in-transit" aria-label="在途资金">
         <div>
-          <span><ScopeLabel scope="IN_TRANSIT" /></span>
+          <span>{activeGroup ? '全组合在途资金' : <ScopeLabel scope="IN_TRANSIT" />}</span>
           <strong className="num">{fmtCNY(state.inTransit)}</strong>
         </div>
         <p>申购待确认 {fmtCNY(state.purchaseInTransit)} · 赎回待到账 {fmtCNY(state.redemptionInTransit)}。份额或到账确认后才进入对应持仓或现金。</p>

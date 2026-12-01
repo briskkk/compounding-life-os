@@ -17,11 +17,11 @@ import { parseSymbol } from '@/lib/market/symbols'
 import { assetTracksGoldBenchmark, goldUsesMarketQuote, SGE_BENCHMARK_SYMBOL } from '@/lib/market/gold'
 import { assessGoldGrams } from '@/lib/engine/gold-quantity'
 import { GoldQuantityForm } from '@/components/gold-quantity-form'
-import { parseTags } from '@/lib/engine/groups'
+import { strategyName } from '@/lib/engine/strategy-allocation'
 import { fundEstimate, calibrateFund } from '@/lib/market/fund-engine'
 import { CONFIDENCE_MIN, shouldUseOfficialNav } from '@/lib/market/eastmoney-fund'
 import type { ValuedPosition } from '@/lib/engine/valuation'
-import { ASSET_CLASS_LABEL, TX_TYPE_LABEL, CURRENCY_LABEL } from '@/lib/labels'
+import { TX_TYPE_LABEL, CURRENCY_LABEL } from '@/lib/labels'
 import { cx, fmtCNY, fmtCNYExact, fmtDate, fmtDateTime, fmtMoney, fmtPct, fmtQty } from '@/lib/format'
 import { C, CLASS_COLORS } from '@/lib/colors'
 import { MarketSourceTag, PositionSourceTag } from '@/components/valuation-source'
@@ -189,7 +189,6 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ as
     return [...byDate.values()]
   })()
 
-  const tags = parseTags(asset.tags)
   const weightBase = isLongTermAsset ? state.netWorth : state.metrics.portfolioValue
   const weight = combined && weightBase > 0 ? combined.value / weightBase : 0
   const averageCostCny = combined && combined.quantity > 0 ? combined.costCny / combined.quantity : null
@@ -231,14 +230,16 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ as
       )}>
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <i className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: CLASS_COLORS[asset.cls] }} />
             <span className="eyebrow">{isLongTermAsset ? '长期资产' : '资产详情'} · {asset.symbol}</span>
           </div>
           <h1 className="mt-5 text-4xl font-medium tracking-tight text-ink md:text-5xl">{asset.name}</h1>
           <div className="mt-7 flex flex-wrap items-center gap-2">
-            <Tag tone="dim">{ASSET_CLASS_LABEL[asset.cls]}</Tag>
+            {!isLongTermAsset && (
+              <Link href={`/positions?group=${encodeURIComponent(strategyName(asset.strategyGroup))}`} className="text-sm text-accent">
+                {strategyName(asset.strategyGroup)}
+              </Link>
+            )}
             <Tag tone={asset.currency === 'CNY' ? 'dim' : 'accent'}>{CURRENCY_LABEL[asset.currency] ?? asset.currency}</Tag>
-            {tags.map((t) => <Tag key={t} tone="info">{t}</Tag>)}
           </div>
           <div className="mt-10">
             <div className="eyebrow">{quote ? '当前价格' : '持仓市值'}</div>

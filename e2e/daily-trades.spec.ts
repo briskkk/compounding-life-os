@@ -97,10 +97,9 @@ test('今日买入与清仓：行情明细、账本成交和已实现收益一�
       await expect(page.getByTestId('watch-chart-empty')).toHaveCount(1)
     }
     await page.screenshot({ path: test.info().outputPath('watch-daily-trades.png'), fullPage: true })
-    await page.goto('/?view=investment')
-    const overview = Number(await page.getByTestId('overview-today-pnl').getAttribute('data-amount'))
+    const watchAmount = Number(await page.getByTestId('watch-today-pnl').getAttribute('data-amount'))
     await page.goto('/accounts')
-    expect(Number(await page.getByTestId('accounts-today-pnl').getAttribute('data-amount'))).toBe(overview)
+    expect(Number(await page.getByTestId('accounts-today-pnl').getAttribute('data-amount'))).toBe(watchAmount)
 
     const sellPrice = quote.price * 1.01
     await db.transaction.create({ data: { familyId, accountId: account.id, assetId: asset.id, type: 'SELL', quantity: 120, price: sellPrice, amount: 120 * sellPrice, fee: 0.2, occurredAt } })

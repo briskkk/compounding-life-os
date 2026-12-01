@@ -9,7 +9,7 @@ test('资产域：持仓默认表格优先，二级视图保持路由与证据',
   await page.goto('/positions')
 
   const nav = page.getByRole('navigation', { name: '资产视图' })
-  await expect(nav.getByRole('link')).toHaveCount(4)
+  await expect(nav.getByRole('link')).toHaveCount(6)
   await expect(nav.getByRole('link', { name: /持仓明细/ })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('heading', { level: 1, name: '资产' })).toBeVisible()
   await expect(page.getByRole('region', { name: '资产概况' })).toContainText('可投资资产')
@@ -56,10 +56,26 @@ test('持仓页：列头排序切换 URL 与 aria-sort', async ({ page }) => {
   await expect(page.getByRole('columnheader', { name: '按名称排序' })).toHaveAttribute('aria-sort', 'ascending')
 })
 
-test('持仓页：排序保留大类筛选，并保留筛选参数', async ({ page }) => {
-  await page.goto('/positions?cls=STOCK&sort=dayPnl-desc')
+test('持仓页：组合分组跨资产类型，排序保留分组', async ({ page }) => {
+  await page.goto('/positions?cls=STOCK&tag=legacy')
+  const filters = page.getByRole('region', { name: '持仓筛选' })
+  await expect(filters.getByRole('link')).toHaveText(['全部', /指数与消费/, /未分组/])
+  await expect(filters.getByRole('link', { name: '全部' })).toHaveAttribute('aria-current', 'page')
+  await filters.getByRole('link', { name: /^指数与消费/ }).click()
+  await expect(page.getByRole('region', { name: '持仓明细表' }).locator('tbody tr')).toHaveCount(2)
+  const summary = page.getByRole('region', { name: '指数与消费持仓概况' })
+  await expect(summary.getByText('2 项 · 2 个')).toBeVisible()
+  const price = (value: string) => Number(value.split('\n')[0].replace(/[^+\-\d.]/g, ''))
+  const table = page.getByRole('region', { name: '持仓明细表' })
+  for (const [name, column] of [['持仓市值', 2], ['持仓成本', 4], ['未实现盈亏', 5]] as const) {
+    const values = await table.locator(`tbody tr td:nth-child(${column})`).allInnerTexts()
+    const total = values.reduce((sum, value) => sum + price(value), 0)
+    const actual = await summary.getByText(name, { exact: true }).locator('..').locator('strong').innerText()
+    expect(Math.abs(price(actual) - total)).toBeLessThanOrEqual(0.011)
+  }
+
   await page.getByRole('button', { name: '按名称排序' }).click()
-  await expect(page).toHaveURL(/cls=STOCK/)
+  await expect(page).toHaveURL(/group=/)
   await expect(page).toHaveURL(/sort=name-asc/)
   await expect(page.getByRole('columnheader', { name: '按名称排序' })).toHaveAttribute('aria-sort', 'ascending')
 })
@@ -113,7 +129,7 @@ test('看盘页：列头排序写入 URL、aria-sort 只标注当前列', async 
   await expect(page.getByRole('columnheader', { name: '按市值（¥）降序排序' })).toHaveAttribute('aria-sort', 'descending')
 })
 
-test('看盘页：筛选条可按名称搜索、按大类与未计入状态过滤', async ({ page }) => {
+test('看盘页：筛选条可按名称搜索、按组合分组与未计入状态过滤', async ({ page }) => {
   await page.goto('/watch')
   await expect(page.getByTestId('watch-today-pnl')).toBeVisible()
   const status = page.getByTestId('watch-filter-count')
@@ -140,25 +156,24 @@ test('看盘页：筛选条可按名称搜索、按大类与未计入状态过�
   await expect(page).not.toHaveURL(/q=/)
   await expect(status).toContainText(`显示 ${total} / ${total}`)
 
-  // 大类 chip：按大类过滤后每行都属于该类
-  await page.getByRole('button', { name: /^基金/ }).click()
-  await expect(page).toHaveURL(/cls=FUND/)
-  const fundRows = await watchRows(page).count()
-  expect(fundRows).toBeGreaterThan(0)
-  await expect(status).toContainText(`显示 ${fundRows} / ${total}`)
-  for (let i = 0; i < fundRows; i++) {
-    await expect(watchRows(page).nth(i)).toContainText('110022')
-  }
-  // 再点一次取消该大类
-  await page.getByRole('button', { name: /^基金/ }).click()
-  await expect(page).not.toHaveURL(/cls=/)
+  const filters = page.getByRole('search', { name: '看盘标的筛选' })
+  await expect(filters.getByRole('button', { name: /^(基金|ETF|股票)\s*\(/ })).toHaveCount(0)
+  await filters.getByRole('button', { name: /^指数与消费/ }).click()
+  await expect(page).toHaveURL(/portfolio=/)
+  await expect(watchRows(page)).toHaveCount(2)
+  await expect(watchRows(page).filter({ hasText: '510300' })).toHaveCount(1)
+  await expect(watchRows(page).filter({ hasText: '110022' })).toHaveCount(1)
+  await expect(status).toContainText(`显示 2 / ${total}`)
+  await filters.getByRole('button', { name: /^指数与消费/ }).click()
+  await expect(page).not.toHaveURL(/portfolio=/)
+
 })
 
 test('看盘页：排序与筛选状态可深链，且不污染今日盈亏口径', async ({ page }) => {
-  await page.goto('/watch?sort=dayPnl-asc&q=ETF&cls=ETF')
+  await page.goto(`/watch?sort=dayPnl-asc&q=ETF&portfolio=${encodeURIComponent('指数与消费')}`)
   await expect(page.getByLabel('搜索标的名称或代码')).toHaveValue('ETF')
   await expect(page.getByRole('columnheader', { name: '按当日盈亏（¥）升序排序' })).toHaveAttribute('aria-sort', 'ascending')
-  await expect(page.getByRole('button', { name: /^ETF/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('search', { name: '看盘标的筛选' }).getByRole('button', { name: /^指数与消费/ })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByTestId('watch-today-pnl')).toBeVisible()
 })
 
@@ -324,14 +339,16 @@ test('看盘页：滞后的现价报价不覆盖已取得的交易日盈亏', as
   await expect(row.locator('td').nth(5)).toHaveText(/^¥\d/)
 })
 
-test('看盘页：可投资组合估值保留，历史分析由复盘承接', async ({ page }) => {
+test('看盘页：可投资组合估值保留，收益历史由资产承接', async ({ page }) => {
   await page.goto('/watch')
 
   await expect(page.locator('#watch-valuation header')).toContainText('可投资组合')
 
   await expect(page.getByRole('region', { name: '近 30 日表现' })).toHaveCount(0)
   await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '复盘' }).click()
-  await expect(page.getByRole('link', { name: '收益历史', exact: true })).toHaveAttribute('href', /\/review\/returns/)
+  await expect(page.getByRole('navigation', { name: '复盘视图' }).getByRole('link', { name: '收益历史', exact: true })).toHaveCount(0)
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '资产' }).click()
+  await expect(page.getByRole('navigation', { name: '资产视图' }).getByRole('link', { name: '收益历史' })).toHaveAttribute('href', '/positions/returns')
   await expect(page.locator('#history-chart, #history-calendar')).toHaveCount(0)
 })
 
@@ -351,9 +368,7 @@ test('看盘页：实时估值默认收起，筛选与展开后不漏行', async
     await expect(page.getByRole('button', { name: '收起列表' })).toHaveAttribute('aria-expanded', 'true')
   }
 
-  // 按大类筛选后展示全部匹配项，且不出现分页控件
-  await page.getByRole('button', { name: /^基金/ }).click()
-  const fundRows = await watchRows(page).count()
-  expect(fundRows).toBeGreaterThan(0)
-  await expect(watchRows(page)).toHaveCount(fundRows)
+  // 按分组筛选后展示全部匹配项
+  await page.getByRole('search', { name: '看盘标的筛选' }).getByRole('button', { name: /^指数与消费/ }).click()
+  await expect(watchRows(page)).toHaveCount(2)
 })

@@ -1,6 +1,7 @@
 'use client'
 
 // 设置页：账号安全、家庭协作与数据管理分组，保留既有写入权限和确认流程。
+import { HISTORY_RANGE_OPTIONS, DEFAULT_HISTORY_RANGE, historyPresetOf } from '@/lib/preferences'
 import Link from 'next/link'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigateAfterWrite } from '@/lib/write-navigation'
@@ -210,22 +211,13 @@ function AccountPanel({ email, defaultRange }: { email: string; defaultRange: st
   )
 }
 
-// 偏好：看盘页默认收益区间
-const RANGE_OPTIONS: { value: string; label: string }[] = [
-  { value: 'THIS_WEEK', label: '本周' },
-  { value: 'THIS_MONTH', label: '本月' },
-  { value: 'THIS_YEAR', label: '今年' },
-  { value: 'LAST_7_DAYS', label: '近 7 日' },
-  { value: 'LAST_30_DAYS', label: '近 30 日' },
-  { value: 'LAST_YEAR', label: '近一年' },
-  { value: 'ALL', label: '全部' },
-]
-
 function PreferenceCard({ defaultRange }: { defaultRange: string | null }) {
-  const [range, setRange] = useState(defaultRange ?? 'THIS_MONTH')
+  const [range, setRange] = useState(historyPresetOf(defaultRange) ?? DEFAULT_HISTORY_RANGE)
   const [pending, setPending] = useState(false)
   const [notice, setNotice] = useState<NoticeState | null>(null)
-  async function save(next: string) {
+  async function save(value: string) {
+    const next = historyPresetOf(value)
+    if (!next) return
     setPending(true)
     setNotice(null)
     try {
@@ -243,10 +235,10 @@ function PreferenceCard({ defaultRange }: { defaultRange: string | null }) {
     }
   }
   return (
-    <Card title="偏好" desc="看盘页历史收益的默认查询区间">
+    <Card title="偏好" desc="资产页历史收益的默认查询区间">
       <div className="flex flex-wrap items-center gap-3">
         <select value={range} disabled={pending} onChange={(e) => void save(e.target.value)} className="min-h-11 rounded-lg border border-line bg-panel2 px-2 text-[13px] text-ink-dim outline-none disabled:opacity-60" aria-label="默认收益区间">
-          {RANGE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          {HISTORY_RANGE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
         {pending && <span role="status" className="text-[13px] text-ink-faint">保存中…</span>}
         <Notice notice={notice} />

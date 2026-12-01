@@ -49,7 +49,7 @@ test('资产设置：无流水资产可完整修改并安全删除', async ({ pa
   await settings.getByLabel('资产名称').fill('已更正资产')
   await settings.getByLabel('资产类别').selectOption('ETF')
   await settings.getByLabel('计价币种').selectOption('HKD')
-  await settings.getByLabel('分组标签（逗号分隔）').fill('测试,待删除')
+  await settings.getByLabel('资产标签（逗号分隔）').fill('测试,待删除')
   await settings.getByRole('button', { name: '保存修改' }).click()
   await expect(page.getByRole('heading', { level: 1, name: '已更正资产' })).toBeVisible()
   await expect(page.getByText('资产信息已保存')).toBeVisible()
@@ -64,7 +64,7 @@ test('资产设置：无流水资产可完整修改并安全删除', async ({ pa
   await expect(page.getByRole('link', { name: '已更正资产', exact: true })).toHaveCount(0)
 })
 
-test('总览、账户与看盘的组合盈亏同属一个市场交易日', async ({ page }) => {
+test('账户与看盘的组合盈亏同属一个市场交易日', async ({ page }) => {
   // 等待报价请求完成来预热共享缓存；固定等待 800ms 不能保证慢源已经返回。
   // 比较同一份报价证据，分钟线与下一次轮询不应改变本次跨页面口径断言。
   const response = await page.request.get('/api/prices?symbols=600519,300750,510300,110022,AU9999')
@@ -76,16 +76,13 @@ test('总览、账户与看盘的组合盈亏同属一个市场交易日', async
   await page.route('**/api/prices?**', (route) => route.fulfill({ json: prices }))
   await page.route('**/api/intraday?**', (route) => route.fulfill({ json: { asOf: new Date().toISOString(), series: {} } }))
 
-  await page.goto('/?view=investment')
-  const overviewAmount = await page.getByTestId('overview-today-pnl').getAttribute('data-amount')
-
   await page.goto('/watch')
   await expect(page.getByTestId('watch-today-pnl')).toBeVisible()
   await expect(page.getByTestId('watch-trading-day')).toBeVisible()
-  await expect(page.getByTestId('watch-today-pnl')).toHaveAttribute('data-amount', overviewAmount!)
+  const watchAmount = await page.getByTestId('watch-today-pnl').getAttribute('data-amount')
 
   await page.goto('/accounts')
   const accountsAmount = await page.getByTestId('accounts-today-pnl').getAttribute('data-amount')
 
-  expect(accountsAmount).toBe(overviewAmount)
+  expect(accountsAmount).toBe(watchAmount)
 })

@@ -43,6 +43,10 @@ test('组合复盘：归因切换、周期深链与草稿保存', async ({ page 
   expect(occluded).toBe('ok')
   await page.evaluate(() => window.scrollTo(0, 0))
 
+  const dimensions = page.getByRole('tablist', { name: '贡献维度' })
+  await expect(dimensions.getByRole('tab')).toHaveText(['按标的', '按来源', '按组合分组'])
+  await dimensions.getByRole('tab', { name: '按组合分组' }).click()
+  await expect(page.locator('#attribution-contribution')).toContainText('指数与消费')
   await page.getByRole('tab', { name: '按来源' }).click()
   await expect(page.getByText('市场价格与汇率')).toBeVisible()
   await expect(page.locator('.review-contribution-list').getByText('待对账差额')).toHaveCount(0)
@@ -207,9 +211,13 @@ test('长期复盘：成立以来/近五年/自然年范围切换、桥与数据
   await expect(page.locator('.ii-band-chart svg polyline')).toBeVisible()
   await expect(page.getByRole('heading', { name: '收益贡献与对账' })).toBeVisible()
   await expect(page.getByText(/待对账差额 = 组合总收益/)).toBeVisible()
-  await page.getByRole('link', { name: '按市场' }).click()
-  await expect(page).toHaveURL(/view=market/)
-  await expect(page.getByText('境内市场').first()).toBeVisible()
+  const dimensions = page.getByRole('navigation', { name: '归因维度' })
+  await expect(dimensions.getByRole('link')).toHaveText(['按资产', '按组合分组'])
+  const assetTotal = await page.locator('.ii-contrib-residual > span').last().textContent()
+  await dimensions.getByRole('link', { name: '按组合分组' }).click()
+  await expect(page).toHaveURL(/view=group/)
+  await expect(page.locator('[data-view="group"]')).toContainText('指数与消费')
+  await expect(page.locator('.ii-contrib-residual > span').last()).toHaveText(assetTotal!)
 })
 
 test('长期复盘：1280px 与 1440px 无页面级横向溢出', async ({ page }) => {

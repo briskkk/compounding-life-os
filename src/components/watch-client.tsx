@@ -5,7 +5,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { buildIntradayCurves, type CurveHolding } from '@/lib/engine/intraday'
-import type { DailyTradeActivity } from '@/lib/engine/daily-trades'
 import type { PerformanceCurvePoint } from '@/lib/engine/period-performance'
 import {
   HOLDING_SORT_HEADERS,
@@ -20,64 +19,19 @@ import type { IntradaySeries } from '@/lib/market/intraday'
 import { Panel, ScopeLabel } from './ui'
 import { IntradayChart } from './charts'
 import { cx, fmtCNY, fmtDateTime, fmtMoney, fmtPct, fmtQty } from '@/lib/format'
-import type { PriceSource } from '@/lib/engine/types'
-import type { AssetClass } from '@prisma/client'
 import { MarketSourceTag, PositionSourceTag } from './valuation-source'
 import { HoldingFilterBar, type HoldingFilterValue } from './holding-filter-bar'
-import {
-  WATCH_OTHER_CLASS,
-  parseWatchClassFilter,
-  parseWatchSort,
-  type WatchClassFilter,
-} from '@/lib/engine/watch-filter'
+import { parseWatchSort } from '@/lib/engine/watch-filter'
 import { TableScroll } from './table-scroll'
 import { SortHeader } from './sort-header'
+import { MarketIndexBoard } from './market-index-board'
 import { StrategyGroups } from './strategy-groups'
-import { summarizeStrategyDay, type StrategyDayStatus } from '@/lib/engine/strategy-groups'
+import { hasWatchDayPrice, summarizeWatchGroups, watchHoldingValue, type StaticRow, type WatchHolding } from '@/lib/engine/watch-holdings'
+import { strategyName } from '@/lib/engine/strategy-allocation'
 import type { QuoteKind } from '@/lib/market/provider'
 import { valuationStatusText } from './valuation-status-text'
 import { isSgeGoldSymbol } from '@/lib/market/gold'
 import { sgeSessionDate } from '@/lib/engine/sge-session'
-
-export interface WatchHolding {
-  assetId: string
-  symbol: string
-  quoteSymbol: string
-  strategyGroup?: string
-  name: string
-  cls: string
-  currency: string
-  qty: number
-  dailyActivity?: DailyTradeActivity
-  reportQty: number
-  reportPrice: number | null
-  reportPrevious: number | null
-  reportRate: number
-  reportPnl: number | null
-  reportPnlBasis: number | null
-  reportQuoteStatus: StrategyDayStatus
-  rateToCny: number
-  prevClose: number | null
-  price: number | null
-  tradingDate: string | null
-  source: string | null
-  fallbackValueCny: number
-  priceSource: PriceSource
-  /** 基金模型估值的置信度（%）；低置信时来源列弱化标注。 */
-  confidencePct?: number | null
-}
-
-export interface StaticRow {
-  assetId: string | null
-  symbol: string
-  name: string
-  valueCny: number
-  note: string
-  priceSource: PriceSource
-  sourceLabel?: string
-  strategyGroup?: string
-  strategyStatus?: 'cash' | 'manual'
-}
 
 interface QuoteLite {
   symbol: string
@@ -105,7 +59,7 @@ export function WatchClient({
   staticRows,
   initialSort,
   initialQuery,
-  initialClass,
+  initialPortfolio,
   initialOnlyExcluded,
 }: {
   holdings: WatchHolding[]
@@ -116,7 +70,7 @@ export function WatchClient({
   staticRows: StaticRow[]
   initialSort: HoldingSort
   initialQuery: string
-  initialClass: WatchClassFilter
+  initialPortfolio: string | null
   initialOnlyExcluded: boolean
 }) {
   const [seriesMap, setSeriesMap] = useState<Map<string, IntradaySeries>>(new Map())
@@ -124,7 +78,7 @@ export function WatchClient({
   const [asOf, setAsOf] = useState<string | null>(null)
   const [sort, setSort] = useState<HoldingSort>(initialSort)
   const [query, setQuery] = useState(initialQuery)
-  const [classFilter, setClassFilter] = useState<WatchClassFilter>(initialClass)
+  const [portfolio, setPortfolio] = useState<string | null>(initialPortfolio)
   const [onlyExcluded, setOnlyExcluded] = useState(initialOnlyExcluded)
   const [showAllRows, setShowAllRows] = useState(false)
   const pathname = usePathname()
@@ -132,7 +86,7 @@ export function WatchClient({
   const searchParams = useSearchParams()
   // 最近一次由本页写进 URL 的状态：用来区分「浏览器前进/后退」与「服务端重新渲染」，
   // 避免回退时覆盖用户当前输入，也避免无谓地把 URL 再写一遍。
-  const navSyncRef = useRef(`${initialSort}|${initialQuery}|${initialClass ?? ''}|${initialOnlyExcluded}`)
+  const navSyncRef = useRef(`${initialSort}|${initialQuery}|${initialPortfolio ?? ''}|${initialOnlyExcluded}`)
   // 最近一次「本页写过 / 已应用到视图」的查询串：用来把 URL 变化与本地输入区分开
   const appliedUrlRef = useRef(`?${searchParams.toString()}`)
   const now = new Date()
@@ -232,7 +186,7 @@ export function WatchClient({
    * 只同步视图状态，watch 页本身是 force-dynamic，重新渲染服务端组件代价可控。
    */
   function writeUrl(next: HoldingFilterValue, nextSort: HoldingSort) {
-    const syncKey = `${nextSort}|${next.query}|${next.classFilter ?? ''}|${next.onlyExcluded}`
+    const syncKey = `${nextSort}|${next.query}|${next.portfolio ?? ''}|${next.onlyExcluded}`
     if (syncKey === navSyncRef.current) return
     // 记成本页刚写过的一份：URL 变化触发的 effect 看到一致就不会再覆盖用户输入
     navSyncRef.current = syncKey
@@ -242,7 +196,7 @@ export function WatchClient({
     if (nextSort !== 'value-desc') params.set('sort', nextSort)
     const trimmed = next.query.trim()
     if (trimmed) params.set('q', trimmed)
-    if (next.classFilter) params.set('cls', next.classFilter)
+    if (next.portfolio) params.set('portfolio', next.portfolio)
     if (next.onlyExcluded) params.set('excl', '1')
     const search = params.toString()
     appliedUrlRef.current = search ? `?${search}` : ''
@@ -258,12 +212,12 @@ export function WatchClient({
     appliedUrlRef.current = nextQueryString
     const nextSort = parseWatchSort(searchParams.get('sort') ?? undefined)
     const nextQuery = searchParams.get('q') ?? ''
-    const nextClass = parseWatchClassFilter(searchParams.get('cls'))
+    const nextPortfolio = searchParams.get('portfolio')
     const nextExcluded = searchParams.get('excl') === '1'
-    navSyncRef.current = `${nextSort}|${nextQuery}|${nextClass ?? ''}|${nextExcluded}`
+    navSyncRef.current = `${nextSort}|${nextQuery}|${nextPortfolio ?? ''}|${nextExcluded}`
     setSort(nextSort)
     setQuery(nextQuery)
-    setClassFilter(nextClass)
+    setPortfolio(nextPortfolio)
     setOnlyExcluded(nextExcluded)
   }, [searchParams])
 
@@ -274,9 +228,8 @@ export function WatchClient({
     const price = quote?.rawPrice ?? holding.price
     const prevClose = quote?.rawPrevClose ?? holding.prevClose
     const tradingDate = quote?.tradingDate ?? holding.tradingDate
-    const { reportPrice, reportQty, dailyActivity } = holding
-    const valueCny = price == null ? holding.fallbackValueCny : holding.qty * price * holding.rateToCny
-    const included = reportPrice != null && (Math.abs(reportQty) > 1e-9 || dailyActivity != null || holding.reportPnl != null)
+    const valueCny = watchHoldingValue(holding, price)
+    const included = hasWatchDayPrice(holding)
     const previousValue = holding.reportPnlBasis
     let pnlNote: string | null = null
     if (!included) pnlNote = price == null ? '无报价' : '未计入'
@@ -285,7 +238,6 @@ export function WatchClient({
     const dayPnlCny = included ? holding.reportPnl : null
     return {
       ...holding,
-      dailyActivity,
       price,
       prevClose,
       valueCny,
@@ -303,27 +255,7 @@ export function WatchClient({
   const hasDailyTrades = rows.some((row) => row.dailyActivity != null)
   const totalPnl = report?.dailyAmount ?? null
   const dayPct = report?.dailyPct ?? null
-  const strategyGroups = useMemo(() => summarizeStrategyDay([
-    ...rows.map((row) => ({
-      group: row.strategyGroup,
-      baseline: row.previousValue,
-      holding: {
-        id: row.assetId, name: row.name, symbol: row.symbol, value: Math.max(0, row.valueCny),
-        pnl: row.dayPnlCny, pct: row.dayPnlPct,
-        status: row.dayPnlCny != null || row.reportQuoteStatus === 'market-closed' ? row.reportQuoteStatus
-          : row.reportQty === 0 && !row.dailyActivity ? 'next-session' as const : row.cls === 'FUND' ? 'waiting-nav' as const : 'missing' as const,
-        closed: Math.abs(row.qty) <= 1e-9,
-      },
-    })),
-    ...staticRows.flatMap((row) => row.assetId && row.strategyStatus ? [{
-      group: row.strategyGroup,
-      baseline: row.strategyStatus === 'cash' ? row.valueCny : null,
-      holding: {
-        id: row.assetId, name: row.name, symbol: row.symbol, value: Math.max(0, row.valueCny),
-        pnl: row.strategyStatus === 'cash' ? 0 : null, pct: null, status: row.strategyStatus, closed: false,
-      },
-    }] : []),
-  ], totalPnl), [rows, staticRows, totalPnl])
+  const strategyGroups = useMemo(() => summarizeWatchGroups(rows, staticRows, totalPnl), [rows, staticRows, totalPnl])
 
   const { chartData, residual, selectedPoints } = useMemo(() => {
     const curveHoldings: CurveHolding[] = rows.map((holding) => ({
@@ -401,19 +333,26 @@ export function WatchClient({
     ...staticRows.map((row) => ({ ...row, kind: 'static' as const, sortable: false as const })),
   ], [rows, staticRows])
 
+  const groupCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const row of allRows) {
+      if (row.assetId == null) continue
+      const name = strategyName(row.strategyGroup)
+      counts.set(name, (counts.get(name) ?? 0) + 1)
+    }
+    return counts
+  }, [allRows])
+  const activePortfolio = portfolio && groupCounts.has(portfolio) ? portfolio : null
+
   const shownRows = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return allRows.filter((row) => {
       if (needle && !`${row.name} ${row.symbol}`.toLowerCase().includes(needle)) return false
-      if (classFilter) {
-        // 常量计值项（现金/房产/在途）没有资产大类，统一归入「其他」
-        const bucket: WatchClassFilter = row.kind === 'market' ? row.cls as WatchClassFilter : WATCH_OTHER_CLASS
-        if (bucket !== classFilter) return false
-      }
+      if (activePortfolio && (row.assetId == null || strategyName(row.strategyGroup) !== activePortfolio)) return false
       if (onlyExcluded && !(row.kind === 'market' && row.dayPnlCny == null)) return false
       return true
     })
-  }, [allRows, classFilter, onlyExcluded, query])
+  }, [allRows, activePortfolio, onlyExcluded, query])
 
   const displayRows = useMemo(() => {
     const sortable = shownRows.filter((row) => row.sortable)
@@ -421,16 +360,8 @@ export function WatchClient({
     return [...sortHoldings(sortable, sort), ...pinned]
   }, [shownRows, sort])
 
-  const classCounts = useMemo(() => {
-    const counts = new Map<WatchClassFilter, number>()
-    for (const row of rows) counts.set(row.cls as WatchClassFilter, (counts.get(row.cls as WatchClassFilter) ?? 0) + 1)
-    const other = staticRows.length
-    if (other > 0) counts.set(WATCH_OTHER_CLASS, other)
-    return counts
-  }, [rows, staticRows])
-
-  const hasFilter = query.trim() !== '' || classFilter != null || onlyExcluded
-  const filterValue: HoldingFilterValue = { query, classFilter, onlyExcluded }
+  const hasFilter = query.trim() !== '' || activePortfolio != null || onlyExcluded
+  const filterValue: HoldingFilterValue = { query, portfolio: activePortfolio, onlyExcluded }
   const canCompareIntraday = chartData.length > 1
   const pnlTone = totalPnl == null ? 'text-ink-faint' : totalPnl >= 0 ? 'text-up' : 'text-down'
   const tableRows = hasFilter || showAllRows ? displayRows : displayRows.slice(0, COLLAPSED_ROW_COUNT)
@@ -438,7 +369,7 @@ export function WatchClient({
 
   function applyFilter(next: HoldingFilterValue) {
     setQuery(next.query)
-    setClassFilter(next.classFilter)
+    setPortfolio(next.portfolio)
     setOnlyExcluded(next.onlyExcluded)
     writeUrl(next, sort)
   }
@@ -450,7 +381,7 @@ export function WatchClient({
 
   function applySort(next: HoldingSort) {
     setSort(next)
-    writeUrl({ query, classFilter, onlyExcluded }, next)
+    writeUrl(filterValue, next)
   }
 
   return (
@@ -458,6 +389,8 @@ export function WatchClient({
       <header className="watch-workbench-header">
         <h1 className="page-title">看盘</h1>
       </header>
+
+      <MarketIndexBoard />
 
       <section className="watch-monitor-grid" aria-labelledby="watch-today-title">
         <div className="watch-chart-panel">
@@ -519,7 +452,7 @@ export function WatchClient({
         bodyClassName="p-0"
         right={<span className="text-right text-xs text-ink-dim">可投资组合 <b className="num">{fmtCNY(liveInvestableValue)}</b></span>}
       >
-        <HoldingFilterBar value={filterValue} classCounts={classCounts} matched={shownRows.length} total={allRows.length} onChange={applyFilter} />
+        <HoldingFilterBar value={filterValue} groupCounts={groupCounts} matched={shownRows.length} total={allRows.length} onChange={applyFilter} />
         <div className="mobile-holdings" aria-label="手机实时估值">
           <div className="mobile-holding-sort" role="group" aria-label="看盘排序">
             <SortHeader label="当日盈亏" sortKey="dayPnl" sort={sort} onClick={() => applySortKey('dayPnl')} />
@@ -591,7 +524,7 @@ export function WatchClient({
                 <tr>
                   <td colSpan={8} className="px-4 py-10 text-center text-[13px] text-ink-faint">
                     当前筛选下没有标的
-                    {hasFilter && <button type="button" onClick={() => applyFilter({ query: '', classFilter: null, onlyExcluded: false })} className="ml-3 text-ink-dim transition-colors hover:text-ink">清除筛选</button>}
+                    {hasFilter && <button type="button" onClick={() => applyFilter({ query: '', portfolio: null, onlyExcluded: false })} className="ml-3 text-ink-dim transition-colors hover:text-ink">清除筛选</button>}
                   </td>
                 </tr>
               )}

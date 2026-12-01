@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 test('分组复盘：历史月重算收益，切换月份与收益历史保留上下文', async ({ page }) => {
-  await page.goto('/review/groups?scope=market%3AOVERSEAS&period=THIS_MONTH&month=2026-08')
+  await page.goto('/review/groups?scope=strategy%3A%E6%9C%AA%E5%88%86%E7%BB%84&period=THIS_MONTH&month=2026-08')
   const result = page.getByRole('region', { name: '分组复盘结果' })
   const month = page.getByLabel('选择复盘月份')
   await expect(result).toContainText('2026-08-01 — 2026-08-31')
@@ -27,10 +27,10 @@ test('分组复盘：历史月重算收益，切换月份与收益历史保留�
   await expect(page).toHaveURL(/month=2026-08/)
   await expect(page.getByRole('heading', { name: '未分组 · 历史收益' })).toBeVisible()
   const scopeOptions = page.getByLabel('选择收益范围').locator('option')
-  await expect(scopeOptions).toHaveText(['全部可投资资产', '未分组'])
-  await page.locator('#history-calendar summary').click()
+  await expect(scopeOptions).toHaveText(['全部可投资资产', '未分组', '指数与消费'])
+  await expect(page.locator('#history-calendar')).toHaveJSProperty('open', true)
   await expect(page.locator('.returns-cal-month')).toHaveText('2026年8月')
-  await page.getByRole('navigation', { name: '复盘视图' }).getByRole('link', { name: '分组复盘', exact: true }).click()
+  await page.getByRole('link', { name: '查看分组复盘 →' }).click()
   await expect(month).toHaveValue('2026-08')
   await expect(result).toContainText('未分组 · 2026年8月')
   await month.fill('2025-12')
@@ -53,7 +53,7 @@ test('分组复盘：闰月、无数据月份及非法未来月份有正确边�
   await page.goto('/review/groups?scope=class%3ASTOCK&month=2024-02')
   const result = page.getByRole('region', { name: '分组复盘结果' })
   await expect(result).toContainText('2024-02-01 — 2024-02-29')
-  await expect(page.getByRole('table', { name: '组合对比' }).getByRole('cell')).toHaveText(['—', '—', '—'])
+  await expect(page.getByRole('table', { name: '组合对比' }).getByRole('cell')).toHaveText(Array(6).fill('—'))
   await expect(page.locator('.group-review-headline strong').first()).toHaveText('证据不足')
   await expect(page.getByText('所选周期内没有可复盘的资产收益。')).toBeVisible()
   await page.getByRole('link', { name: '回到本月' }).click()
@@ -63,7 +63,7 @@ test('分组复盘：闰月、无数据月份及非法未来月份有正确边�
   for (const invalid of ['9999-12', '2026-13', 'bad-month']) {
     await page.goto(`/review/groups?scope=class%3ASTOCK&month=${invalid}`)
     await expect(page.getByLabel('选择复盘月份')).toHaveValue(currentMonth)
-    await expect(result).toContainText('未分组 · 本月')
+    await expect(result).toContainText('指数与消费 · 本月')
   }
 })
 

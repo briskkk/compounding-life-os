@@ -3,6 +3,8 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { parseSymbol } from './symbols'
+import { dateKeyAt } from '@/lib/engine/watch-market'
+import type { QuoteData } from './provider'
 
 const execFileAsync = promisify(execFile)
 
@@ -32,7 +34,15 @@ const UA = { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Appl
 interface YahooChartResponse {
   chart?: {
     result?: {
-      meta?: { currency?: string; regularMarketPrice?: number; chartPreviousClose?: number; previousClose?: number }
+      meta?: {
+        currency?: string
+        symbol?: string
+        instrumentType?: string
+        regularMarketPrice?: number
+        regularMarketTime?: number
+        chartPreviousClose?: number
+        previousClose?: number
+      }
       timestamp?: number[]
       indicators?: { quote?: { close?: (number | null)[] }[] }
     }[]
@@ -81,4 +91,32 @@ export async function yahooIntraday(symbol: string, range: '1d' | '5d' = '1d'): 
   const { points, prevClose, currency } = parseYahooChart(json)
   if (points.length === 0) throw new Error(`Yahoo 无盘中数据：${symbol}`)
   return { symbol, currency, points, prevClose, source: 'YAHOO' }
+}
+
+
+// 单场次响应中的 chartPreviousClose 才是报价交易日的昨收，多日响应会返回区间基准。
+export function parseYahooIndexQuote(json: YahooChartResponse, symbol: string, timezone: string): QuoteData | null {
+  const meta = json.chart?.result?.[0]?.meta
+  if (meta?.symbol !== symbol || meta.instrumentType !== 'INDEX') return null
+  const { regularMarketPrice: price, regularMarketTime: time } = meta
+  if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0 || typeof time !== 'number' || time <= 0) return null
+  const observedAt = new Date(time * 1000)
+  if (!Number.isFinite(observedAt.getTime())) return null
+  const prevClose = [meta.previousClose, meta.chartPreviousClose].find((close) => close != null && Number.isFinite(close) && close > 0) ?? 0
+  return {
+    symbol, price, prevClose,
+    changePct: prevClose > 0 ? price / prevClose - 1 : 0,
+    asOf: observedAt.toISOString(),
+    tradingDate: dateKeyAt(observedAt, timezone),
+    source: 'YAHOO',
+    kind: 'MARKET',
+    freshness: 'UNKNOWN',
+  }
+}
+
+export async function yahooIndexQuote(symbol: string, timezone: string): Promise<QuoteData> {
+  const json = await fetchYahooJson(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=5m&range=1d`)
+  const quote = parseYahooIndexQuote(json, symbol, timezone)
+  if (!quote) throw new Error(`Yahoo 无有效指数报价：${symbol}`)
+  return quote
 }

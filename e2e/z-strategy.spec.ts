@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test('结构页直接分组，并按自定义组合设目标与查看分组复盘', async ({ page }) => {
   await page.goto('/review/groups')
-  await expect(page.getByRole('heading', { name: '未分组 · 本月' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '指数与消费 · 本月' })).toBeVisible()
   await page.goto('/positions?view=composition')
   await page.locator('summary').filter({ hasText: /^管理分组$/ }).click()
   const manager = page.getByRole('region', { name: '资产分组管理' })
@@ -52,7 +52,7 @@ test('结构页直接分组，并按自定义组合设目标与查看分组复�
   const groups = page.getByRole('table', { name: '组合对比' })
   await expect(groups.getByRole('link', { name: 'A股宽基' })).toHaveAttribute('aria-current', 'page')
   await page.getByLabel('选择复盘月份').fill('2026-05')
-  await expect(groups.getByRole('row')).toHaveCount(4)
+  await expect(groups.getByRole('row')).toHaveCount(5)
   const amount = groups.getByRole('columnheader', { name: '按收益金额排序' })
   const twr = groups.getByRole('columnheader', { name: '按TWR排序' })
   const drawdown = groups.getByRole('columnheader', { name: '按最大回撤排序' })
@@ -75,7 +75,7 @@ test('结构页直接分组，并按自定义组合设目标与查看分组复�
   await expect(page.getByRole('region', { name: '分组复盘结果' })).toContainText('期初资产')
   await page.getByRole('link', { name: '查看收益曲线与日历' }).click()
   await expect(page.getByRole('heading', { name: 'A股宽基 · 历史收益' })).toBeVisible()
-  await page.locator('#history-calendar summary').click()
+  await expect(page.locator('#history-calendar')).toHaveJSProperty('open', true)
   await expect(page.locator('.returns-cal-month')).toHaveText('2026年5月')
   await page.locator('button.returns-cal-cell').filter({
     has: page.locator('.returns-cal-date', { hasText: /^8$/ }),

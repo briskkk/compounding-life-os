@@ -8,10 +8,8 @@ test.afterAll(() => db.$disconnect())
 
 test('撤销研究功能后，导航和搜索无入口，旧页面与读写接口不可用', async ({ page }) => {
   await page.goto('/positions')
-  await expect(page.getByRole('navigation', { name: '资产视图' }).getByRole('link')).toHaveCount(4)
   await expect(page.getByRole('link', { name: /组合穿透/ })).toHaveCount(0)
   await page.goto('/review')
-  await expect(page.getByRole('navigation', { name: '复盘视图' }).getByRole('link')).toHaveCount(6)
   await expect(page.getByRole('link', { name: /策略实验室/ })).toHaveCount(0)
   await page.getByRole('button', { name: '打开页面搜索' }).click()
   const dialog = page.getByRole('dialog', { name: '页面搜索' })

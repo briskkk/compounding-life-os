@@ -189,7 +189,7 @@ export function AssetMetaForm({
               </select>
             </Field>
           )}
-          <Field label="分组标签（逗号分隔）" className={supportsStyle ? '' : 'asset-profile-tags-wide'}>
+          <Field label="资产标签（逗号分隔）" className={supportsStyle ? '' : 'asset-profile-tags-wide'}>
             <input
               name="tags"
               defaultValue={initialTags}
@@ -235,7 +235,7 @@ export function AssetMetaForm({
               onClick={async () => {
                 const ok = await confirm({
                   title: `删除资产 ${initialSymbol}？`,
-                  impacts: ['从资产目录移除该资产（无流水，删除不会影响账本）', '相关持仓与分组标签一并移除', '此操作不可撤销'],
+                  impacts: ['从资产目录移除该资产（无流水，删除不会影响账本）', '相关资产标签一并移除', '此操作不可撤销'],
                   confirmLabel: '确认删除',
                   tone: 'danger',
                 })

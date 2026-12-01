@@ -60,9 +60,9 @@ test('手机持仓：完整金额、同源排序筛选与可展开估值证据',
   await expect(first.getByText('估值来源', { exact: true })).toBeVisible()
   await holdings.getByRole('button', { name: '按未实现盈亏排序' }).click()
   await expect(page).toHaveURL(/sort=unrealizedPnl-desc/)
-  await page.getByRole('region', { name: '持仓筛选' }).getByRole('link', { name: 'ETF', exact: true }).click()
-  await expect(page).toHaveURL(/cls=ETF/)
-  await expect(holdings.locator('li')).toHaveCount(1)
+  await page.getByRole('region', { name: '持仓筛选' }).getByRole('link', { name: /^指数与消费/ }).click()
+  await expect(page).toHaveURL(/group=/)
+  await expect(holdings.locator('li')).toHaveCount(2)
   await expect(holdings.getByRole('link', { name: '沪深300ETF', exact: true })).toBeVisible()
 })
 
@@ -105,12 +105,15 @@ test('手机看盘：当日盈亏列表、筛选及常用导航', async ({ page 
 
 test('手机收益历史：紧凑周期、日历约数不重叠且可查看精确收益', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/review/returns')
+  await page.goto('/positions/returns')
   await page.getByLabel('选择收益周期', { exact: true }).selectOption('THIS_MONTH')
+  const assetsNav = page.getByRole('navigation', { name: '资产视图' })
+  const calendarLink = assetsNav.getByRole('link', { name: '资金日历' })
+  const { x, width } = (await calendarLink.boundingBox())!
+  expect(x + width).toBeLessThanOrEqual(390)
   const metrics = page.getByLabel('本月收益摘要', { exact: true })
   await expect(metrics).toBeVisible()
   expect((await metrics.boundingBox())!.y).toBeLessThan(600)
-  await page.locator('#history-calendar > summary').click()
   const calendar = page.getByLabel('收益日历', { exact: true })
   for (const theme of ['light', 'dark']) {
     await page.evaluate((value) => document.documentElement.dataset.theme = value, theme)
@@ -136,7 +139,7 @@ test('手机收益历史：紧凑周期、日历约数不重叠且可查看精�
   await expect(day).toBeFocused()
   await page.getByLabel('选择收益周期', { exact: true }).selectOption('CUSTOM')
   await expect(page.getByLabel('开始日期', { exact: true })).toBeVisible()
-  await page.goto('/review/returns?month=2026-09')
+  await page.goto('/positions/returns?month=2026-09')
   await expect(page.getByLabel('选择收益周期', { exact: true })).toHaveValue('MONTH')
   await page.getByLabel('选择收益周期', { exact: true }).selectOption('CUSTOM')
   await expect(page.getByLabel('开始日期', { exact: true })).toHaveValue('2026-09-01')
