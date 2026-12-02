@@ -14,6 +14,15 @@ export interface CalibrationSummary {
   biasPct: number
 }
 
+export const MIN_FUND_CALIBRATION_DAYS = 5
+
+export function calibrationSamplesForConfidence<T extends { sampleAsOf: Date | null }>(rows: T[]): T[] {
+  const verified = rows.filter((row) => row.sampleAsOf != null)
+  if (verified.length >= MIN_FUND_CALIBRATION_DAYS) return verified
+  const legacy = rows.filter((row) => row.sampleAsOf == null)
+  return legacy.length >= MIN_FUND_CALIBRATION_DAYS ? legacy : verified
+}
+
 const dayKey = (d: Date | string): string => {
   const x = typeof d === 'string' ? new Date(d) : d
   return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
@@ -63,7 +72,7 @@ export interface CalibratedConfidence {
 export function calibratedConfidencePct(
   coveragePct: number,
   summary: CalibrationSummary,
-  minDays = 5,
+  minDays = MIN_FUND_CALIBRATION_DAYS,
 ): CalibratedConfidence {
   if (summary.days < minDays) {
     return { confidencePct: coveragePct, calibrated: false, decay: 1 }

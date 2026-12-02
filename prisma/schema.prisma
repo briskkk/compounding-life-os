@@ -711,9 +711,13 @@ model FundEstimate {
   estimatedNav   Decimal // 估算净值
   confidence     Float // 置信度 0-1（前十大持仓覆盖率）
   detail         String? // 贡献分解 JSON
+  marketAsOf     DateTime? // 估值依据的市场时点，旧记录可能缺失
+  baseNavDate    DateTime? // 基准正式净值日（UTC 日期键）
+  closeSample    Boolean  @default(false) // 独立采集的收盘校准样本
   createdAt      DateTime @default(now())
 
   @@index([symbol, createdAt])
+  @@unique([symbol, marketAsOf, closeSample])
 }
 
 // 估值校准：每日估算涨幅 vs 官方净值涨幅的误差记录
@@ -724,6 +728,7 @@ model FundCalibration {
   estReturn      Float // 当日最后一条估算涨幅（小数）
   officialReturn Float // 官方净值当日涨幅（小数）
   error          Float // estReturn − officialReturn
+  sampleAsOf     DateTime? // 可验证的收盘样本时点，旧校准没有
   createdAt      DateTime @default(now())
 
   @@unique([symbol, date])

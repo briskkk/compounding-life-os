@@ -69,5 +69,7 @@ describe('腾讯批量报价解析', () => {
     expect(parseTencentTradingDate('x~'.repeat(30) + '20260803142016~')).toBe('2026-08-03')
     expect(parseTencentTradingDate('x~'.repeat(30) + '2026-07-31 16:00:01~')).toBe('2026-07-31')
     expect(parseTencentTradingDate('x~'.repeat(30) + 'unknown~')).toBeNull()
+    const payload = ['1', '名称', '600519', '100', '99', ...new Array<string>(25).fill(''), '20260803150000'].join('~')
+    expect(parseQuotePayload(`v_sh600519="${payload}";`).get('sh600519')?.exchangeTime).toBe('20260803150000')
   })
 })

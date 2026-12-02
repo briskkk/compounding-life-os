@@ -93,8 +93,11 @@ export async function fundProfile(symbol: string): Promise<FundProfile> {
   const alloc = parseEquityRatio(allocJson)
   const etfCode = holdingsJson.Datas?.ETFCODE && holdingsJson.Datas.ETFCODE !== 'None' ? holdingsJson.Datas.ETFCODE : null
   const etfName = holdingsJson.Datas?.ETFSHORTNAME && holdingsJson.Datas.ETFSHORTNAME !== 'None' ? holdingsJson.Datas.ETFSHORTNAME : null
-  // 权益仓位：股票型取股票仓位，联接基金取基金仓位（目标ETF占比）
-  const weightPct = alloc?.equityRatioPct ?? alloc?.fundRatioPct ?? null
+  // 联接模型以目标 ETF 为驱动，其基金仓位优先于直接持股仓位。
+  const fundWeight = alloc?.fundRatioPct
+  const weightPct = etfCode && fundWeight != null && fundWeight > 0 && fundWeight <= 100
+    ? fundWeight
+    : alloc?.equityRatioPct ?? fundWeight ?? null
   if ((holdings.length === 0 && !etfCode) || weightPct == null) throw new Error(`基金持仓画像不可用：${symbol}`)
   const profile: FundProfile = { holdings, equityRatioPct: weightPct, reportDate: alloc?.reportDate ?? '', etfCode, etfName }
   profileCache.set(symbol, { at: Date.now(), profile })

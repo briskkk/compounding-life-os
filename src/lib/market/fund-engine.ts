@@ -1,8 +1,7 @@
 // 基金盘中估值编排：持仓画像 + 个股/指数实时行情 → 内部估值（不经过 index.ts，避免循环依赖）
 import { estimateFund, estimateLinkedFund, estimateMinuteSeries, type InternalEstimate } from '@/lib/engine/fund-estimate'
-import { buildCalibration, summarizeCalibration, type CalibrationPoint, type CalibrationSummary } from '@/lib/engine/fund-calibrate'
-import { calibratedConfidencePct } from '@/lib/engine/fund-calibrate'
-import { fundProfile, latestNav, fetchNavSeries, cnDayKey, type FundProfile } from './fund-holdings'
+import { calibrationSamplesForConfidence, calibratedConfidencePct, summarizeCalibration } from '@/lib/engine/fund-calibrate'
+import { fundProfile, latestNav, fetchNavSeries, cnDayKey } from './fund-holdings'
 import { tencentProvider, tencentQuoteMany } from './tencent'
 import { sinaProvider } from './sina'
 import { intradaySeries, tencentMinuteSeries, type IntradayPoint } from './intraday'
@@ -76,18 +75,19 @@ const estimateCache = new Map<string, { at: number; result: FundEstimateResult }
 const ESTIMATE_TTL = 60_000 // 60s（与采集节奏一致）
 
 // 残差代理指数：按基金净值历史与候选指数相关性自动选择（24h 缓存）
-const residualIndexCache = new Map<string, { at: number; code: string }>()
+const residualIndexCache = new Map<string, { at: number; beforeDay: string; code: string }>()
 const RESIDUAL_TTL = 24 * 3600_000
 
-export async function residualIndexFor(symbol: string): Promise<string> {
+export async function residualIndexFor(symbol: string, beforeDay = cnDayKey(new Date())): Promise<string> {
   const cached = residualIndexCache.get(symbol)
-  if (cached && Date.now() - cached.at < RESIDUAL_TTL) return cached.code
+  if (cached?.beforeDay === beforeDay && Date.now() - cached.at < RESIDUAL_TTL) return cached.code
   let code = INDEX_SYMBOL
   try {
     const navSeries = await fetchNavSeries(symbol)
     const navReturns = navSeries
-      .slice(-61)
       .map((p) => ({ date: cnDayKey(new Date(p.x)), ret: (p.equityReturn ?? 0) / 100 }))
+      .filter((point) => point.date < beforeDay)
+      .slice(-61)
     const indexReturnsByCode = new Map<string, { date: string; ret: number }[]>()
     await Promise.all(
       CANDIDATE_INDICES.map(async (c) => {
@@ -103,7 +103,7 @@ export async function residualIndexFor(symbol: string): Promise<string> {
   } catch {
     /* 回落默认指数 */
   }
-  residualIndexCache.set(symbol, { at: Date.now(), code })
+  residualIndexCache.set(symbol, { at: Date.now(), beforeDay, code })
   return code
 }
 
@@ -215,7 +215,7 @@ async function calibratedConfidence(symbol: string, coveragePct: number): Promis
       orderBy: { date: 'asc' },
     })
     if (rows.length === 0) return coveragePct
-    const points = rows.map((r) => ({
+    const points = calibrationSamplesForConfidence(rows).map((r) => ({
       date: r.date.toISOString().slice(0, 10),
       estReturn: r.estReturn,
       officialReturn: r.officialReturn,
@@ -227,10 +227,21 @@ async function calibratedConfidence(symbol: string, coveragePct: number): Promis
   }
 }
 
-/** 分钟级估值序列：重仓股（A 股分钟线）+ 沪深300 分钟线合成；
+interface FundMinuteEstimate {
+  points: IntradayPoint[]
+  prevClose: number | null
+  baseNavDate: Date | null
+  confidencePct: number | null
+}
+
+/** 分钟级估值序列：重仓股（A 股分钟线）+ 残差指数分钟线合成；
  *  低置信与 QDII 指数驱动基金不产出（避免把不可靠/海外隔夜口径画进当日曲线） */
-export async function fundEstimateMinuteSeries(symbol: string): Promise<{ points: IntradayPoint[]; prevClose: number | null; profile: FundProfile | null }> {
-  const empty = { points: [], prevClose: null, profile: null }
+export async function fundEstimateMinuteSeries(symbol: string, now = new Date()): Promise<FundMinuteEstimate> {
+  const empty = { points: [], prevClose: null, baseNavDate: null, confidencePct: null }
+  const day = cnDayKey(now)
+  const currentPoints = (points: IntradayPoint[]) => points.filter((point) => (
+    Number.isFinite(point.t) && point.t <= now.getTime() && cnDayKey(new Date(point.t)) === day
+  ))
   try {
     // 置信度护栏：内部模型低于置信度下限时不产出分钟序列（回落到官方净值口径）
     const est = await fundEstimate(symbol)
@@ -238,75 +249,48 @@ export async function fundEstimateMinuteSeries(symbol: string): Promise<{ points
     if (QDII_INDEX_MAP[symbol] != null) return empty // 海外指数无 A 股分钟线，白天不画分时
 
     const [profile, nav] = await Promise.all([fundProfile(symbol), latestNav(symbol)])
+    if (cnDayKey(nav.date) >= day) return empty
+    const basis = {
+      prevClose: nav.nav,
+      baseNavDate: new Date(`${cnDayKey(nav.date)}T00:00:00Z`),
+      confidencePct: est?.estimate.confidencePct ?? null,
+    }
 
     // 联接基金：目标 ETF 分钟线 × 仓位
     if (profile.etfCode) {
       const etfSeries = await intradaySeries(profile.etfCode)
-      if (!etfSeries || etfSeries.points.length === 0) return empty
+      if (!etfSeries?.prevClose || etfSeries.prevClose <= 0) return empty
       const weight = profile.equityRatioPct / 100
-      const etfPrevClose = etfSeries.prevClose ?? etfSeries.points[0].price
-      const points = etfSeries.points.map((p) => ({
+      const etfPrevClose = etfSeries.prevClose
+      const points = currentPoints(etfSeries.points).map((p) => ({
         t: p.t,
         price: nav.nav * (1 + (p.price / etfPrevClose - 1) * weight),
       }))
-      return { points, prevClose: nav.nav, profile }
+      return { points, ...basis }
     }
 
     const residIndex = await residualIndexFor(symbol)
     const indexSeries = await tencentMinuteSeries(residIndex)
-    if (!indexSeries || indexSeries.points.length === 0) return empty
-    const indexPrevClose = indexSeries.prevClose ?? indexSeries.points[0].price
+    if (!indexSeries?.prevClose || indexSeries.prevClose <= 0) return empty
+    const indexPoints = currentPoints(indexSeries.points)
+    if (indexPoints.length === 0) return empty
 
     const stockSeries = new Map<string, { points: IntradayPoint[]; prevClose: number | null }>()
     await Promise.all(
       profile.holdings.map(async (h) => {
         const s = await intradaySeries(h.code)
-        if (s && s.points.length > 0) stockSeries.set(h.code, { points: s.points, prevClose: s.prevClose })
+        if (!s?.prevClose || s.prevClose <= 0) return
+        const points = currentPoints(s.points)
+        if (points.length > 0) stockSeries.set(h.code, { points, prevClose: s.prevClose })
       }),
     )
 
-    const points = estimateMinuteSeries(profile.holdings, profile.equityRatioPct, nav.nav, stockSeries, indexSeries, indexPrevClose)
-    return { points, prevClose: nav.nav, profile }
+    const points = estimateMinuteSeries(profile.holdings, profile.equityRatioPct, nav.nav, stockSeries, {
+      points: indexPoints,
+      prevClose: indexSeries.prevClose,
+    }, indexSeries.prevClose)
+    return { points, ...basis }
   } catch {
     return empty
-  }
-}
-
-export interface FundCalibrationResult {
-  points: CalibrationPoint[]
-  summary: CalibrationSummary
-}
-
-/** 校准：近 N 天每日最后一条估算 vs 官方净值涨幅，误差落库并返回统计 */
-export async function calibrateFund(symbol: string, days = 30): Promise<FundCalibrationResult | null> {
-  try {
-    const navSeries = await fetchNavSeries(symbol)
-    const officials = navSeries.map((p) => ({ date: new Date(p.x), officialReturn: (p.equityReturn ?? 0) / 100 }))
-    const since = new Date(Date.now() - days * 86400000)
-    const rows = await prisma.fundEstimate.findMany({
-      where: { symbol, createdAt: { gte: since } },
-      orderBy: { createdAt: 'asc' },
-    })
-    // 每日最后一条估算
-    const byDay = new Map<string, number>()
-    for (const r of rows) {
-      const k = `${r.createdAt.getFullYear()}-${String(r.createdAt.getMonth() + 1).padStart(2, '0')}-${String(r.createdAt.getDate()).padStart(2, '0')}`
-      byDay.set(k, r.estimateReturn)
-    }
-    const estimates = [...byDay.entries()].map(([date, estReturn]) => ({ date, estReturn }))
-    const points = buildCalibration(estimates, officials)
-    const summary = summarizeCalibration(points)
-
-    // 幂等落库
-    for (const p of points) {
-      await prisma.fundCalibration.upsert({
-        where: { symbol_date: { symbol, date: new Date(`${p.date}T00:00:00Z`) } },
-        create: { symbol, date: new Date(`${p.date}T00:00:00Z`), estReturn: p.estReturn, officialReturn: p.officialReturn, error: p.error },
-        update: { estReturn: p.estReturn, officialReturn: p.officialReturn, error: p.error },
-      })
-    }
-    return { points, summary }
-  } catch {
-    return null
   }
 }

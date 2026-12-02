@@ -42,23 +42,30 @@ async function resolveUsExchangeCode(code: string): Promise<string | null> {
   }
 }
 
+interface TencentBatchQuote {
+  price: number
+  prevClose: number
+  changePct: number
+  exchangeTime: string | null
+}
+
 /** 解析腾讯批量报价报文（v_code="..." 段），纯函数可测试 */
-export function parseQuotePayload(text: string): Map<string, { price: number; prevClose: number; changePct: number }> {
-  const map = new Map<string, { price: number; prevClose: number; changePct: number }>()
+export function parseQuotePayload(text: string): Map<string, TencentBatchQuote> {
+  const map = new Map<string, TencentBatchQuote>()
   for (const m of text.matchAll(/v_([a-zA-Z0-9.]+)="([^"]*)"/g)) {
     const f = m[2].split('~')
     const price = Number(f[3])
     const prevClose = Number(f[4])
     if (Number.isFinite(price) && price > 0 && Number.isFinite(prevClose) && prevClose > 0) {
-      map.set(m[1].toLowerCase(), { price, prevClose, changePct: price / prevClose - 1 })
+      map.set(m[1].toLowerCase(), { price, prevClose, changePct: price / prevClose - 1, exchangeTime: f[30]?.trim() || null })
     }
   }
   return map
 }
 
 /** 批量报价（一次请求，避免逐代码并发触发限流） */
-export async function tencentQuoteMany(codes: string[]): Promise<Map<string, { price: number; prevClose: number; changePct: number }>> {
-  const out = new Map<string, { price: number; prevClose: number; changePct: number }>()
+export async function tencentQuoteMany(codes: string[]): Promise<Map<string, TencentBatchQuote>> {
+  const out = new Map<string, TencentBatchQuote>()
   for (let i = 0; i < codes.length; i += 40) {
     const chunk = codes.slice(i, i + 40)
     const text = await fetchText(`https://qt.gtimg.cn/q=${chunk.join(',')}`)
