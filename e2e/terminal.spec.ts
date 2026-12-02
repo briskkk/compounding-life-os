@@ -125,10 +125,20 @@ test('持仓页：组合配置与明细表', async ({ page }) => {
   await expect(detail).toBeVisible()
   await table.getByRole('button', { name: '按当日盈亏排序' }).click()
   await expect(table.getByRole('columnheader', { name: '按当日盈亏排序' })).toHaveAttribute('aria-sort', 'descending')
+  const amounts = await table.locator('tbody [data-label="当日盈亏"]').allTextContents()
+  const display = page.getByRole('group', { name: '分组展示方式' })
+  await display.getByRole('button', { name: '盈亏条形图' }).click()
+  await expect(display.getByRole('button', { name: '盈亏条形图' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(heatmap).toHaveCount(0)
+  await expect(table.locator('tbody [data-label="当日盈亏"]')).toHaveText(amounts)
+  await expect(table.getByRole('columnheader', { name: '按当日盈亏排序' })).toHaveAttribute('aria-sort', 'descending')
+  await expect(detail).toBeVisible()
   for (const width of [560, 800, 1280, 1600]) {
     await page.setViewportSize({ width, height: 900 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
+  await display.getByRole('button', { name: '热力图', exact: true }).click()
+  await expect(tile).toHaveAttribute('aria-expanded', 'true')
 })
 
 test('看盘页：首屏是今日工作台', async ({ page }) => {

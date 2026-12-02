@@ -16,7 +16,7 @@ last_verified: 2026-11-30
 | 持仓 | `src/app/positions/page.tsx` | `loadEngineState`；持仓按组合分组筛选，同步展示摘要与市值、权重、成本、未实现盈亏明细；结构视图共享配置目标口径，只整理当前可投资持仓的组合归属，链接至看盘所选分组 |
 | 资产详情 | `src/app/positions/[assetId]/page.tsx` | 价格/净值历史、持仓概览、近 30 日区间内的交易日收益明细（默认 5 行）、流水（默认 5 行）与带账本锁的安全编辑/删除 |
 | 看盘 | `src/app/watch/page.tsx` | `loadWatchData` 装配最新组合盈亏、盘中曲线、组合热力图和估值表。`date` 深链查询历史组合盈亏、分组及估值。排序与筛选状态走 `sort`/`q`/`portfolio`/`excl` 深链，`group` 选中指定组合。最新视图中点表格行可叠加标的分时盈亏 |
-| 周期复盘 | `src/app/review/page.tsx` | `getReviewPageData`；周/月/季及历史自然月的结果、分组收益热力图、收益分布、对账与在途、交易回顾和结构化用户笔记；当前步骤走 `step` 深链，所选周期身份与对账/估值/在途证据由常驻上下文条在四步之间保持可见 |
+| 周期复盘 | `src/app/review/page.tsx` | `getReviewPageData`；按日、周、月、季显示结果、分组热力图与标的贡献、收益分布、对账与在途、交易回顾和结构化用户笔记；当前步骤走 `step` 深链，所选周期身份与对账/估值/在途证据由常驻上下文条在四步之间保持可见 |
 | 收益历史 | `src/app/positions/returns/page.tsx` | `getGroupPerformance` + `loadBenchmarks`；全部可投资资产或指定组合，预设/自定义区间、四基准对比、收益率/金额/资产曲线和日/月/年收益日历 |
 | 分组复盘 | `src/app/review/groups/page.tsx` | 周期 → 组合对比 → 单组详情；同区间按金额、TWR、回撤排序，当前成员的账本日序列供对比与详情复用，与收益历史共享组合和月份 |
 | 配置目标 | `src/app/allocation/page.tsx` | 展示当前组合分组和目标权重，用可投资资产计算偏离 |

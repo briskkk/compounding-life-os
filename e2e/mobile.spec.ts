@@ -77,6 +77,13 @@ test('手机看盘：当日盈亏列表、筛选及常用导航', async ({ page 
     await expectContained(page, page.getByRole('table', { name: '组合明细', exact: true }).locator('td'))
   }
   const groups = page.getByRole('table', { name: '组合明细', exact: true })
+  const display = page.getByRole('group', { name: '分组展示方式' })
+  await display.getByRole('button', { name: '盈亏条形图' }).click()
+  for (const width of PHONE_WIDTHS) {
+    await page.setViewportSize({ width, height: 844 })
+    await expectContained(page, groups.locator('tbody td'))
+  }
+  await expect(groups.getByRole('button', { name: '按当日盈亏排序' })).toBeVisible()
   await groups.getByRole('button', { name: '未分组', exact: true }).click()
   await expectContained(page, page.getByRole('table', { name: '当日持仓贡献', exact: true }).locator('td'))
   expect(await page.locator('.strategy-table-scroll').evaluateAll((elements) => elements.every((element) => getComputedStyle(element).maxHeight === 'none'))).toBe(true)

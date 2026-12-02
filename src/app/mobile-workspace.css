@@ -158,13 +158,16 @@
   .terminal-main .strategy-table thead, .terminal-main .strategy-table tbody { display: block; position: static; }
   .strategy-table thead tr { display: flex; gap: 12px; }
   .strategy-table thead th { display: none; padding: 0; box-shadow: none; }
-  .strategy-table:not(.strategy-holdings) thead th:nth-child(2),
-  .strategy-table:not(.strategy-holdings) thead th:nth-child(4) { display: block; }
+  .strategy-table thead th[data-strategy-sort] { display: block; }
   .strategy-table thead button { min-height: 44px; padding-inline: 8px; }
   .strategy-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; padding-block: 12px; border-bottom: 1px solid var(--color-line); }
   .strategy-table tbody th { grid-column: 1 / -1; }
   .strategy-table tbody th :is(button, a) { display: inline-flex; align-items: center; min-height: 44px; }
   .terminal-main .strategy-table tbody :is(th, td) { width: auto; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
   .strategy-table td::before { content: attr(data-label); display: block; margin-bottom: 3px; color: var(--color-ink-dim); font-size: 12px; font-weight: 400; }
+  .strategy-summary-table .strategy-pnl-graphic { grid-column: 1 / -1; min-width: 0; }
+  .strategy-summary-table .strategy-pnl-graphic::before { content: none; }
+  .strategy-summary-table tfoot { display: none; }
+  .strategy-display-switch button { min-height: 38px; }
   .strategy-actions > :is(a, button) { display: inline-flex; align-items: center; min-height: 44px; }
 }
