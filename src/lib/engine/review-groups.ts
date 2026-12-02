@@ -37,7 +37,8 @@ export function reviewGroupHeatmap(
   const tiles = [...members].flatMap(([name, group]) => {
     const result = performanceBetween(combineAssetPerformanceSeries(group), startDate, endDate)
     const value = roundMoney(Math.max(result.baseNetWorth ?? 0, result.endNetWorth ?? 0))
-    if (!(value > 0)) return []
+    // 期内完全清仓时，零面积的组合仍可有需要展示的区间盈亏。
+    if (!(value > 0) && Math.abs(result.amount ?? 0) < 0.005) return []
     const status = result.curve.at(-1)?.valuationStatus
     return [{
       name,

@@ -49,7 +49,7 @@ test('组合复盘：归因切换、周期深链与草稿保存', async ({ page 
   const heatmap = attribution.getByRole('group', { name: '分组收益热力图' })
   await expect(heatmap).toBeVisible()
   await expect(heatmap).toContainText('指数与消费')
-  await expect(attribution.getByText('面积为持仓占比')).toBeVisible()
+  await expect(attribution.getByText('面积取组合期初、期末较大的市值')).toBeVisible()
 
   // 行为步只保留交易回顾，区间与年化换手率不共用一个名字
   await workflow.getByRole('button', { name: /3 · 行为/ }).click()
@@ -84,6 +84,58 @@ test('组合复盘：归因切换、周期深链与草稿保存', async ({ page 
   await expect(downgrade.getByTestId('confirm-impacts')).toContainText('审计记录保留')
   await page.getByTestId('confirm-accept').click()
   await expect(page.getByTestId('write-flash')).toContainText('草稿已保存')
+})
+
+test('周期复盘标的归因可按分组下钻，使用所选周期的收益和估值证据', async ({ page }) => {
+  const period = 'period=THIS_MONTH&month=2025-01'
+  await page.goto(`/review?${period}&step=attribution`)
+  const heatmap = page.getByRole('group', { name: '分组收益热力图' })
+  const tile = heatmap.getByRole('button', { name: /^指数与消费，/ })
+  const detail = page.getByRole('region', { name: '标的贡献', exact: true })
+  const scope = detail.getByRole('combobox', { name: '按组合筛选标的' })
+  const etf = detail.getByRole('row', { name: /沪深300ETF/ })
+  await expect(scope).toHaveValue('')
+  await expect(detail.getByRole('link', { name: '人民币现金' })).toBeVisible()
+  await expect(detail.getByRole('link', { name: '贵州茅台' })).toHaveCount(0)
+
+  const response = await page.request.get(`/api/reviews/current?${period}`)
+  expect(response.ok()).toBe(true)
+  const data = await response.json() as { result: { assets: { code: string; amount: number; hasReturnObservation: boolean }[] } }
+  const expected = data.result.assets.find(({ code }) => code === '510300')
+  expect(expected?.hasReturnObservation).toBe(true)
+  const amount = expected!.amount
+  const sign = amount > 0 ? '+' : amount < 0 ? '-' : ''
+  await expect(etf.getByRole('cell').first()).toHaveText(`${sign}¥${Math.abs(amount).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
+  await expect(etf.getByRole('link')).toHaveAttribute('href', /^\/positions\/[^/]+$/)
+
+  await tile.focus()
+  await page.keyboard.press('Enter')
+  await expect(tile).toHaveAttribute('aria-pressed', 'true')
+  await expect(detail.getByRole('heading', { name: '标的贡献' })).toBeFocused()
+  await expect(scope).toHaveValue('指数与消费')
+  await expect(detail.getByRole('link', { name: '沪深300ETF' })).toBeVisible()
+  await expect(detail.getByRole('link', { name: '易方达消费行业' })).toBeVisible()
+  await expect(detail.getByRole('link', { name: '人民币现金' })).toHaveCount(0)
+  const display = page.getByRole('group', { name: '分组展示方式' })
+  await display.getByRole('button', { name: '盈亏条形图' }).click()
+  await expect(heatmap).toHaveCount(0)
+  const ledger = page.getByRole('table', { name: '组合明细' })
+  await expect(ledger.getByRole('columnheader', { name: '按区间盈亏排序' })).toBeVisible()
+  await expect(ledger.getByRole('button', { name: '指数与消费', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(scope).toHaveValue('指数与消费')
+  await ledger.getByRole('button', { name: '未分组', exact: true }).click()
+  await expect(scope).toHaveValue('未分组')
+  await expect(detail.getByRole('link', { name: '沪深300ETF' })).toHaveCount(0)
+  await display.getByRole('button', { name: '热力图', exact: true }).click()
+  await expect(heatmap.getByRole('button', { name: /^未分组，/ })).toHaveAttribute('aria-pressed', 'true')
+  await scope.selectOption('')
+  await expect(tile).toHaveAttribute('aria-pressed', 'false')
+  await expect(detail.getByRole('link', { name: '人民币现金' })).toBeVisible()
+  expect(new URL(page.url()).searchParams.get('month')).toBe('2025-01')
+
+  await page.goto('/review?period=THIS_DAY&date=2025-01-19&step=attribution')
+  await expect(etf).toContainText('休市')
+  await expect(etf.getByRole('cell')).toHaveText(['—', '—'])
 })
 
 test('组合复盘：按日查看并在历史日之间切换', async ({ page }) => {

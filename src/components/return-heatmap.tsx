@@ -44,14 +44,15 @@ export function tileGroups<T extends { value: number }>(groups: T[], rect: Recta
   return [...tileGroups(groups.slice(0, split), first), ...tileGroups(groups.slice(split), second)]
 }
 
-function signedPct(value: number | null) {
+export function signedPct(value: number | null) {
   if (value == null) return '—'
   const pct = Number((value * 100).toFixed(2))
-  return `${pct > 0 ? '+' : ''}${pct.toFixed(2)}%`
+  const sign = pct > 0 ? '+' : pct < 0 ? '−' : ''
+  return `${sign}${Math.abs(pct).toFixed(2)}%`
 }
 
-function signedAmount(value: number | null) {
-  return value == null ? '—' : fmtCNY(value, { sign: value !== 0 })
+export function signedAmount(value: number | null) {
+  return value == null ? '—' : fmtCNY(value, { sign: value !== 0 }).replace(/^-/, '−')
 }
 
 export function heatmapNotes(group: Pick<ReturnHeatmapGroup, 'partial' | 'pnl' | 'estimated' | 'simulated'>, pendingNote = '当日数据待补') {
@@ -67,6 +68,7 @@ export function ReturnHeatmap({
   selected,
   onSelect,
   controlsId,
+  selectionMode = 'disclosure',
   label = '组合热力图',
   areaLabel = '面积为持仓占比',
   amountLabel = '当日盈亏',
@@ -78,6 +80,7 @@ export function ReturnHeatmap({
   selected?: string
   onSelect?: (name: string) => void
   controlsId?: string
+  selectionMode?: 'disclosure' | 'filter'
   label?: string
   areaLabel?: string
   amountLabel?: string
@@ -95,6 +98,8 @@ export function ReturnHeatmap({
           const { name, pct } = group
           const intensity = pct == null || pct === 0 ? 0 : Math.min(45, 12 + Math.abs(pct) / 0.05 * 33)
           const notes = heatmapNotes(group, pendingNote)
+          const rate = signedPct(pct)
+          const amount = signedAmount(group.pnl)
           const tile = {
             className: `strategy-tile is-${toneOf(pct)}`,
             style: {
@@ -104,21 +109,31 @@ export function ReturnHeatmap({
               height: `${rect.height / bounds.height * 100}%`,
               '--heat-strength': `${intensity}%`,
             } as CSSProperties,
-            'aria-label': [name, `占比 ${fmtPct(group.weight)}`, `${amountLabel} ${signedAmount(group.pnl)}`, `${pctLabel} ${signedPct(pct)}`, notes].filter(Boolean).join('，'),
-            title: [name, fmtPct(group.weight), signedAmount(group.pnl), signedPct(pct), notes].filter(Boolean).join(' · '),
+            'aria-label': [name, `占比 ${fmtPct(group.weight)}`, `${amountLabel} ${amount}`, `${pctLabel} ${rate}`, notes].filter(Boolean).join('，'),
+            title: [name, fmtPct(group.weight), amount, rate, notes].filter(Boolean).join(' · '),
           }
           const content = (
             <span className="strategy-tile-body">
               <span className="strategy-tile-name">{name}</span>
-              <span className="strategy-tile-return num">{signedPct(pct)}</span>
-              <span className="strategy-tile-extra num">{fmtPct(group.weight)}<span>{signedAmount(group.pnl)}</span></span>
+              <span className="strategy-tile-return">
+                {pct == null ? rate : <>{rate.slice(0, -1)}<span className="strategy-tile-unit">%</span></>}
+              </span>
+              <span className="strategy-tile-extra">{fmtPct(group.weight)}<span>{amount}</span></span>
             </span>
           )
           if (!onSelect) {
             return <div key={name} {...tile}>{content}</div>
           }
           return (
-            <button key={name} type="button" {...tile} aria-expanded={selected === name} aria-controls={controlsId} onClick={() => onSelect(name)}>
+            <button
+              key={name}
+              type="button"
+              {...tile}
+              aria-expanded={selectionMode === 'disclosure' ? selected === name : undefined}
+              aria-pressed={selectionMode === 'filter' ? selected === name : undefined}
+              aria-controls={controlsId}
+              onClick={() => onSelect(name)}
+            >
               {content}
             </button>
           )

@@ -6,7 +6,7 @@ import { useNavigateAfterWrite } from '@/lib/write-navigation'
 import { useMemo, useState, useTransition } from 'react'
 import { savePortfolioReview } from '@/lib/actions'
 import type { ReviewPageData } from '@/lib/review-data'
-import { ReturnHeatmap } from '@/components/return-heatmap'
+import { ReviewContribution } from '@/components/review-contribution'
 import { cx, fmtCNY, fmtDateTime, fmtPct, toneOf } from '@/lib/format'
 import {
   REVIEW_PERIODS,
@@ -361,16 +361,7 @@ export function ReviewClient({ data, initialStep }: { data: ReviewPageData; init
       </section>
 
       <section id="attribution-contribution" className="section-panel review-section" hidden={step !== 'attribution' || attributionView !== 'contribution'}>
-        <div className="review-section-heading">
-          <div><span>2.1</span><h2 title="面积为期初或期末较大的市值，颜色为该组合区间 TWR。分组与收益率和看盘热力图、分组收益历史相同，不另算一套收益。">分组收益热力图</h2></div>
-        </div>
-        <ReturnHeatmap
-          groups={data.groupHeatmap}
-          label="分组收益热力图"
-          amountLabel="区间收益"
-          pctLabel="区间 TWR"
-          pendingNote="区间数据待补"
-        />
+        <ReviewContribution groupHeatmap={data.groupHeatmap} assets={result.assets} strategyByAsset={data.strategyByAsset} />
       </section>
 
       <section id="attribution-evidence" className="section-panel review-section" hidden={step !== 'attribution' || attributionView !== 'evidence'}>

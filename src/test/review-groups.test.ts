@@ -92,4 +92,17 @@ describe('周期复盘分组热力图', () => {
     expect(tiles.find((tile) => tile.name === '待净值')).toMatchObject({ partial: true, estimated: false })
     expect(tiles.find((tile) => tile.name === '盘中')).toMatchObject({ partial: false, estimated: true, simulated: false })
   })
+
+  it('区间两端无仓位时仍保留期内已实现的组合盈亏，面积为零', () => {
+    const groups = reviewGroupHeatmap([{
+      cls: 'STOCK',
+      strategyGroup: '期内清仓',
+      series: [
+        point('2026-07-31', 0, 0),
+        point('2026-08-01', 100, 100),
+        point('2026-08-02', 0, -20),
+      ],
+    }], '2026-08-01', '2026-08-02')
+    expect(groups).toEqual([expect.objectContaining({ name: '期内清仓', value: 0, weight: 0, pnl: 20 })])
+  })
 })

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { niceTicks } from '@/lib/engine/axis-ticks'
+import { niceTicks, symmetricMoneyTicks } from '@/lib/engine/axis-ticks'
+
+describe('symmetricMoneyTicks', () => {
+  it('在零两侧沿用同一尺度并覆盖最大盈亏', () => {
+    expect(symmetricMoneyTicks(5918.2)).toEqual([-6000, -4000, -2000, 0, 2000, 4000, 6000])
+    expect(symmetricMoneyTicks(0.01)).toEqual([-0.03, -0.02, -0.01, 0, 0.01, 0.02, 0.03])
+    expect(symmetricMoneyTicks(0)).toEqual([])
+  })
+})
 
 describe('niceTicks', () => {
   it('窄盈亏区间生成 3–5 个不重名刻度', () => {

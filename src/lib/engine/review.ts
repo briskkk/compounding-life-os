@@ -10,6 +10,7 @@ import { dateKeyAt } from './watch-market'
 import type { AssetPerformancePoint } from './asset-performance'
 import type { AssetClass, AssetStyle } from './types'
 import { foldTransactions, pendingFundPurchasesAt, pendingSettlementsAt, type LedgerTx } from './ledger'
+import type { ValuationStatus } from './valuation-status'
 
 export type ReviewPeriod = 'THIS_DAY' | 'THIS_WEEK' | 'THIS_MONTH' | 'THIS_QUARTER'
 
@@ -112,6 +113,8 @@ export interface ReviewContribution {
   amount: number
   contributionPct: number | null
   returnPct: number | null
+  hasReturnObservation: boolean
+  valuationStatus: ValuationStatus | null
   averageWeight: number | null
   tradeCount: number
   marketAmount: number
@@ -428,8 +431,11 @@ export function buildReviewResult({
       (sum, tx) => sum + transactionFee(tx, rateAt(tx.currency ?? asset.currency, tx.occurredAt)),
       0,
     )
+    let hasReturnObservation = false
     for (const point of assetPerformance.curve) {
-      if (point.dailyAmount != null) addDaily(assetDaily, point.date, asset.assetId, point.dailyAmount)
+      if (point.dailyAmount == null) continue
+      hasReturnObservation = true
+      addDaily(assetDaily, point.date, asset.assetId, point.dailyAmount)
     }
     const startWeight = performance.baseNetWorth && performance.baseNetWorth > 0
       ? valueAt(asset.series, basisDate) / performance.baseNetWorth
@@ -445,6 +451,8 @@ export function buildReviewResult({
       amount,
       contributionPct: null,
       returnPct: assetPerformance.pct,
+      hasReturnObservation,
+      valuationStatus: assetPerformance.curve.at(-1)?.valuationStatus ?? null,
       averageWeight: startWeight != null && endWeight != null ? (startWeight + endWeight) / 2 : startWeight ?? endWeight,
       tradeCount: relevantTxs.filter((tx) => !tx.internal && (tx.type === 'BUY' || tx.type === 'SELL')).length,
       marketAmount: amount - incomeAmount - feeAmount,

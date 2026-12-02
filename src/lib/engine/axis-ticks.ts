@@ -2,6 +2,16 @@
 
 const RUNGS = [1, 2, 2.5, 5, 10] // 步长阶梯：1/2/2.5/5×10ⁿ
 
+/** 盈亏条形图共用以零为中心的人民币金额尺度。 */
+export function symmetricMoneyTicks(peak: number): number[] {
+  if (!Number.isFinite(peak) || peak <= 0) return []
+  const rawStep = Math.max(0.01, peak / 3)
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep))
+  const rung = RUNGS.find((candidate) => candidate * magnitude >= rawStep) ?? 10
+  const step = rung * magnitude
+  return [-3, -2, -1, 0, 1, 2, 3].map((index) => Number((step * index).toPrecision(12)))
+}
+
 /**
  * 为 [lo, hi] 生成 3–5 个漂亮数刻度（含 0 轴时自然覆盖 0）。
  * 步长取自 1/2/2.5/5×10ⁿ 阶梯，保证相邻刻度间距足够大，常规金额/百分比格式化后不会重名。

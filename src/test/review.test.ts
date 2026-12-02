@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildReviewResult, reconstructReviewPortfolioSeries, reviewRange, reviewRelevantAssetIds, type ReviewAssetInput } from '@/lib/engine/review'
 import type { LedgerTx } from '@/lib/engine/ledger'
+import type { ValuationStatus } from '@/lib/engine/valuation-status'
 
 const D = (value: string) => new Date(`${value}T10:00:00+08:00`)
 
@@ -8,7 +9,7 @@ function asset(
   assetId: string,
   name: string,
   cls: ReviewAssetInput['cls'],
-  values: Array<[string, number, number, 'SETTLED' | 'FLOW_ONLY']>,
+  values: Array<[string, number, number, ValuationStatus]>,
 ): ReviewAssetInput {
   return {
     assetId,
@@ -195,6 +196,31 @@ describe('组合复盘归因', () => {
     expect(result.reconciliationStatus).toBe('REVIEW')
     expect(result.classes.some((row) => String(row.key) === 'RECONCILIATION')).toBe(false)
     expect(result.sources.reduce((sum, row) => sum + row.amount, 0)).toBeCloseTo(15)
+  })
+
+  it('标的归因区分持平、尚无收益观察与部分估值', () => {
+    const result = buildReviewResult({
+      portfolioSeries: [
+        { date: '2026-07-31', netWorth: 300, contributions: 300 },
+        { date: '2026-08-01', netWorth: 305, contributions: 300 },
+      ],
+      assets: [
+        asset('flat', '持平资产', 'ETF', [['2026-07-31', 100, 100, 'SETTLED'], ['2026-08-01', 100, 100, 'SETTLED']]),
+        asset('missing', '待净值', 'FUND', [['2026-07-31', 100, 100, 'SETTLED'], ['2026-08-01', 100, 100, 'NO_UPDATE']]),
+        asset('partial', '部分估值', 'FUND', [['2026-07-31', 100, 100, 'SETTLED'], ['2026-08-01', 105, 100, 'PARTIAL']]),
+      ],
+      transactions: [],
+      startDate: '2026-08-01',
+      endDate: '2026-08-01',
+      label: '本日',
+    })
+
+    expect(result.assets).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'flat', amount: 0, hasReturnObservation: true, valuationStatus: 'SETTLED' }),
+      expect.objectContaining({ key: 'missing', amount: 0, hasReturnObservation: false, valuationStatus: 'NO_UPDATE' }),
+      expect.objectContaining({ key: 'partial', amount: 5, hasReturnObservation: true, valuationStatus: 'PARTIAL' }),
+    ]))
+    expect(result.attributedAmount + result.reconciliationAmount).toBe(result.performance.amount)
   })
 
   it('用同源标的日序列重建组合，并在赎回到账前补回在途资金', () => {
