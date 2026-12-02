@@ -7,6 +7,7 @@ import { rebuildSnapshots } from '@/lib/snapshots'
 import { recordAudit } from '@/lib/audit'
 import { scanSplitEvents } from '@/lib/services/split-discovery'
 import { activeAssetIdsFromLedger, buildMarketRefreshPlan, refreshSlotOf } from '@/lib/market/refresh-plan'
+import { calibrateFundCloseSamples, collectFundCloseSample } from '@/lib/market/fund-close-samples'
 import type { AssetInfo } from '@/lib/engine/types'
 import type { LedgerTx } from '@/lib/engine/ledger'
 
@@ -18,6 +19,7 @@ function elapsed(startedAt: number) {
 
 async function main() {
   const slot = refreshSlotOf(process.env.REFRESH_SLOT, 'full')
+  const fundSymbolsDone = new Set<string>()
   const families = await prisma.familySpace.findMany({ orderBy: { createdAt: 'asc' } })
   if (families.length === 0) throw new Error('未初始化家庭空间')
 
@@ -57,9 +59,29 @@ async function main() {
       assetClass: tx.asset.cls,
       currency: tx.asset.currency,
     }))
-    const plan = buildMarketRefreshPlan(assets, activeAssetIdsFromLedger(ledgerTxs), slot)
+    const activeAssets = activeAssetIdsFromLedger(ledgerTxs)
+    const plan = buildMarketRefreshPlan(assets, activeAssets, slot)
     const from = ledgerTxs[0]?.occurredAt ?? new Date(Date.now() - 800 * DAY)
     const actorName = `SYSTEM · ${slot}`
+
+    if (slot === 'cn-close' || slot === 'fund-nav') {
+      const funds = assets.filter((asset) => asset.cls === 'FUND' && !asset.manual
+        && activeAssets.has(asset.id) && !fundSymbolsDone.has(asset.symbol))
+      for (let i = 0; i < funds.length; i += 4) {
+        await Promise.all(funds.slice(i, i + 4).map(async (asset) => {
+          fundSymbolsDone.add(asset.symbol)
+          try {
+            const now = new Date()
+            const count = slot === 'cn-close'
+              ? Number(await collectFundCloseSample(asset.symbol, asset.name, now))
+              : await calibrateFundCloseSamples(asset.symbol, now)
+            console.log(`[基金估值 · ${slot}] ${asset.symbol} 样本 ${count}`)
+          } catch (error) {
+            console.warn(`[基金估值 · ${slot}] ${asset.symbol} ${error instanceof Error ? error.message : String(error)}`)
+          }
+        }))
+      }
+    }
 
     if (slot === 'full' && scanner) {
       const phaseAt = Date.now()

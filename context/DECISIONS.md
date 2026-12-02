@@ -20,6 +20,7 @@ last_verified: 2026-12-02
 | FIRE 纳入家庭净资产 | 退休目标纳入员工持股、房产等长期资产并扣除负债；使用综合资产手工假设，不改变可投资组合口径 | [ADR-034](../docs/adr/034-fire-includes-household-net-worth.md) |
 | 生产不伪造行情 | 默认真实 provider chain，模拟源只能显式启用 | [ADR-004](../docs/adr/004-real-market-data-only.md) |
 | 基金估算与官方净值隔离 | 官方历史进 PriceBar；盘中估算进 FundEstimate，不能覆盖官方值 | [ADR-005](../docs/adr/005-separate-fund-estimates.md) |
+| 基金校准独立采集 | A 股场次收盘样本独立于展示，按交易日与基准净值校验；累积五个新样本后替换旧评分样本 | [ADR-064](../docs/adr/064-verified-fund-close-calibration.md) |
 | TWR 与 XIRR 各司其职 | 共用外部资金流；TWR 检查正资本净值链，XIRR 保留实际时刻 | [ADR-006](../docs/adr/006-performance-semantics.md) · [ADR-060](../docs/adr/060-investment-return-reconciliation.md) |
 | Local-first，保留 PG 生产路径 | SQLite 开箱即用；PostgreSQL 独立 schema + RLS 用于正式多家庭 | [ADR-007](../docs/adr/007-local-first-database-strategy.md) |
 | 家庭作用域与审计链属于安全边界 | 业务数据按 family scope；关键动作追加审计，不绕过权限层 | [ADR-008](../docs/adr/008-family-scope-and-audit.md) |

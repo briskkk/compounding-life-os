@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { estimateFund, estimateLinkedFund, estimateMinuteSeries, type FundHolding } from '@/lib/engine/fund-estimate'
-import { parseHoldings, parseEquityRatio } from '@/lib/market/fund-holdings'
+import { fundProfile, parseHoldings, parseEquityRatio } from '@/lib/market/fund-holdings'
 import { bestFitIndex, closesToReturns, pearson } from '@/lib/engine/benchmark'
 import { CONFIDENCE_FLOOR } from '@/lib/market/fund-engine'
 import { CONFIDENCE_MIN, gztimeToIso, parseOfficialEstimate, pickEstimateChannel, type OfficialFundEstimate } from '@/lib/market/eastmoney-fund'
@@ -166,6 +166,17 @@ describe('东财基金报文解析', () => {
     expect(parseEquityRatio({ Datas: [{ FSRQ: '2026-06-30', GP: '87.19' }] })).toEqual({ equityRatioPct: 87.19, fundRatioPct: null, reportDate: '2026-06-30' })
     expect(parseEquityRatio({ Datas: [{ FSRQ: '2026-06-30', GP: '--', JJ: '93.5' }] })).toEqual({ equityRatioPct: null, fundRatioPct: 93.5, reportDate: '2026-06-30' })
     expect(parseEquityRatio({ Datas: [] })).toBeNull()
+  })
+
+  it('联接基金同时披露直接持股和基金仓位时使用后者估算目标 ETF', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('FundMNInverstPosition')
+      ? Response.json({ Datas: { ETFCODE: '159509', ETFSHORTNAME: '纳斯达克科技 ETF' } })
+      : Response.json({ Datas: [{ FSRQ: '2026-09-30', GP: '10.04', JJ: '82.35' }] })))
+    try {
+      await expect(fundProfile('017091')).resolves.toMatchObject({ etfCode: '159509', equityRatioPct: 82.35 })
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

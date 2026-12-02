@@ -13,8 +13,16 @@ export async function loadReportSnapshotMinutes(
   const fundSymbols = [...new Set(requests.filter((asset) => asset.fund).map((asset) => asset.symbol))]
   const [funds, exchange] = await Promise.all([
     fundSymbols.length ? prisma.fundEstimate.findMany({
-      where: { symbol: { in: fundSymbols }, createdAt: { gte: window.from, lt: window.to, lte: now } },
-      select: { symbol: true, createdAt: true, estimatedNav: true },
+      where: {
+        symbol: { in: fundSymbols },
+        closeSample: false,
+        createdAt: { lte: now },
+        OR: [
+          { marketAsOf: { gte: window.from, lt: window.to } },
+          { marketAsOf: null, createdAt: { gte: window.from, lt: window.to } },
+        ],
+      },
+      select: { symbol: true, createdAt: true, marketAsOf: true, estimatedNav: true },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     }) : [],
     Promise.all(requests.filter((asset) => !asset.fund).map(async (asset) =>
@@ -23,7 +31,7 @@ export async function loadReportSnapshotMinutes(
 
   const fundPoints = new Map<string, IntradayPoint[]>()
   for (const row of funds) {
-    const t = Math.floor(row.createdAt.getTime() / MINUTE) * MINUTE
+    const t = Math.floor((row.marketAsOf ?? row.createdAt).getTime() / MINUTE) * MINUTE
     const localMinute = (t / MINUTE + 8 * 60) % (24 * 60)
     if (!(localMinute >= 570 && localMinute <= 690 || localMinute >= 780 && localMinute <= 900)) continue
     const points = fundPoints.get(row.symbol) ?? []

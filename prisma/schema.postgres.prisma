@@ -717,9 +717,13 @@ model FundEstimate {
   estimatedNav   Decimal
   confidence     Float
   detail         String?
+  marketAsOf     DateTime?
+  baseNavDate    DateTime?
+  closeSample    Boolean  @default(false)
   createdAt      DateTime @default(now())
 
   @@index([symbol, createdAt])
+  @@unique([symbol, marketAsOf, closeSample])
 }
 
 model FundCalibration {
@@ -729,6 +733,7 @@ model FundCalibration {
   estReturn      Float
   officialReturn Float
   error          Float
+  sampleAsOf     DateTime?
   createdAt      DateTime @default(now())
 
   @@unique([symbol, date])
