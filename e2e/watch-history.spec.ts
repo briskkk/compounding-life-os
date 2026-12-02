@@ -1,0 +1,80 @@
+import { expect, test } from '@playwright/test'
+
+test('看盘可以前后翻交易日，历史收益与收益日历一致', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 844 })
+  await page.goto('/watch?q=ETF')
+  const dates = page.getByRole('navigation', { name: '看盘日期' })
+  const selectedDay = page.getByTestId('watch-trading-day')
+  const latest = await selectedDay.getAttribute('datetime')
+  const previous = dates.getByRole('link', { name: '上一交易日' })
+  const priorDate = (await previous.getAttribute('title'))!
+  expect(priorDate < latest!).toBe(true)
+  await expect(dates.getByRole('button', { name: '下一交易日' })).toBeDisabled()
+  await previous.focus()
+  await page.keyboard.press('Enter')
+  await expect(selectedDay).toHaveAttribute('datetime', priorDate)
+  await expect(page.getByTestId('strategy-trading-day')).toHaveAttribute('datetime', priorDate)
+  await expect(dates.getByLabel('选择看盘日期')).toHaveValue(priorDate)
+  await expect(page.getByLabel('搜索标的名称或代码')).toHaveValue('ETF')
+  await expect(page.getByLabel('手机当日估值', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '主要指数' })).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+  const result = await page.request.get(`/api/mobile/returns-calendar?month=${priorDate.slice(0, 7)}`)
+  expect(result.ok()).toBe(true)
+  const calendar = await result.json() as { days: { date: string; pnl: number | null }[] }
+  const expected = calendar.days.find(({ date }) => date === priorDate)?.pnl
+  expect(expected).not.toBeNull()
+  await expect(page.getByTestId('watch-today-pnl')).toHaveAttribute('data-amount', expected!.toFixed(2))
+
+  await page.getByLabel('手机当日估值', { exact: true }).getByRole('button', { name: /按当日盈亏/ }).click()
+  await expect(page).toHaveURL(/sort=dayPnl-desc/)
+  expect(new URL(page.url()).searchParams.get('date')).toBe(priorDate)
+
+  await dates.getByRole('link', { name: '下一交易日' }).click()
+  await expect(selectedDay).toHaveAttribute('datetime', latest!)
+  await expect(page.getByLabel('手机实时估值', { exact: true })).toBeVisible()
+  expect(new URL(page.url()).searchParams.has('date')).toBe(false)
+  await page.goBack()
+  await expect(selectedDay).toHaveAttribute('datetime', priorDate)
+  await dates.getByRole('link', { name: '回到最新' }).click()
+  await expect(selectedDay).toHaveAttribute('datetime', latest!)
+})
+
+test('看盘日期可直达当时持仓、休市日和暂无记录的日期', async ({ page }) => {
+  await page.goto('/watch')
+  const dates = page.getByRole('navigation', { name: '看盘日期' })
+  const selectedDay = page.getByTestId('watch-trading-day')
+  const dateInput = dates.getByLabel('选择看盘日期')
+  const pnl = page.getByTestId('watch-today-pnl')
+  const table = page.getByTestId('watch-valuation-table')
+  await expect(table.getByRole('link', { name: '贵州茅台' })).toBeVisible()
+
+  await dateInput.fill('2025-01-17')
+  await dates.getByRole('button', { name: '查看' }).click()
+  await expect(selectedDay).toHaveAttribute('datetime', '2025-01-17')
+  await expect(pnl).toHaveAttribute('data-amount', /^-?\d+\.\d{2}$/)
+  await expect(table.getByRole('link', { name: '沪深300ETF' })).toBeVisible()
+  await expect(table.getByRole('link', { name: '贵州茅台' })).toHaveCount(0)
+  await expect(table.getByRole('columnheader', { name: '估值价格' })).toBeVisible()
+  await page.reload()
+  await expect(selectedDay).toHaveAttribute('datetime', '2025-01-17')
+
+  await dateInput.fill('2025-01-19')
+  await dates.getByRole('button', { name: '查看' }).click()
+  await expect(selectedDay).toHaveAttribute('datetime', '2025-01-19')
+  await expect(pnl).toHaveText('—')
+  await expect(page.getByRole('region', { name: '组合当日盈亏' }).getByText('休市', { exact: true })).toBeVisible()
+  await expect(dates.getByRole('link', { name: '上一交易日' })).toHaveAttribute('title', '2025-01-17')
+
+  await page.goto('/watch?date=2024-12-01')
+  await expect(selectedDay).toHaveAttribute('datetime', '2024-12-01')
+  await expect(page.getByText('该日期暂无收益记录')).toBeVisible()
+  await expect(pnl).toHaveText('—')
+  await expect(dates.getByRole('button', { name: '上一交易日' })).toBeDisabled()
+
+  await page.goto('/watch?date=2025-02-30')
+  await expect(dates.getByRole('link', { name: '回到最新' })).toHaveCount(0)
+  await page.goto('/watch?date=2999-01-01')
+  await expect(dates.getByRole('link', { name: '回到最新' })).toHaveCount(0)
+})

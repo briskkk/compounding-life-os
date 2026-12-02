@@ -1,5 +1,6 @@
 import { dailyTradeActivities } from '@/lib/engine/daily-trades'
 import { foldTransactionsAt, positionKey, roundMoney } from '@/lib/engine/ledger'
+import type { PerformanceCurvePoint } from '@/lib/engine/period-performance'
 import { REPORT_DAY_MS, tradingDayCutoff, tradingDayStamp, tradingMarketClosed } from '@/lib/engine/trading-day'
 import { goldUsesMarketQuote } from '@/lib/market/gold'
 import type { EngineState } from '@/lib/queries'
@@ -14,9 +15,10 @@ export async function loadTradingDayPositions(
   state: EngineState,
   now: Date,
   existingInputs?: Awaited<ReturnType<typeof loadTradingDayInputs>>,
+  selectedReport?: PerformanceCurvePoint | null,
 ) {
   const inputs = existingInputs ?? await loadTradingDayInputs(state, now)
-  const report = currentTradingDayReturn(inputs)
+  const report = selectedReport === undefined ? currentTradingDayReturn(inputs) : selectedReport
   const date = report?.date ?? null
   const byPosition = new Map<string, TradingDayPositionPnl>()
   const byAsset = new Map<string, TradingDayPositionPnl>()

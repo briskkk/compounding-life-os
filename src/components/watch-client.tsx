@@ -27,12 +27,13 @@ import { SortHeader } from './sort-header'
 import { MarketIndexBoard } from './market-index-board'
 import { StrategyGroups } from './strategy-groups'
 import type { GroupDayReturn } from '@/lib/engine/strategy-groups'
-import { hasWatchDayPrice, summarizeWatchGroups, watchHoldingValue, type StaticRow, type WatchHolding } from '@/lib/engine/watch-holdings'
+import { hasWatchDayPnl, summarizeWatchGroups, watchHoldingValue, type StaticRow, type WatchHolding } from '@/lib/engine/watch-holdings'
 import { strategyName } from '@/lib/engine/strategy-allocation'
 import type { QuoteKind } from '@/lib/market/provider'
 import { valuationStatusText } from './valuation-status-text'
 import { isSgeGoldSymbol } from '@/lib/market/gold'
 import { sgeSessionDate } from '@/lib/engine/sge-session'
+import { WatchDateNavigation, type WatchDates } from './watch-date-navigation'
 
 interface QuoteLite {
   symbol: string
@@ -55,6 +56,7 @@ export function WatchClient({
   holdings,
   report,
   loadedDay,
+  dates,
   staticValueCny,
   staticInvestableValueCny,
   staticRows,
@@ -67,6 +69,7 @@ export function WatchClient({
   holdings: WatchHolding[]
   report: PerformanceCurvePoint | null
   loadedDay: string
+  dates: WatchDates
   staticValueCny: number
   staticInvestableValueCny: number
   staticRows: StaticRow[]
@@ -94,11 +97,13 @@ export function WatchClient({
   const appliedUrlRef = useRef(`?${searchParams.toString()}`)
   const now = new Date()
   const todayKey = dateKeyAt(now)
+  const historical = dates.selected != null
+  const reportDay = dates.selected ?? report?.date
   const lastReportRefresh = useRef({ quoteKey: '', time: Date.now() })
 
   useEffect(() => {
-    if (todayKey !== loadedDay) router.refresh()
-  }, [todayKey, loadedDay, router])
+    if (!historical && todayKey !== loadedDay) router.refresh()
+  }, [historical, todayKey, loadedDay, router])
   const localMarketSymbols = [...new Set(holdings
     .filter((holding) => holding.cls !== 'FUND' && holding.currency === 'CNY')
     .map((holding) => holding.quoteSymbol))].join(',')
@@ -109,7 +114,7 @@ export function WatchClient({
   const symbols = [localMarketSymbols, overseasSymbols, fundSymbols].filter(Boolean).join(',')
 
   useEffect(() => {
-    if (symbols.length === 0) return
+    if (historical || symbols.length === 0) return
     let alive = true
     let inFlight = false
     const controller = new AbortController()
@@ -176,7 +181,7 @@ export function WatchClient({
       clearInterval(t)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
-  }, [fundSymbols, localMarketSymbols, overseasSymbols, router, symbols])
+  }, [fundSymbols, historical, localMarketSymbols, overseasSymbols, router, symbols])
 
   /**
    * 把「显式给出」的排序/筛选写进 URL。
@@ -194,6 +199,7 @@ export function WatchClient({
     // 记成本页刚写过的一份：URL 变化触发的 effect 看到一致就不会再覆盖用户输入
     navSyncRef.current = syncKey
     const params = new URLSearchParams()
+    if (dates.selected) params.set('date', dates.selected)
     const group = searchParams.get('group')
     if (group) params.set('group', group)
     if (nextSort !== 'value-desc') params.set('sort', nextSort)
@@ -224,20 +230,21 @@ export function WatchClient({
     setOnlyExcluded(nextExcluded)
   }, [searchParams])
 
-  // Current valuation is independent from the quantities and prices belonging to the selected session.
+  // Live valuation can update independently of the reporting session. Historical rows are fixed to that session.
   const rows = useMemo(() => holdings.map((holding) => {
-    const series = seriesMap.get(holding.quoteSymbol)
-    const quote = quotes.get(holding.quoteSymbol)
+    const series = historical ? undefined : seriesMap.get(holding.quoteSymbol)
+    const quote = historical ? undefined : quotes.get(holding.quoteSymbol)
     const price = quote?.rawPrice ?? holding.price
     const prevClose = quote?.rawPrevClose ?? holding.prevClose
     const tradingDate = quote?.tradingDate ?? holding.tradingDate
     const valueCny = watchHoldingValue(holding, price)
-    const included = hasWatchDayPrice(holding)
+    const included = hasWatchDayPnl(holding, historical)
     const previousValue = holding.reportPnlBasis
     let pnlNote: string | null = null
-    if (!included) pnlNote = price == null ? '无报价' : '未计入'
+    if (historical && holding.reportQuoteStatus === 'market-closed') pnlNote = price == null ? '休市 · 无报价' : '休市沿用前收'
+    else if (!included) pnlNote = price == null ? '无报价' : '未计入'
     else if (previousValue == null) pnlNote = '缺昨收'
-    else if (tradingDate && tradingDate !== report?.date) pnlNote = '盈亏按所选交易日'
+    else if (tradingDate && tradingDate !== reportDay) pnlNote = '盈亏按所选交易日'
     const dayPnlCny = included ? holding.reportPnl : null
     return {
       ...holding,
@@ -252,15 +259,16 @@ export function WatchClient({
       source: quote?.source ?? series?.source ?? holding.source ?? null,
       confidencePct: quote?.confidencePct ?? holding.confidencePct ?? null,
     }
-  }), [holdings, quotes, report?.date, seriesMap])
+  }), [historical, holdings, quotes, reportDay, seriesMap])
   const excludedRows = rows.filter((row) => row.dayPnlCny == null).length
   // 日期录入使用默认时刻；有交易的分钟路径是估算，实时金额仍以账本为准。
   const hasDailyTrades = rows.some((row) => row.dailyActivity != null)
   const totalPnl = report?.dailyAmount ?? null
   const dayPct = report?.dailyPct ?? null
-  const strategyGroups = useMemo(() => summarizeWatchGroups(rows, staticRows, totalPnl, groupReturns), [rows, staticRows, totalPnl, groupReturns])
+  const strategyGroups = useMemo(() => summarizeWatchGroups(rows, staticRows, totalPnl, groupReturns, historical), [rows, staticRows, totalPnl, groupReturns, historical])
 
   const { chartData, residual, selectedPoints } = useMemo(() => {
+    if (historical) return { chartData: [], residual: 0, selectedPoints: null }
     const curveHoldings: CurveHolding[] = rows.map((holding) => ({
       symbol: holding.symbol,
       qty: holding.reportQty,
@@ -311,7 +319,7 @@ export function WatchClient({
       residual,
       selectedPoints: curves.series,
     }
-  }, [rows, seriesMap, staticValueCny, report?.date, totalPnl])
+  }, [historical, rows, seriesMap, staticValueCny, report?.date, totalPnl])
 
   // 表格行 ↔ 当日曲线联动：悬停预览、点击（或 Enter/空格）钉住，再点一次取消。
   const [hoveredSymbol, setHoveredSymbol] = useState<string | null>(null)
@@ -319,13 +327,13 @@ export function WatchClient({
   const activeSymbol = hoveredSymbol ?? selectedSymbol
   const activeRow = activeSymbol == null ? null : rows.find((row) => row.symbol === activeSymbol) ?? null
   const chartPoints = useMemo(() => {
-    const points = selectedPoints.get(activeSymbol ?? '')
+    const points = selectedPoints?.get(activeSymbol ?? '')
     if (activeRow == null || points == null) return chartData
     // 组合曲线与标的序列共用同一条时间轴、同样长度，按索引一一对齐
     return chartData.map((point, index) => ({ ...point, assetPnl: points[index]?.pnl ?? null }))
   }, [activeRow, activeSymbol, chartData, selectedPoints])
 
-  const liveInvestableValue = useMemo(
+  const investableValue = useMemo(
     () => rows.reduce((sum, row) => sum + row.valueCny, 0) + staticInvestableValueCny,
     [rows, staticInvestableValueCny],
   )
@@ -333,8 +341,10 @@ export function WatchClient({
   // 常量计值项固定列在行情标的之后。
   const allRows = useMemo(() => [
     ...rows.map((row) => ({ ...row, kind: 'market' as const, sortable: true as const })),
-    ...staticRows.map((row) => ({ ...row, kind: 'static' as const, sortable: false as const })),
-  ], [rows, staticRows])
+    ...staticRows.map((row) => ({
+      ...row, kind: 'static' as const, sortable: false as const, dayPnlCny: historical ? row.reportPnl ?? null : null,
+    })),
+  ], [historical, rows, staticRows])
 
   const groupCounts = useMemo(() => {
     const counts = new Map<string, number>()
@@ -369,6 +379,8 @@ export function WatchClient({
   const pnlTone = totalPnl == null ? 'text-ink-faint' : totalPnl >= 0 ? 'text-up' : 'text-down'
   const tableRows = hasFilter || showAllRows ? displayRows : displayRows.slice(0, COLLAPSED_ROW_COUNT)
   const hiddenRowCount = displayRows.length - tableRows.length
+  const valuationTitle = historical ? '当日估值' : '实时估值'
+  const priceLabel = historical ? '估值价格' : '现价'
 
   function applyFilter(next: HoldingFilterValue) {
     setQuery(next.query)
@@ -391,15 +403,16 @@ export function WatchClient({
     <div className="page-shell watch-workbench">
       <header className="watch-workbench-header">
         <h1 className="page-title">看盘</h1>
+        <WatchDateNavigation dates={dates} today={loadedDay} />
       </header>
 
-      <MarketIndexBoard />
+      {!historical && <MarketIndexBoard />}
 
       <section className="watch-monitor-grid" aria-labelledby="watch-today-title">
         <div className="watch-chart-panel">
           <div className="watch-panel-heading">
             <h2 id="watch-today-title">组合当日盈亏</h2>
-            <span>市场交易日 {report && <time dateTime={report.date} data-testid="watch-trading-day">{report.date}</time>}</span>
+            <span>{historical && totalPnl == null ? '所选日期' : '市场交易日'} {reportDay && <time dateTime={reportDay} data-testid="watch-trading-day">{reportDay}</time>}</span>
           </div>
           <div className="watch-workbench-result">
             <strong className={cx('num', pnlTone)} data-testid="watch-today-pnl" data-amount={totalPnl?.toFixed(2)}>
@@ -410,15 +423,15 @@ export function WatchClient({
             </span>
           </div>
           <div className="watch-chart-evidence">
-            {report && <span>{valuationStatusText(report)}</span>}
-            {asOf && <span>更新于 {fmtDateTime(asOf)}</span>}
-            {excludedRows > 0 && (
-              <a href="#watch-valuation" className="watch-pnl-note">{excludedRows} 项未计入今日盈亏 →</a>
+            {report ? <span>{valuationStatusText(report)}</span> : historical && <span>该日期暂无收益记录</span>}
+            {!historical && asOf && <span>更新于 {fmtDateTime(asOf)}</span>}
+            {(totalPnl != null || !historical) && excludedRows > 0 && (
+              <a href="#watch-valuation" className="watch-pnl-note">{excludedRows} 项未计入{historical ? '当日' : '今日'}盈亏 →</a>
             )}
-            {hasDailyTrades && <span>曲线按成交时间估算 · 盈亏含账本费用</span>}
+            {!historical && hasDailyTrades && <span>曲线按成交时间估算 · 盈亏含账本费用</span>}
             {Math.abs(residual) >= 0.01 && <span>分时按行情估算</span>}
           </div>
-          <div className="watch-chart">
+          {!historical && <div className="watch-chart">
             {canCompareIntraday ? (
               <>
                 <IntradayChart data={chartPoints} assetName={activeRow?.name} showAsset={activeRow != null} estimated={hasDailyTrades || Math.abs(residual) >= 0.01} />
@@ -443,20 +456,20 @@ export function WatchClient({
                 {rows.length === 0 ? '暂无行情类持仓' : '所选交易日暂无分时行情'}
               </div>
             )}
-          </div>
+          </div>}
         </div>
       </section>
 
-      <StrategyGroups {...strategyGroups} date={report?.date} requestedGroup={searchParams.get('group')} />
+      <StrategyGroups {...strategyGroups} date={reportDay} historical={historical} requestedGroup={searchParams.get('group')} />
 
       <Panel
-        title="实时估值"
+        title={valuationTitle}
         id="watch-valuation"
         bodyClassName="p-0"
-        right={<span className="text-right text-xs text-ink-dim">可投资组合 <b className="num">{fmtCNY(liveInvestableValue)}</b></span>}
+        right={<span className="text-right text-xs text-ink-dim">可投资组合 <b className="num">{historical ? report ? fmtCNY(report.netWorth) : '—' : fmtCNY(investableValue)}</b></span>}
       >
         <HoldingFilterBar value={filterValue} groupCounts={groupCounts} matched={shownRows.length} total={allRows.length} onChange={applyFilter} />
-        <div className="mobile-holdings" aria-label="手机实时估值">
+        <div className="mobile-holdings" aria-label={`手机${valuationTitle}`}>
           <div className="mobile-holding-sort" role="group" aria-label="看盘排序">
             <SortHeader label="当日盈亏" sortKey="dayPnl" sort={sort} onClick={() => applySortKey('dayPnl')} />
             <SortHeader label="市值" sortKey="value" sort={sort} onClick={() => applySortKey('value')} />
@@ -472,8 +485,8 @@ export function WatchClient({
                 </div>
                 <dl className="mobile-holding-metrics">
                   <div><dt>市值（人民币）</dt><dd className="num">{fmtCNY(r.valueCny)}</dd></div>
-                  <div><dt>当日盈亏</dt><dd className={cx('num', r.kind !== 'market' || r.dayPnlCny == null ? 'text-ink-faint' : r.dayPnlCny >= 0 ? 'text-up' : 'text-down')}>
-                    {r.kind === 'market' && r.dayPnlCny != null ? fmtCNY(r.dayPnlCny, { sign: true }) : '—'}
+                  <div><dt>当日盈亏</dt><dd className={cx('num', r.dayPnlCny == null ? 'text-ink-faint' : r.dayPnlCny >= 0 ? 'text-up' : 'text-down')}>
+                    {r.dayPnlCny != null ? fmtCNY(r.dayPnlCny, { sign: true }) : '—'}
                   </dd></div>
                 </dl>
                 {r.kind === 'market' ? (
@@ -487,7 +500,7 @@ export function WatchClient({
                       <summary>行情明细</summary>
                       <dl>
                         <div><dt>数量</dt><dd className="num">{fmtQty(r.qty)}</dd></div>
-                        <div><dt>现价（{r.currency}）</dt><dd className="num">{r.price == null ? '—' : fmtMoney(r.price, r.currency)}</dd></div>
+                        <div><dt>{priceLabel}（{r.currency}）</dt><dd className="num">{r.price == null ? '—' : fmtMoney(r.price, r.currency)}</dd></div>
                         <div><dt>昨收（{r.currency}）</dt><dd className="num">{r.prevClose == null ? '—' : fmtMoney(r.prevClose, r.currency)}</dd></div>
                         <div><dt>行情交易日</dt><dd className="num">{r.tradingDate ?? '—'}</dd></div>
                       </dl>
@@ -501,9 +514,9 @@ export function WatchClient({
             ))}
           </ul>
         </div>
-        <TableScroll className="watch-desktop-table" label="看盘持仓实时估值表（点列头排序，点行在曲线上叠加该标的）">
+        <TableScroll className="watch-desktop-table" label={historical ? '看盘当日持仓估值表' : '看盘持仓实时估值表（点列头排序，点行在曲线上叠加该标的）'}>
           <table className="watch-valuation-table" data-testid="watch-valuation-table">
-            <caption className="sr-only">实时估值明细</caption>
+            <caption className="sr-only">{valuationTitle}明细</caption>
             <thead>
               <tr className="border-b border-line text-left text-[12px] tracking-wider text-ink-faint">
                 <th scope="col" className="px-4 py-2.5 font-normal" aria-sort={holdingAriaSort(sort, 'name')}>
@@ -516,7 +529,7 @@ export function WatchClient({
                   <SortHeader label={HOLDING_SORT_HEADERS.value} sortKey="value" sort={sort} className="justify-end" onClick={() => applySortKey('value')} />
                 </th>
                 <th scope="col" className="px-2 py-2.5 text-right font-normal">数量</th>
-                <th scope="col" className="px-2 py-2.5 text-right font-normal">现价</th>
+                <th scope="col" className="px-2 py-2.5 text-right font-normal">{priceLabel}</th>
                 <th scope="col" className="px-2 py-2.5 text-right font-normal">昨收</th>
                 <th scope="col" className="px-2 py-2.5 text-right font-normal">行情交易日</th>
                 <th scope="col" className="px-4 py-2.5 text-right font-normal">来源</th>
@@ -554,7 +567,7 @@ export function WatchClient({
                   }
                 }}
                 tabIndex={canCompareIntraday ? 0 : -1}
-                title={canCompareIntraday ? '点击在曲线上叠加该标的当日盈亏，再点一次取消' : '今日没有可对比的分时曲线'}
+                title={historical ? undefined : canCompareIntraday ? '点击在曲线上叠加该标的当日盈亏，再点一次取消' : '今日没有可对比的分时曲线'}
               >
                 <td className="px-4 py-2.5">
                   {/* 资产名仍是详情入口：点链接只跳转，不触发整行的曲线联动 */}
@@ -595,7 +608,9 @@ export function WatchClient({
                   ) : <span className="text-ink-dim">{r.name}</span>}
                   <div className="num text-[12px] text-ink-faint">{r.symbol}</div>
                 </td>
-                <td className="num px-2 py-2.5 text-right text-ink-faint">—</td>
+                <td className={cx('num px-2 py-2.5 text-right', r.dayPnlCny == null ? 'text-ink-faint' : r.dayPnlCny >= 0 ? 'text-up' : 'text-down')}>
+                  {r.dayPnlCny != null ? fmtCNY(r.dayPnlCny, { sign: true }) : '—'}
+                </td>
                 <td className="num px-2 py-2.5 text-right text-ink-dim">{fmtCNY(r.valueCny)}</td>
                 <td className="px-2 py-2.5 text-right" colSpan={4}>
                   <span className="text-[12px] text-ink-faint">{r.note}</span>

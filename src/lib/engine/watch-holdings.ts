@@ -47,7 +47,8 @@ export function watchHoldingValue(holding: WatchHolding, price: number | null = 
   return price == null ? holding.fallbackValueCny : holding.qty * price * holding.rateToCny
 }
 
-export function hasWatchDayPrice(holding: WatchHolding) {
+export function hasWatchDayPnl(holding: WatchHolding, historical = false) {
+  if (historical) return holding.reportPnl != null
   return holding.reportPrice != null
     && (Math.abs(holding.reportQty) > 1e-9 || holding.dailyActivity != null || holding.reportPnl != null)
 }
@@ -57,10 +58,11 @@ export function summarizeWatchGroups(
   staticRows: StaticRow[],
   portfolioPnl: number | null,
   groupReturns?: GroupDayReturn[],
+  historical = false,
 ) {
   return summarizeStrategyDay([
     ...holdings.map((row) => {
-      const pnl = hasWatchDayPrice(row) ? row.reportPnl : null
+      const pnl = hasWatchDayPnl(row, historical) ? row.reportPnl : null
       const basis = row.reportPnlBasis
       const status: StrategyDayStatus = pnl != null || row.reportQuoteStatus === 'market-closed' ? row.reportQuoteStatus
         : row.reportQty === 0 && !row.dailyActivity ? 'next-session' : row.cls === 'FUND' ? 'waiting-nav' : 'missing'

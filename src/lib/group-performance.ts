@@ -71,9 +71,10 @@ export function strategyTradingDayReturns(
   inputs: Awaited<ReturnType<typeof loadTradingDayInputs>>,
   now: Date,
   date: string,
+  historicalHeldIds?: ReadonlySet<string>,
 ) {
   const { reviewableAssets, heldIds } = strategyMembership(state, assets)
-  const groups = strategySeries(reviewableAssets.filter((asset) => heldIds.has(asset.id)), inputs, now)
+  const groups = strategySeries(reviewableAssets.filter((asset) => (historicalHeldIds ?? heldIds).has(asset.id)), inputs, now)
   return [...groups].map(([key, members]) => {
     const point = performanceBetween(groupSeries(members), date, date).curve.find((item) => item.date === date)
     return {
