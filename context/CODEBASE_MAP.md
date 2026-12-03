@@ -56,7 +56,7 @@ Route Handlers：
 - `src/app/api/admin/backup/route.ts`：手动备份与最近备份列表（OWNER）。
 - `src/app/api/positions/route.ts`、`positions/[assetId]/route.ts`：持仓与资产详情（移动端）；列表附投资风格、境内/境外市场分组、互斥组合分组与自定义标签。
 - `src/app/api/mobile/summary/route.ts`：移动端总览/账户/FIRE 数据包。
-- `src/app/api/desktop/daily-report-snapshot/route.ts`：按请求日期返回家庭范围内的日报计算输入。保留相邻两场美股及对应起末持仓、报价、交易和汇率，按场次附现有行情源和已归档基金估值的分钟点，客户端决定归属口径并生成分时曲线。
+- `src/app/api/desktop/daily-report-snapshot/route.ts`：按请求日期返回家庭范围内的日报计算输入。保留相邻两场美股及对应起末持仓、报价、交易和汇率，按场次附现有行情源和已归档基金估值的分钟点。有克数的上金所黄金读取 `AU9999`，场次带 `closed`。客户端决定归属口径并生成分时曲线。
 - `src/app/api/desktop/glance/route.ts`：真实用户会话的轻量摘要，复用引擎资产与 Web 当日损益；时间与覆盖契约见 `docs/desktop/API.md`。
 - `src/app/api/desktop/tasks/route.ts`：真实用户会话的总览待办，附用户/家庭 scope；不加载持仓或行情。
 - `src/app/api/desktop/daily-report/route.ts`、`src/lib/engine/daily-report.ts`、`src/lib/services/daily-report-series.ts`：真实会话投资日报快照，复用当日收益与分钟源，前五/余项/末点对账；契约见 `docs/desktop/API.md`。

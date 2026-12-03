@@ -1,6 +1,8 @@
-// 盘中分时路由：A 股/ETF 走腾讯分钟线；US/HK 走 Yahoo 分钟线；其余无分时数据
+// 盘中分时路由：A 股/ETF 走腾讯分钟线；US/HK 走 Yahoo 分钟线；上金所 Au99.99 近期场次走东财分时；其余无分时数据
 import type { Bar, MarketDataProvider, QuoteData } from './provider'
+import { secidFor } from './eastmoney-kline'
 import { parseSymbol, toTencentKlineCode, type MarketRoute } from './symbols'
+import { sgeSessionDate } from '@/lib/engine/sge-session'
 import { yahooIntraday, type IntradaySeries, type IntradayPoint } from './yahoo'
 import { tencentProvider } from './tencent'
 import { quoteSmart } from './index'
@@ -118,10 +120,46 @@ async function latestTencentForeignMinutes(symbol: string, market: 'US' | 'HK', 
   return rows.slice(0, end).map(({ t, price }) => ({ t, price }))
 }
 
+/** 东财 Au99.99 分时行："YYYY-MM-DD HH:MM,price"。无效价格不生成点。 */
+function parseSgeMinuteTrend(row: string): IntradayPoint | null {
+  const comma = row.indexOf(',')
+  if (comma < 0) return null
+  const match = /^(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})$/.exec(row.slice(0, comma))
+  const price = Number(row.slice(comma + 1).split(',')[0])
+  if (!match || !(price > 0) || !Number.isFinite(price)) return null
+  const t = Date.parse(`${match[1]}T${match[2]}:${match[3]}:00+08:00`)
+  return Number.isFinite(t) ? { t, price } : null
+}
+
+/** 东财分时接口目前只返回大约五个最近场次。更早的请求日没分钟证据。 */
+async function recentSgeMinutes(symbol: string, days: ReadonlySet<string>): Promise<IntradayPoint[]> {
+  const secid = secidFor(symbol, 'EXCHANGE')
+  if (!secid || days.size === 0) return []
+  const url = `https://push2his.eastmoney.com/api/qt/stock/trends2/get?secid=${secid}`
+    + '&fields1=f1&fields2=f51,f53&ndays=5&iscr=0'
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(8000),
+    cache: 'no-store',
+    headers: { Referer: 'https://quote.eastmoney.com/' },
+  })
+  if (!res.ok) return []
+  const json = await res.json() as { data?: { trends?: unknown } | null }
+  const trends = json.data?.trends
+  if (!Array.isArray(trends)) return []
+  return trends.flatMap((row) => {
+    if (typeof row !== 'string') return []
+    const point = parseSgeMinuteTrend(row)
+    if (!point) return []
+    const session = sgeSessionDate(new Date(point.t))
+    return session && days.has(session) ? [point] : []
+  })
+}
+
 /** Only return exchange minutes that belong to the explicitly requested sessions. */
 export async function recentExchangeMinutes(symbol: string, days: ReadonlySet<string>): Promise<IntradayPoint[]> {
   const parsed = parseSymbol(symbol, 'EXCHANGE')
   try {
+    if (parsed.market === 'SGE') return await recentSgeMinutes(symbol, days)
     if (parsed.market === 'CN_A') {
       const code = toTencentKlineCode(parsed)
       if (!code) return []
