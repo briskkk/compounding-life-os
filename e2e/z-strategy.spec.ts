@@ -38,10 +38,14 @@ test('结构页直接分组，并按自定义组合设目标与查看分组复�
   await page.goto('/allocation?view=strategy')
   await expect(page.getByRole('heading', { level: 1, name: '组合配置目标' })).toBeVisible()
   await expect(page.getByText('A股宽基', { exact: true }).first()).toBeVisible()
-  await page.getByRole('textbox', { name: '新组合分组名称' }).fill('A股卫星')
+  await page.getByRole('button', { name: /^(设置|编辑)目标$/ }).click()
+  await page.getByRole('textbox', { name: '新组合分组名称' }).fill('预留组合')
   await page.getByRole('button', { name: '新增分组' }).click()
   await expect(page.getByRole('spinbutton', { name: 'A股卫星目标权重' })).toBeVisible()
-  await page.getByRole('button', { name: '保存组合目标' }).click()
+  await expect(page.getByRole('spinbutton', { name: '预留组合目标权重' })).toHaveValue('0')
+  await page.getByRole('button', { name: '移除预留组合目标' }).click()
+  await expect(page.getByRole('spinbutton', { name: '预留组合目标权重' })).toHaveCount(0)
+  await page.getByRole('button', { name: '保存目标' }).click()
   await expect(page.getByTestId('write-flash')).toContainText('自定义组合目标已保存')
   await page.goto('/positions?view=composition')
   const allocation = page.getByRole('table', { name: '组合配置概览' })
@@ -86,6 +90,7 @@ test('结构页直接分组，并按自定义组合设目标与查看分组复�
   await expect(transactions).not.toContainText('人民币现金')
 
   await page.goto('/allocation?view=strategy')
+  await page.getByRole('button', { name: '编辑目标' }).click()
   await page.getByRole('button', { name: '清除组合目标' }).click()
   await expect(page.getByTestId('write-flash')).toContainText('自定义组合目标已清除')
   await page.goto('/positions?view=composition')
@@ -100,6 +105,7 @@ test('结构页直接分组，并按自定义组合设目标与查看分组复�
 
 test('组合目标不足 100% 时说明差额并可指定分组补足后保存', async ({ page }) => {
   await page.goto('/allocation?view=strategy')
+  await page.getByRole('button', { name: /^(设置|编辑)目标$/ }).click()
   const weights = page.getByRole('spinbutton', { name: /目标权重/ })
   const count = await weights.count()
   expect(count).toBeGreaterThan(0)
@@ -107,8 +113,8 @@ test('组合目标不足 100% 时说明差额并可指定分组补足后保存',
   for (let index = 0; index < count; index += 1) await weights.nth(index).fill('0')
   await weights.first().fill('68.6')
 
-  await expect(page.getByRole('status').getByText(/还差 31\.4%/)).toBeVisible()
-  for (const width of [560, 800, 1280]) {
+  await expect(page.getByRole('status').getByText(/还差 31\.4 个百分点/)).toBeVisible()
+  for (const width of [360, 560, 800, 1280]) {
     await page.setViewportSize({ width, height: 900 })
     const layout = await page.evaluate(() => {
       const { clientWidth, scrollWidth } = document.documentElement
@@ -123,16 +129,21 @@ test('组合目标不足 100% 时说明差额并可指定分组补足后保存',
     })
     expect(layout.overflow, `${width}px 下目标差额操作区溢出：${layout.offenders.join(', ')}`).toBeLessThanOrEqual(1)
   }
-  await page.getByRole('button', { name: '保存组合目标' }).click()
-  await expect(page.locator('.allocation-editor-footer').getByRole('alert')).toContainText('还差 31.4%')
+  await page.getByRole('button', { name: '保存目标' }).click()
+  await expect(page.getByRole('form', { name: '组合目标设置' }).getByRole('alert')).toContainText('还差 31.4 个百分点')
   await page.getByRole('combobox', { name: '差额调整分组' }).selectOption({ label: firstName })
   await page.getByRole('button', { name: '补足所选分组' }).click()
-  await expect(page.locator('.allocation-editor-footer')).toContainText('100.0%')
-  await page.getByRole('button', { name: '保存组合目标' }).click()
+  await expect(page.getByRole('status').getByText('100.0%')).toBeVisible()
+  await page.getByRole('button', { name: '保存目标' }).click()
   await expect(page.getByTestId('write-flash')).toContainText('自定义组合目标已保存')
   await page.reload()
+  const bands = page.getByTestId('allocation-bands')
+  const target = bands.getByTitle(`${firstName} 100.0%`)
+  await expect(target).toBeVisible()
+  await expect(target).toHaveAttribute('style', /width:\s*100%/)
+  await page.getByRole('button', { name: '编辑目标' }).click()
   await expect(page.getByRole('button', { name: '清除组合目标' })).toBeVisible()
-  await expect(page.locator('.allocation-editor-footer')).toContainText('100.0%')
+  await expect(page.getByRole('status').getByText('100.0%')).toBeVisible()
   await page.getByRole('button', { name: '清除组合目标' }).click()
   await expect(page.getByTestId('write-flash')).toContainText('自定义组合目标已清除')
 })

@@ -80,6 +80,8 @@ test('只读账号：写入入口一律以统一提示说明，不静默消失',
   await page.goto('/allocation')
   await expect(notice).toHaveCount(1)
   await expect(notice).toContainText('不能修改目标配置')
+  await expect(page.getByRole('table', { name: '组合配置明细' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^(编辑|设置)目标$/ })).toHaveCount(0)
 })
 
 test('只读账号：目标测算可看全部证据，不能修改或保存目标', async ({ page }) => {
