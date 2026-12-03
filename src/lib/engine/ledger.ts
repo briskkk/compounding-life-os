@@ -51,6 +51,8 @@ export function applyTransaction(pos: Position, tx: TxInput, cls: AssetClass): v
       break
     }
     case 'SELL': {
+      // 待确认赎回只冻结可用份额，资金仍按基金持仓估值。
+      if (cls === 'FUND' && tx.navSource === 'PENDING') break
       const unit = pos.quantity > 0 ? pos.costBasis / pos.quantity : 0
       const sellQ = Math.min(q, pos.quantity)
       pos.realizedPnl = roundMoney(pos.realizedPnl + sellQ * p - tx.fee - unit * sellQ)

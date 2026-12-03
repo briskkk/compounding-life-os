@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client'
 import { auditedTransaction, recordAudit } from '@/lib/audit'
 import type { FamilyCtx } from '@/lib/scoped'
+import { roundMoney } from '@/lib/engine/ledger'
 import { dateKeyAt } from '@/lib/engine/watch-market'
 import { canConfirmFundShares, estimateShares } from '@/lib/engine/fund-order'
 import { fundNavQuoteOnDate } from '@/lib/market/fund-nav'
@@ -23,6 +24,7 @@ export interface FundNavConfirmationPreview {
   accountName: string
   navDate: string
   amount: number
+  redemptionAmount: number | null
   fee: number
   currentPrice: number
   currentQuantity: number
@@ -60,6 +62,7 @@ export async function previewFundOfficialNavRecord(
     accountName: original.account.name,
     navDate,
     amount: Number(original.amount),
+    redemptionAmount: original.type === 'SELL' ? roundMoney(currentQuantity * quote.price) : null,
     fee: Number(original.fee),
     currentPrice: Number(original.price ?? 0),
     currentQuantity,
@@ -77,6 +80,7 @@ export async function confirmFundOfficialNavRecord(
   ctx: FamilyCtx,
   id: string,
   confirmedQuantity?: number,
+  confirmedFee?: number,
 ): Promise<FundNavConfirmationResult> {
   const preview = await previewFundOfficialNavRecord(db, ctx, id)
   if (confirmedQuantity != null) {
@@ -93,7 +97,9 @@ export async function confirmFundOfficialNavRecord(
     }
   }
   const corrected = await auditedTransaction(db, ctx.familyId, (txDb) =>
-    correctEstimatedFundTransactionRecord(txDb, ctx, id, preview.officialNav, preview.type === 'BUY' ? confirmedQuantity : undefined),
+    correctEstimatedFundTransactionRecord(
+      txDb, ctx, id, preview.officialNav, preview.type === 'BUY' ? confirmedQuantity : undefined, confirmedFee,
+    ),
   )
   const warning = await rebuildSnapshotsForFamily(db, ctx.familyId, corrected.affectedSince)
   return { ...corrected, warning }
@@ -118,6 +124,7 @@ export async function confirmFundSettlementRecord(
     include: { asset: true, account: true },
   })
   if (!original?.settlementDate) throw new Error('该流水没有可确认的基金到账事件')
+  if (original.navSource === 'PENDING') throw new Error('请先确认成交净值与赎回金额')
   if (dateKeyAt(original.settlementDate) > dateKeyAt(new Date())) {
     throw new Error('预计到账日尚未到达，暂不能确认')
   }

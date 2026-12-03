@@ -163,7 +163,7 @@ export function DecisionLibraryClient({ data }: { data: DecisionLibraryPageData 
                     </span>
                   </td>
                   <td><b>{event.name}</b><span className="ii-dec-sub">{event.symbol} · {event.assetClass} · {event.marketLabel}</span></td>
-                  <td className="num">{fmtCNY(event.amount)}</td>
+                  <td className="num">{event.pending && isSell ? '—' : fmtCNY(event.amount)}</td>
                   <td className="num ii-dec-col-tail">{windowCell(event.pre20)}</td>
                   <td className="num ii-dec-col-tail">{windowCell(event.pre60)}</td>
                   <td className="num ii-dec-col-tail">{windowCell(event.post30)}</td>

@@ -491,7 +491,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ as
                   <td className="px-2 py-2 text-ink-dim">{t.account.name}</td>
                   <td className="num px-2 py-2 text-right text-ink-dim">{t.quantity != null ? fmtQty(Number(t.quantity)) : '—'}</td>
                   <td className="num px-2 py-2 text-right text-ink-dim">{t.price != null ? fmtMoney(Number(t.price), asset.currency) : '—'}</td>
-                  <TransactionAmountCells type={t.type} amount={Number(t.amount)} fee={Number(t.fee)} voidedAt={t.voidedAt} currency={asset.currency} />
+                  <TransactionAmountCells type={t.type} amount={Number(t.amount)} fee={Number(t.fee)} voidedAt={t.voidedAt} navSource={t.navSource} currency={asset.currency} />
                   <td className="max-w-[140px] truncate px-2 py-2 text-right text-[13px] text-ink-faint">{t.note ?? ''}</td>
                   <td className="px-4 py-2 text-right">
                     {t.voidedAt ? (

@@ -281,7 +281,7 @@ export default async function AccountDetailPage({ params }: { params: Promise<{ 
                     <td className="px-2 py-2.5"><Tag tone="dim">{TX_TYPE_LABEL[transaction.type]}</Tag>{transaction.internal && <span className="ml-1 text-[12px] text-ink-faint">结算</span>}</td>
                     <td className="px-2 py-2.5"><Link href={`/positions/${transaction.assetId}`} className="text-ink hover:text-accent">{transaction.asset.name}</Link></td>
                     <td className="num px-2 py-2.5 text-right text-ink-dim">{transaction.quantity != null ? fmtQty(Number(transaction.quantity)) : '—'}</td>
-                    <TransactionAmountCells type={transaction.type} amount={Number(transaction.amount)} fee={Number(transaction.fee)} voidedAt={transaction.voidedAt} currency={transaction.asset.currency} />
+                    <TransactionAmountCells type={transaction.type} amount={Number(transaction.amount)} fee={Number(transaction.fee)} voidedAt={transaction.voidedAt} navSource={transaction.navSource} currency={transaction.asset.currency} />
                     <td className="max-w-[260px] truncate px-4 py-2.5 text-right text-[12px] text-ink-faint">{transaction.voidedAt ? '已冲正' : transaction.note ?? ''}</td>
                   </tr>
                 ))}

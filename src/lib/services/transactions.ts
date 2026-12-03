@@ -7,7 +7,8 @@ import { rebuildSnapshots } from '@/lib/snapshots'
 import type { FamilyCtx } from '@/lib/scoped'
 import { buildSettlementLegs } from '@/lib/engine/settlement'
 import { foldTransactions, roundMoney, type LedgerTx } from '@/lib/engine/ledger'
-import { canConfirmFundShares, estimateShares, fundConfirmationDate, fundNavDate, isQdiiFund } from '@/lib/engine/fund-order'
+import { dateKeyAt } from '@/lib/engine/watch-market'
+import { canConfirmFundShares, estimateShares, fundConfirmationDate, fundNavDate, fundSettlementDate, isQdiiFund } from '@/lib/engine/fund-order'
 import { isFundPurchaseSuspended } from '@/lib/engine/fund-policy'
 import { assertTransactionRules, assertTransactionTimeline, type TransactionDraft } from '@/lib/transaction-rules'
 import type { TxInputData } from '@/lib/schemas'
@@ -84,11 +85,6 @@ export async function validateTransaction(
   if (!account) throw new Error('账户不存在或不属于当前家庭')
   if (!asset) throw new Error('资产不存在或不属于当前家庭')
   if (account.currency !== asset.currency) throw new Error('账户与资产币种不一致')
-  if (data.navSource === 'PENDING') {
-    if (asset.cls !== 'FUND' || data.type !== 'BUY' || data.quantity != null || data.price != null || !data.navDate) {
-      throw new Error('只有场外基金申购可以先记录金额、后确认净值与份额')
-    }
-  }
   const qdii = asset.cls === 'FUND' && isQdiiFund(asset.symbol, asset.name)
   if (asset.cls === 'FUND' && data.type === 'BUY' && !options?.allowSuspendedFundPurchase) {
     const policy = await db.fundTradePolicy.findFirst({ where: { familyId: ctx.familyId, assetId: asset.id } })
@@ -111,6 +107,7 @@ export async function validateTransaction(
     fee: Number(t.fee),
     occurredAt: t.occurredAt,
     navDate: t.navDate,
+    navSource: t.navSource,
     confirmationDate: t.navDate && asset.cls === 'FUND'
       ? fundConfirmationDate(t.navDate, { qdii })
       : t.navDate,
@@ -174,14 +171,25 @@ export async function createTransactionRecord(
 ): Promise<{ id: string; affectedSince: Date }> {
   const settleCash = data.settleCash ?? (data.type === 'BUY' || data.type === 'SELL')
   const canSettleCash = ['BUY', 'SELL', 'DIVIDEND', 'INTEREST', 'FEE'].includes(data.type)
-  if (data.navSource === 'PENDING' && !settleCash) {
+  const pendingRedemption = data.type === 'SELL' && data.navSource === 'PENDING'
+  if (data.type === 'BUY' && data.navSource === 'PENDING' && !settleCash) {
     throw new Error('份额未知的基金申购必须联动资金账户，以保证账本资金守恒')
   }
   const accountId = await routedAccountIdForAsset(db, ctx.familyId, data.accountId, data.assetId)
   const entry = { ...data, accountId }
-  const { navDate: effectiveNavDate } = await validateTransaction(db, ctx, entry, {
+  const { asset, navDate: effectiveNavDate } = await validateTransaction(db, ctx, entry, {
     allowSuspendedFundPurchase: options?.allowSuspendedFundPurchase,
   })
+  let settlementDate = data.settlementDate ?? null
+  if (pendingRedemption && effectiveNavDate) {
+    // 待确认赎回以预计到账日记录联动意图，正式现金腿由净值确认生成。
+    settlementDate = settleCash
+      ? settlementDate ?? fundSettlementDate(effectiveNavDate, { qdii: isQdiiFund(asset.symbol, asset.name) })
+      : null
+    if (settlementDate && dateKeyAt(settlementDate) < dateKeyAt(effectiveNavDate)) {
+      throw new Error('预计到账日不能早于成交净值日')
+    }
+  }
   const tx = await db.transaction.create({
     data: {
       familyId: ctx.familyId,
@@ -195,7 +203,7 @@ export async function createTransactionRecord(
       occurredAt: data.occurredAt,
       navDate: effectiveNavDate,
       navSource: data.navSource ?? null,
-      settlementDate: data.settlementDate ?? null,
+      settlementDate,
       note: data.note,
       clientRequestId: options?.clientRequestId ?? null,
       clientRequestHash: options?.clientRequestHash ?? null,
@@ -210,7 +218,7 @@ export async function createTransactionRecord(
       { ...entry, internal: false },
       settlement.cashAssetId,
       settlement.accountId,
-      { settleAt: data.settlementDate ?? undefined },
+      { settleAt: settlementDate ?? undefined },
     )
     for (const leg of legs) {
       await db.transaction.create({
@@ -231,7 +239,9 @@ export async function createTransactionRecord(
     action: 'CREATE',
     entity: 'Transaction',
     entityId: tx.id,
-    detail: `${data.type} ${data.amount}${settleCash && canSettleCash ? '（含现金结算）' : ''}`,
+    detail: pendingRedemption
+      ? `SELL ${data.quantity} 份（待确认净值${settleCash ? '，确认后联动结算' : ''}）`
+      : `${data.type} ${data.amount}${settleCash && canSettleCash ? '（含现金结算）' : ''}`,
   })
   return { id: tx.id, affectedSince: tx.occurredAt }
 }
@@ -286,6 +296,7 @@ export async function correctEstimatedFundTransactionRecord(
   id: string,
   officialNav: number,
   confirmedQuantity?: number,
+  confirmedFee?: number,
 ): Promise<{
   id: string
   affectedSince: Date
@@ -305,7 +316,7 @@ export async function correctEstimatedFundTransactionRecord(
     throw new Error('只有基金申购或赎回可以确认官方净值')
   }
   if ((original.navSource !== 'ESTIMATE' && original.navSource !== 'PENDING') || !original.navDate) {
-    throw new Error('该流水不属于待确认的基金申购或估算净值')
+    throw new Error('该流水没有待确认的基金净值')
   }
   const oldQuantity = Number(original.quantity ?? 0)
   const oldPrice = Number(original.price ?? 0)
@@ -321,7 +332,16 @@ export async function correctEstimatedFundTransactionRecord(
   const newAmount = original.type === 'BUY'
     ? Number(original.amount)
     : roundMoney(newQuantity * officialNav)
-  const settlementCount = await db.transaction.count({ where: { familyId: ctx.familyId, settleOfId: id } })
+  const pendingRedemption = original.type === 'SELL' && original.navSource === 'PENDING'
+  if (confirmedFee != null && (!pendingRedemption || !Number.isFinite(confirmedFee)
+    || confirmedFee < 0 || confirmedFee > newAmount)) {
+    throw new Error('赎回手续费必须介于 0 与赎回金额之间')
+  }
+  const fee = confirmedFee ?? Number(original.fee)
+  if (pendingRedemption && fee > newAmount) throw new Error('赎回手续费不能超过赎回金额')
+  const settleCash = pendingRedemption
+    ? original.settlementDate != null
+    : await db.transaction.count({ where: { familyId: ctx.familyId, settleOfId: id, voidedAt: null } }) > 0
 
   await reverseTransactionRecord(db, ctx, id)
   const corrected = await createTransactionRecord(db, ctx, {
@@ -331,13 +351,13 @@ export async function correctEstimatedFundTransactionRecord(
     quantity: newQuantity,
     price: officialNav,
     amount: newAmount,
-    fee: Number(original.fee),
+    fee,
     occurredAt: original.occurredAt,
     navDate: original.navDate,
     navSource: 'OFFICIAL',
     settlementDate: original.settlementDate,
     note: `${original.note ? `${original.note} · ` : ''}官方净值修正 #${original.id.slice(0, 8)}`.slice(0, 200),
-    settleCash: settlementCount > 0,
+    settleCash,
   })
   await recordAudit(db, {
     familyId: ctx.familyId,

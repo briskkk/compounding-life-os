@@ -147,7 +147,7 @@ export default async function TransactionsPage({
         right={(
           <div className="flex flex-wrap items-center gap-3">
             <div><div className="text-[14px] text-ink-faint">{showHistory ? '含历史记录' : '有效流水'}</div><div className="num mt-2 text-[28px] text-ink">{total}</div></div>
-            <Link href="/fund-confirmations" className="inline-flex min-h-11 shrink-0 items-center text-[14px] whitespace-nowrap text-amber">份额确认 →</Link>
+            <Link href="/fund-confirmations" className="inline-flex min-h-11 shrink-0 items-center text-[14px] whitespace-nowrap text-amber">基金确认 →</Link>
             <details className="ledger-operations">
               <summary>更多流水操作</summary>
               <nav aria-label="流水专项操作">
@@ -259,6 +259,7 @@ export default async function TransactionsPage({
             </thead>
             <tbody className="divide-y divide-line/60">
               {txs.map((t) => {
+                const pendingRedemption = t.type === 'SELL' && t.navSource === 'PENDING'
                 const settlement = settlementStatus(t.settlementDate, todayKey)
                 return (
                 <tr
@@ -270,7 +271,7 @@ export default async function TransactionsPage({
                   <td className="px-2 py-2">
                     <Tag tone={TONE_BY_TYPE[t.type] ?? 'dim'}>{TX_TYPE_LABEL[t.type]}</Tag>
                     {t.internal && <span className="ml-1 text-[12px] text-ink-faint">结算</span>}
-                    {t.navSource === 'PENDING' && <span className="ml-1 text-[12px] text-amber">份额待确认</span>}
+                    {t.navSource === 'PENDING' && !t.voidedAt && <span className="ml-1 text-[12px] text-amber">{pendingRedemption ? '净值待确认' : '份额待确认'}</span>}
                     {t.voidedAt && <span className="ml-1"><Tag tone="danger">已作废</Tag></span>}
                   </td>
                   <td className="max-w-[180px] truncate px-2 py-2 text-ink">
@@ -285,6 +286,7 @@ export default async function TransactionsPage({
                     amount={Number(t.amount)}
                     fee={Number(t.fee)}
                     voidedAt={t.voidedAt}
+                    navSource={t.navSource}
                     currency={t.asset.currency}
                     amountClassName={
                       t.type === 'DIVIDEND' || t.type === 'DEPOSIT' || t.type === 'INTEREST'
@@ -300,7 +302,7 @@ export default async function TransactionsPage({
                   <td className="num px-2 py-2 text-right text-[13px] text-ink-dim" title="资金到账日（申购/赎回的 T+N）；未到账即为在途">
                     {t.settlementDate ? (
                       // 在途语义：到账日未到且未作废时明确标出「在途 N 天」，而不是只给一个日期
-                      t.voidedAt ? (
+                      t.voidedAt || pendingRedemption ? (
                         fmtDate(t.settlementDate)
                       ) : settlement.state === 'IN_TRANSIT' ? (
                         <span className="inline-flex items-center gap-1.5">
@@ -323,12 +325,12 @@ export default async function TransactionsPage({
                       canWrite &&
                       t.type !== 'REVERSAL' && (
                         <>
-                          <ReverseButton id={t.id} label={`${TX_TYPE_LABEL[t.type]} ${fmtCNY(Number(t.amount))}`} />
+                          <ReverseButton id={t.id} label={`${TX_TYPE_LABEL[t.type]} ${pendingRedemption ? `${fmtQty(Number(t.quantity))} 份` : fmtCNY(Number(t.amount))}`} />
                           {t.asset.cls === 'FUND'
                             && (t.type === 'BUY' || t.type === 'SELL')
                             && (t.navSource === 'ESTIMATE' || t.navSource === 'PENDING')
                             && t.navDate
-                            && <Link href={`/fund-confirmations?transaction=${t.id}`} className="ml-3 text-[13px] text-accent transition-colors hover:text-ink">核对份额</Link>}
+                            && <Link href={`/fund-confirmations?transaction=${t.id}`} className="ml-3 text-[13px] text-accent transition-colors hover:text-ink">{t.type === 'SELL' ? '核对净值' : '核对份额'}</Link>}
                         </>
                       )
                     )}

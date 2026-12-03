@@ -38,7 +38,7 @@ export interface DecisionEvent {
   action: DecisionAction
   /** 主腿成交金额（原币按汇率折算前） */
   amount: number
-  /** 是否份额待确认（PENDING 申购：不得进入收益窗口计算） */
+  /** 净值或份额待确认时不进入收益窗口计算。 */
   pending: boolean
   /** 卖出是否盈利：以卖出时移动平均成本判定（仅 SELL；无法判定为 null） */
   soldAtProfit: boolean | null
@@ -183,7 +183,7 @@ export function deriveDecisionEvents(input: DecisionEventInput): DecisionEvent[]
     else after -= Math.min(quantity, Math.max(0, before))
     positionState.set(tx.assetId, after)
 
-    const pending = tx.type === 'BUY' && tx.navSource === 'PENDING'
+    const pending = tx.navSource === 'PENDING'
     const navs = navByAsset.get(tx.assetId) ?? []
     const isSell = tx.type === 'SELL'
 
@@ -194,7 +194,7 @@ export function deriveDecisionEvents(input: DecisionEventInput): DecisionEvent[]
     const post180 = pending ? blockedWindow('后 180D') : windowReturn(navs, date, 'after', 180, '后 180D')
 
     const reasons: string[] = []
-    if (pending) reasons.push('份额待确认（PENDING），不进入收益窗口计算')
+    if (pending) reasons.push(tx.type === 'SELL' ? '净值待确认，不进入收益窗口计算' : '份额待确认（PENDING），不进入收益窗口计算')
     if (isSell && pre20.status === 'CENSORED') reasons.push('前 20D 净值点不足')
     if ([post30, post90, post180].some((window) => window.status === 'CENSORED')) reasons.push('事件后观察期未完成')
     if (navs.length === 0) reasons.push('该资产无可用历史价格')
@@ -214,7 +214,7 @@ export function deriveDecisionEvents(input: DecisionEventInput): DecisionEvent[]
         : after <= 1e-9 ? '清仓' : '减仓',
       amount: roundMoney(tx.amount * currencyRate(tx.currency ?? 'CNY', tx.occurredAt)),
       pending,
-      soldAtProfit: isSell ? sellProfit(sorted, tx) : null,
+      soldAtProfit: isSell && !pending ? sellProfit(sorted, tx) : null,
       pre20,
       pre60,
       post30,

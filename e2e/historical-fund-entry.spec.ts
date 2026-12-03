@@ -6,6 +6,88 @@ const db = new PrismaClient({ datasourceUrl: `file:${path.resolve('prisma/e2e.db
 
 test.afterAll(async () => { await db.$disconnect() })
 
+test('场外基金按份额登记赎回，确认官方净值和费用后才生成现金结算', async ({ page }) => {
+  test.setTimeout(120_000)
+  page.setDefaultTimeout(10_000)
+  const note = 'E2E 按份额登记赎回'
+  let priceBarId: string | undefined
+  try {
+    const openRedemption = async (path: string) => {
+      await page.goto(path)
+      const form = page.locator('#new-entry form')
+      await form.locator('select[name="accountId"]').selectOption({ label: '天天基金' })
+      const asset = form.getByRole('combobox', { name: '资产' })
+      await asset.fill('110022')
+      await page.keyboard.press('Enter')
+      await expect(asset).toHaveValue(/110022/)
+      await form.getByLabel(/^类型/).selectOption('SELL')
+      return form
+    }
+
+    const form = await openRedemption('/transactions#new-entry')
+    const quantity = form.getByLabel('赎回份额', { exact: true })
+    const allShares = form.getByRole('button', { name: '全部可卖份额' })
+    const register = form.getByRole('button', { name: '登记赎回' })
+    const tradeFields = form.locator('input:is([name="price"], [name="amount"], [name="fee"])')
+    const backfill = form.getByRole('checkbox', { name: '补录已成交赎回' })
+    await expect(tradeFields).toHaveCount(0)
+    await expect(backfill).toHaveCount(0)
+    await allShares.click()
+    const available = Number(await quantity.inputValue())
+    expect(available).toBeGreaterThan(12.5)
+    await quantity.fill(String(available + 1))
+    await expect(register).toBeDisabled()
+
+    await form.locator('input[name="occurredAt"]').fill('2026-10-26')
+    await backfill.check()
+    await expect(tradeFields).toHaveCount(3)
+    await backfill.uncheck()
+    await expect(tradeFields).toHaveCount(0)
+    await quantity.fill('12.5')
+    await form.locator('input[name="note"]').fill(note)
+    await register.click()
+    await expect(page.getByTestId('write-flash')).toContainText('赎回已登记')
+    const pending = await db.transaction.findFirstOrThrow({ where: { note, voidedAt: null }, include: { asset: true } })
+    expect(pending).toMatchObject({ type: 'SELL', navSource: 'PENDING', price: null })
+    expect(Number(pending.quantity)).toBe(12.5)
+    expect(Number(pending.amount)).toBe(0)
+    expect(await db.transaction.count({ where: { settleOfId: pending.id } })).toBe(0)
+
+    await openRedemption('/transactions?type=SELL#new-entry')
+    await allShares.click()
+    expect(Number(await quantity.inputValue())).toBeCloseTo(available - 12.5, 6)
+
+    const bar = await db.priceBar.create({
+      data: { symbol: pending.asset.symbol, date: new Date('2026-10-26T15:59:00Z'), close: 2.5, source: 'EASTMONEY-FUND' },
+    })
+    priceBarId = bar.id
+    const row = page.locator('tbody tr').filter({ hasText: note })
+    await expect(row.getByTestId('transaction-amount')).toHaveText('—')
+    await row.getByRole('link', { name: '核对净值' }).click()
+    const card = page.locator(`[data-transaction-id="${pending.id}"]`)
+    await card.getByRole('button', { name: '读取官方净值并核对' }).click()
+    await card.getByLabel('平台赎回手续费').fill('0.25')
+    await expect(card.getByRole('status')).toContainText('¥31.00')
+    await card.getByRole('button', { name: '确认赎回并入账' }).click()
+    await expect(card).toHaveCount(0)
+
+    const confirmed = await db.transaction.findFirstOrThrow({ where: { note: { startsWith: note }, voidedAt: null } })
+    expect(confirmed.navSource).toBe('OFFICIAL')
+    expect(Number(confirmed.quantity)).toBe(12.5)
+    expect(Number(confirmed.price)).toBe(2.5)
+    expect(Number(confirmed.amount)).toBe(31.25)
+    const settlement = await db.transaction.findFirstOrThrow({ where: { settleOfId: confirmed.id, voidedAt: null } })
+    expect(Number(settlement.amount)).toBe(31)
+    expect(settlement.occurredAt).toEqual(pending.settlementDate)
+  } finally {
+    const records = await db.transaction.findMany({ where: { note: { startsWith: note } }, select: { id: true } })
+    const ids = records.map(({ id }) => id)
+    await db.transaction.deleteMany({ where: { OR: [{ settleOfId: { in: ids } }, { reversalOfId: { in: ids } }] } })
+    await db.transaction.deleteMany({ where: { id: { in: ids } } })
+    if (priceBarId) await db.priceBar.delete({ where: { id: priceBarId } })
+  }
+})
+
 for (const timezoneId of ['Asia/Shanghai', 'America/New_York']) {
   test.describe(timezoneId, () => {
     test.use({ timezoneId })

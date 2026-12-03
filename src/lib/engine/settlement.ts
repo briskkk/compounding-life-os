@@ -34,6 +34,7 @@ export function buildSettlementLegs(
     ]
   }
   if (tx.type === 'SELL') {
+    if (tx.navSource === 'PENDING') return []
     const net = tx.amount - tx.fee
     if (net <= 0) return []
     const settleAt = opts?.settleAt ?? tx.occurredAt

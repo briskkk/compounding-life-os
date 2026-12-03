@@ -1067,7 +1067,7 @@ export async function previewFundOfficialNav(id: string): Promise<ActionResult<F
 }
 
 /** 用户核对平台份额后，以成交日官方净值替换原流水；原流水通过冲正保留。 */
-export async function confirmFundOfficialNav(id: string, confirmedQuantity?: number): Promise<ActionResult<{
+export async function confirmFundOfficialNav(id: string, confirmedQuantity?: number, confirmedFee?: number): Promise<ActionResult<{
   id: string
   oldPrice: number
   newPrice: number
@@ -1076,7 +1076,7 @@ export async function confirmFundOfficialNav(id: string, confirmedQuantity?: num
 }>> {
   try {
     const ctx = await requireWrite()
-    const { warning, ...corrected } = await confirmFundOfficialNavRecord(prisma, ctx, id, confirmedQuantity)
+    const { warning, ...corrected } = await confirmFundOfficialNavRecord(prisma, ctx, id, confirmedQuantity, confirmedFee)
     revalidatePath('/transactions')
     revalidatePath('/fund-confirmations')
     revalidatePath('/health')

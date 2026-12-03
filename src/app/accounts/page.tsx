@@ -240,7 +240,7 @@ export default async function AccountsPage({
       dueDate: settlement.settlementDate,
     })),
     state.ledgerTxs.filter((tx) => (
-      (tx.type === 'BUY' || tx.type === 'SELL')
+      (tx.type === 'BUY' || (tx.type === 'SELL' && tx.navSource !== 'PENDING'))
       && !tx.voidedAt
       && !tx.internal
       && isPortfolioAssetClass(tx.assetClass)
