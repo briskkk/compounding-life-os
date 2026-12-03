@@ -452,9 +452,9 @@ export function ReviewClient({ data, initialStep }: { data: ReviewPageData; init
               <time>{decision.date}</time>
               <span className={decision.action.includes('减') || decision.action.includes('清') ? 'is-sell' : 'is-buy'}>{decision.action}</span>
               <div><strong>{decision.name}</strong><small>{decision.symbol}{decision.note ? ` · ${decision.note}` : ''}</small></div>
-              <b className="num">{fmtCNY(decision.amount)}</b>
+              <b className="num">{decision.sharesPending && decision.quantity > 0 ? '—' : fmtCNY(decision.amount)}</b>
               <em className={cx('num', tone(decision.afterReturnPct))}>
-                {decision.sharesPending ? '份额待确认' : `之后 ${fmtPct(decision.afterReturnPct, { sign: true })}`}
+                {decision.sharesPending ? decision.quantity > 0 ? '净值待确认' : '份额待确认' : `之后 ${fmtPct(decision.afterReturnPct, { sign: true })}`}
               </em>
             </article>
           ))}

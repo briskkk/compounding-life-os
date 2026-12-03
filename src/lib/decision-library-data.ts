@@ -170,7 +170,7 @@ export async function getDecisionLibraryPageData(
   const tradingFees = ledgerTxs
     .filter((tx) => !tx.internal && !tx.voidedAt && (tx.type === 'BUY' || tx.type === 'SELL' || tx.type === 'FEE'))
     .reduce((sum, tx) => sum + (tx.type === 'FEE' ? tx.amount : tx.fee) * rateOf(tx), 0)
-  const pendingCount = ledgerTxs.filter((tx) => tx.type === 'BUY' && tx.navSource === 'PENDING').length
+  const pendingCount = ledgerTxs.filter((tx) => tx.navSource === 'PENDING').length
 
   // 日均占用资本：区间内快照可投资口径的算术平均；无快照则如实留空（不写成 0，也不算换手率）
   const capitalSnapshots = snapshots.filter((snapshot) => {

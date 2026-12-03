@@ -69,7 +69,7 @@ function transactionFlow(
   rate: number,
   assetClass: AssetInfo['cls'],
 ): number {
-  if (tx.voidedAt) return 0
+  if (tx.voidedAt || (tx.type === 'SELL' && tx.navSource === 'PENDING')) return 0
   const quantity = tx.quantity ?? 0
   const gross = (tx.amount > 0 ? tx.amount : quantity * (tx.price ?? nav ?? 0)) * rate
   const fee = tx.fee * rate

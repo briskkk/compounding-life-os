@@ -83,6 +83,7 @@ export default async function FundConfirmationsPage({
                     navDate: fmtDate(navDate),
                     confirmationDate: fmtDate(confirmationDate),
                     amount: Number(transaction.amount),
+                    quantity: transaction.quantity == null ? null : Number(transaction.quantity),
                     fee: Number(transaction.fee),
                     currency: transaction.asset.currency,
                     navSource: transaction.navSource!,

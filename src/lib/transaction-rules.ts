@@ -8,7 +8,7 @@ export interface TransactionDraft {
   amount: number
   /** 基金成交净值所属日 */
   navDate?: Date | null
-  /** PENDING 表示只已知申购金额，净值与份额待确认 */
+  /** PENDING 申购只已知金额，赎回只已知份额。 */
   navSource?: string | null
 }
 
@@ -57,6 +57,19 @@ export function assertTransactionRules(
     throw new Error('现金资产请使用存入 / 取出，不应使用买入 / 卖出')
   }
 
+  if (draft.navSource === 'PENDING') {
+    if (asset.cls !== 'FUND') throw new Error('只有场外基金可以记录待确认净值')
+    if (draft.type === 'BUY' && (draft.quantity != null || !(draft.amount > 0)
+      || draft.price != null || !draft.navDate)) {
+      throw new Error('待确认申购需记录金额和成交净值日')
+    }
+    if (draft.type === 'SELL' && (!(draft.quantity && draft.quantity > 0) || draft.amount !== 0
+      || draft.price != null || !draft.navDate)) {
+      throw new Error('待确认赎回需记录份额和成交净值日，净值与成交金额留空')
+    }
+    if (draft.type !== 'BUY' && draft.type !== 'SELL') throw new Error('只有申购或赎回可以记录待确认净值')
+  }
+
   if ((draft.type === 'BUY' || draft.type === 'SELL') && draft.navSource !== 'PENDING') {
     const expected = (draft.quantity ?? 0) * (draft.price ?? 0)
     // 基金份额按两位小数确认，「金额 = 份额 × 净值」存在舍入误差；其余资产保持严格口径
@@ -73,7 +86,7 @@ export function assertTransactionRules(
     const sellable = available.availableQty ?? available.quantity
     if ((draft.quantity ?? 0) > sellable + EPSILON) {
       const pendingNote = available.availableQty != null && available.availableQty < available.quantity - EPSILON
-        ? `（其中 ${(available.quantity - available.availableQty).toFixed(2)} 份申购确认中，暂不可卖出）`
+        ? `（其中 ${(available.quantity - available.availableQty).toFixed(2)} 份暂不可卖出）`
         : ''
       throw new Error(`数量不足：当前可卖 ${sellable}，请求 ${draft.quantity ?? 0}${pendingNote}`)
     }

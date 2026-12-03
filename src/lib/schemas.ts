@@ -28,7 +28,7 @@ export const txInputSchema = z
     occurredAt: z.coerce.date(),
     /** 基金成交净值所属日（可选；缺省按 occurredAt 与 15:00 临界推算） */
     navDate: z.coerce.date().nullable().optional(),
-    /** 净值来源：OFFICIAL / ESTIMATE（可选元数据） */
+    /** 净值来源：OFFICIAL / ESTIMATE / PENDING（可选元数据） */
     navSource: z.enum(['OFFICIAL', 'ESTIMATE', 'PENDING']).nullable().optional(),
     /** 预计资金到账日（基金赎回在途；必须不早于 occurredAt 当日） */
     settlementDate: z.coerce.date().nullable().optional(),
@@ -36,23 +36,29 @@ export const txInputSchema = z
     settleCash: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
-    const pendingFundPurchase = v.type === 'BUY' && v.navSource === 'PENDING'
+    const pendingNav = v.navSource === 'PENDING'
+    const pendingFundPurchase = v.type === 'BUY' && pendingNav
     const needsQty = ['BUY', 'SELL', 'TRANSFER_IN', 'TRANSFER_OUT', 'VEST'].includes(v.type) && !pendingFundPurchase
     if (needsQty && (!v.quantity || v.quantity <= 0)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: '该类型需要正数数量', path: ['quantity'] })
     }
-    if (['BUY', 'SELL'].includes(v.type) && !pendingFundPurchase && (!v.price || v.price <= 0)) {
+    if (['BUY', 'SELL'].includes(v.type) && !pendingNav && (!v.price || v.price <= 0)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: '该类型需要正数单价', path: ['price'] })
     }
-    if (v.navSource === 'PENDING') {
-      if (v.type !== 'BUY' || v.quantity != null || v.price != null || v.amount <= 0 || !v.navDate) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: '待确认基金申购必须只填正数金额和成交净值日', path: ['navSource'] })
-      }
+    if (pendingNav && v.type === 'SELL' && (v.price != null || v.amount !== 0 || !v.navDate)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: '待确认赎回需记录份额和成交净值日，净值与成交金额留空', path: ['navSource'] })
+    } else if (pendingNav && v.type !== 'SELL'
+      && (!pendingFundPurchase || v.quantity != null || v.price != null || v.amount <= 0 || !v.navDate)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: '待确认申购需记录正数金额和成交净值日，净值与份额留空', path: ['navSource'] })
     }
     // 日期字段按北京时间自然日比较，避免服务器时区把同日零点误判为前一天。
     const orderDay = dateKeyAt(v.occurredAt)
     if (v.settlementDate && dateKeyAt(v.settlementDate) < orderDay) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: '预计到账日不能早于成交日', path: ['settlementDate'] })
+    }
+    if (pendingNav && v.type === 'SELL' && v.navDate && v.settlementDate
+      && dateKeyAt(v.settlementDate) < dateKeyAt(v.navDate)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: '预计到账日不能早于成交净值日', path: ['settlementDate'] })
     }
     if (v.navDate && dateKeyAt(v.navDate) < orderDay) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: '成交净值日不能早于下单日', path: ['navDate'] })

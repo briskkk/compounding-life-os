@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigateAfterWrite } from '@/lib/write-navigation'
 import { createTransaction } from '@/lib/actions'
-import { Field, FormMsg, btnCls, inputCls } from './fields'
+import { Field, FormMsg, btnCls, btnGhostCls, inputCls } from './fields'
 import { AssetPicker } from './asset-picker'
 import { TX_TYPE_LABEL } from '@/lib/labels'
 import type { TxType } from '@/lib/engine/types'
@@ -108,7 +108,7 @@ export function TxForm({
   const [beforeCutoff, setBeforeCutoff] = useState(true)
   const [fundQuote, setFundQuote] = useState<FundQuote | null>(null)
   const [fundQuoteState, setFundQuoteState] = useState<'idle' | 'loading' | 'error'>('idle')
-  const [priceTouched, setPriceTouched] = useState(false)
+  const [knownRedemptionNav, setKnownRedemptionNav] = useState(false)
   const [settleDateText, setSettleDateText] = useState('')
   const [settleTouched, setSettleTouched] = useState(false)
 
@@ -116,6 +116,8 @@ export function TxForm({
   const selectedAsset = assets.find((asset) => asset.id === assetId)
   const isLongTermAsset = selectedAsset?.cls === 'HUAWEI_STOCK'
   const isFund = selectedAsset?.cls === 'FUND'
+  const isFundPurchase = isFund && type === 'BUY'
+  const isFundRedemption = isFund && type === 'SELL'
   const compatibleAssets = assets.filter((asset) => asset.currency === selectedAccount?.currency)
   const routesCash = selectedAsset?.cls === 'CASH'
     && selectedAccount?.settlementAccountId
@@ -126,24 +128,28 @@ export function TxForm({
   const orderDate = new Date(`${dateText}T12:00:00+08:00`)
   // 以 15:00 前/后选择构造临界探针（前后各留余量），决定成交净值所属日
   const cutoffProbe = new Date(`${dateText}T${beforeCutoff ? '09' : '16'}:00:00+08:00`)
-  const navDate = isFund && (type === 'BUY' || type === 'SELL')
+  const navDate = dateText && (isFundPurchase || isFundRedemption)
     ? fundNavDate(orderDate, { qdii, submittedAt: cutoffProbe })
     : null
-  const defaultSettleDate = isFund && type === 'SELL' && navDate
+  const defaultSettleDate = isFundRedemption && navDate
     ? fundSettlementDate(navDate, { qdii })
     : null
   const confirmationDate = navDate ? fundConfirmationDate(navDate, { qdii }) : null
   const effectiveSettleDateText = settleTouched ? settleDateText : (defaultSettleDate ? fmtDate(defaultSettleDate) : '')
   const fundNavLabel = navDate ? fmtDate(navDate) : null
+  const today = fmtDate(new Date())
+  const canBackfillRedemption = isFundRedemption && fundNavLabel != null && fundNavLabel < today
+  const pendingRedemption = isFundRedemption && !(canBackfillRedemption && knownRedemptionNav)
+  const availableShares = holding?.availableQty ?? 0
   const fundPolicy = selectedAsset?.fundPolicy ?? null
-  const purchaseSuspended = Boolean(isFund && type === 'BUY' && fundPolicy && isFundPurchaseSuspended(orderDate, {
+  const purchaseSuspended = Boolean(dateText && isFundPurchase && fundPolicy && isFundPurchaseSuspended(orderDate, {
     purchaseSuspendedFrom: fundPolicy.purchaseSuspendedFrom ? new Date(fundPolicy.purchaseSuspendedFrom) : null,
     purchaseSuspendedUntil: fundPolicy.purchaseSuspendedUntil ? new Date(fundPolicy.purchaseSuspendedUntil) : null,
   }))
 
   // 基金资产选中后按成交净值日拉取：历史日期必须精确取当日官方净值，不能混用最新净值。
   useEffect(() => {
-    if (!isFund || !selectedAsset || !fundNavLabel) {
+    if (!isFundPurchase || !selectedAsset || !fundNavLabel) {
       setFundQuote(null)
       setFundQuoteState('idle')
       return
@@ -174,14 +180,7 @@ export function TxForm({
         setFundQuoteState('error')
     })
     return () => { alive = false }
-  }, [isFund, selectedAsset, fundNavLabel])
-
-  // 基金赎回：确认日变化时同步带出对应净值；用户正在手工改价时不抢写。
-  useEffect(() => {
-    if (isFund && type === 'SELL' && fundQuote && !priceTouched) {
-      setPriceText(String(fundQuote.price))
-    }
-  }, [isFund, type, fundQuote, priceTouched])
+  }, [isFundPurchase, selectedAsset, fundNavLabel])
 
   const amount = parseNum(amountText)
   const price = parseNum(priceText)
@@ -190,7 +189,7 @@ export function TxForm({
   const tradeAmount = isFund && type === 'BUY' && fundMode === 'amount'
     ? amount
     : amount ?? (quantity != null && price != null ? quantity * price : null)
-  const paymentPreview = tradeAmount != null && tradeAmount > 0 && fee != null && fee >= 0
+  const paymentPreview = !pendingRedemption && tradeAmount != null && tradeAmount > 0 && fee != null && fee >= 0
     && (type === 'BUY' || type === 'SELL')
     ? transactionPayment({ type, amount: tradeAmount, fee })
     : null
@@ -207,7 +206,7 @@ export function TxForm({
   function switchType(next: TxType) {
     setType(next)
     setFundQuoteState('idle')
-    setPriceTouched(false)
+    setKnownRedemptionNav(false)
     setPriceText('')
     setSettleTouched(false)
   }
@@ -241,14 +240,19 @@ export function TxForm({
       qty = null
       navSource = 'PENDING'
       navDateValue = navDate
+    } else if (pendingRedemption) {
+      px = null
+      amt = null
+      navSource = 'PENDING'
+      navDateValue = navDate
     } else if (isFund && (type === 'BUY' || type === 'SELL')) {
-      navSource = fundQuote?.source ?? null
+      navSource = isFundPurchase ? fundQuote?.source ?? null : null
       navDateValue = navDate
     }
     if ((type === 'BUY' || type === 'SELL') && amt == null && qty != null && px != null) {
       amt = qty * px
     }
-    if (isFund && type === 'SELL' && effectiveSettleDateText) {
+    if (isFundRedemption && (!pendingRedemption || settle) && effectiveSettleDateText) {
       settleDateValue = new Date(`${effectiveSettleDateText}T12:00:00+08:00`)
     }
 
@@ -274,7 +278,7 @@ export function TxForm({
       quantity: qty,
       price: px,
       amount: amt ?? 0,
-      fee: parseNum(feeText) ?? 0,
+      fee: pendingRedemption ? 0 : fee ?? 0,
       occurredAt: defaultTransactionDate(dateText, selectedAsset),
       navDate: navDateValue,
       navSource,
@@ -288,7 +292,7 @@ export function TxForm({
       const base = res.data?.replayed
         ? '这笔提交已在账本中，重复提交已自动忽略'
         : navSource === 'PENDING'
-          ? '申购已写入账本，净值与份额待官方确认'
+          ? pendingRedemption ? '赎回已登记，成交净值和金额待确认' : '申购已写入账本，净值与份额待官方确认'
           : isLongTermAsset ? '长期资产记录已保存' : '已写入账本，快照已重建'
       requestKeyRef.current = newRequestKey()
       form.reset()
@@ -298,7 +302,7 @@ export function TxForm({
       setPriceText('')
       setAmountText('')
       setFeeText('0')
-      setPriceTouched(false)
+      setKnownRedemptionNav(false)
       setSettleTouched(false)
       // 写入成功后走真实导航并带一次性提示（P0-11：不再依赖 router.refresh 的应用顺序）；
       // 快照重建失败等未完成部分必须以警告语气展示，不能当作成功。
@@ -335,7 +339,7 @@ export function TxForm({
               value={dateText}
               onChange={(e) => {
                 setDateText(e.target.value)
-                setPriceTouched(false)
+                setKnownRedemptionNav(false)
                 setPriceText('')
                 setSettleTouched(false)
               }}
@@ -379,6 +383,8 @@ export function TxForm({
                   const nextAsset = assets.find((asset) => asset.currency === nextAccount?.currency && asset.cls !== 'CASH')
                     ?? assets.find((asset) => asset.currency === nextAccount?.currency)
                   setAssetId(nextAsset?.id ?? '')
+                  setKnownRedemptionNav(false)
+                  setPriceText('')
                 }
               }}
             >
@@ -395,7 +401,7 @@ export function TxForm({
           <span className="mb-1 block text-[13px] text-ink-faint">资产</span>
           <AssetPicker assets={compatibleAssets} value={assetId} onChange={(next) => {
             setAssetId(next)
-            setPriceTouched(false)
+            setKnownRedemptionNav(false)
             setPriceText('')
             setSettleTouched(false)
           }} />
@@ -441,8 +447,9 @@ export function TxForm({
                       aria-pressed={beforeCutoff === before}
                       onClick={() => {
                         setBeforeCutoff(before)
-                        setPriceTouched(false)
+                        setKnownRedemptionNav(false)
                         setPriceText('')
+                        setSettleTouched(false)
                       }}
                       className={cx(
                         'min-h-11 flex-1 rounded-lg border px-3 text-[13px] transition-colors',
@@ -457,22 +464,50 @@ export function TxForm({
             )}
           </div>
 
+          {canBackfillRedemption && (
+            <label className="flex min-h-11 items-center gap-2 text-[13px] text-ink-dim">
+              <input
+                type="checkbox"
+                checked={knownRedemptionNav}
+                onChange={(event) => setKnownRedemptionNav(event.target.checked)}
+                className="accent-[#79bfff]"
+              />
+              补录已成交赎回
+            </label>
+          )}
           <div className="tx-form-values grid grid-cols-2 gap-3">
         {NEEDS_QTY.includes(type) && !(isFund && type === 'BUY' && fundMode === 'amount') && (
-          <Field label={isFund && type === 'SELL' ? '赎回份额' : '数量'} fieldKey="quantity" error={fieldErrors?.quantity}>
-            <input
-              name="quantity"
-              type="number"
-              min="0"
-              step="any"
-              required
-              value={qtyText}
-              onChange={(e) => setQtyText(e.target.value)}
-              className={cx(inputCls, sellOvershoot && 'border-up')}
-            />
-          </Field>
+          <div className={cx('min-w-0', pendingRedemption && 'col-span-2')}>
+            <div className={cx(pendingRedemption && 'flex items-end gap-2')}>
+              <Field label={isFundRedemption ? '赎回份额' : '数量'} className="min-w-0 flex-1" fieldKey="quantity" error={fieldErrors?.quantity}>
+                <input
+                  name="quantity"
+                  type="number"
+                  min="0"
+                  step="any"
+                  required
+                  value={qtyText}
+                  onChange={(e) => setQtyText(e.target.value)}
+                  className={cx(inputCls, sellOvershoot && 'border-up')}
+                />
+              </Field>
+              {pendingRedemption && dateText === today && (
+                <button
+                  type="button"
+                  className={btnGhostCls}
+                  disabled={availableShares <= 1e-8}
+                  onClick={() => setQtyText(String(availableShares))}
+                >
+                  全部可卖份额
+                </button>
+              )}
+            </div>
+            {pendingRedemption && (
+              <p className="mt-1 text-[13px] text-ink-dim">当前可卖 <span className="num">{fmtQty(availableShares)} 份</span></p>
+            )}
+          </div>
         )}
-        {NEEDS_PRICE.includes(type) && !(isFund && type === 'BUY' && fundMode === 'amount') && (
+        {NEEDS_PRICE.includes(type) && !pendingRedemption && !(isFund && type === 'BUY' && fundMode === 'amount') && (
           <Field label={isFund ? '净值' : '单价'} fieldKey="price" error={fieldErrors?.price}>
             <input
               name="price"
@@ -481,15 +516,12 @@ export function TxForm({
               step="any"
               required
               value={priceText}
-              onChange={(e) => {
-                setPriceTouched(true)
-                setPriceText(e.target.value)
-              }}
+              onChange={(e) => setPriceText(e.target.value)}
               className={inputCls}
             />
           </Field>
         )}
-        <Field
+        {!pendingRedemption && <Field
           label={
             type === 'VALUATION' ? '估值总额'
               : isFund && type === 'BUY' && fundMode === 'amount' ? '申购金额（不含手续费）'
@@ -510,13 +542,13 @@ export function TxForm({
             className={inputCls}
             required={!NEEDS_PRICE.includes(type) || (isFund && type === 'BUY' && fundMode === 'amount')}
           />
-        </Field>
-        <Field label="手续费" fieldKey="fee" error={fieldErrors?.fee}>
+        </Field>}
+        {!pendingRedemption && <Field label="手续费" fieldKey="fee" error={fieldErrors?.fee}>
           <input name="fee" type="number" min="0" step="any" value={feeText} onChange={(e) => setFeeText(e.target.value)} className={inputCls} />
-        </Field>
+        </Field>}
           </div>
 
-          {(type === 'BUY' || type === 'SELL') && (
+          {!pendingRedemption && (type === 'BUY' || type === 'SELL') && (
             <div className="mt-3 text-[13px] text-ink-dim" aria-label="收付金额预览" aria-live="polite">
               <p className="text-ink-faint">{isFund && type === 'BUY' && fundMode === 'amount' ? '申购金额不含手续费，手续费单独填写。' : '金额不含手续费；留空按数量 × 单价计算。'}</p>
               {paymentPreview && (
@@ -530,7 +562,7 @@ export function TxForm({
           )}
 
           {/* 基金卖出：预计到账日（赎回在途） */}
-          {isFund && type === 'SELL' && (
+          {isFundRedemption && (!pendingRedemption || settle) && (
             <Field label="预计到账日" className="tx-form-settle-date" fieldKey="settlementDate" error={fieldErrors?.settlementDate}>
               <input
                 type="date"
@@ -548,8 +580,8 @@ export function TxForm({
             <div className="tx-form-preview-head">
               <strong>确认摘要</strong>
             </div>
-          {fundQuoteState === 'loading' && <p className="text-ink-faint">正在获取对应净值…</p>}
-          {fundQuoteState === 'error' && (
+          {isFundPurchase && fundQuoteState === 'loading' && <p className="text-ink-faint">正在获取对应净值…</p>}
+          {isFundPurchase && fundQuoteState === 'error' && (
             <p className="text-amber">净值尚未取得；可先按金额写入账本，份额保持待确认。</p>
           )}
           {purchaseSuspended && (
@@ -569,7 +601,7 @@ export function TxForm({
               <span className="text-ink-faint"> · QDII · T+2 确认</span>
             </p>
           )}
-          {fundQuote && (
+          {isFundPurchase && fundQuote && (
             <p className="mt-1 text-ink-dim">
               净值 <span className="num text-ink">{fmtPrice(fundQuote.price)}</span>
               <span className="text-ink-faint">
@@ -599,22 +631,15 @@ export function TxForm({
               )}
             </div>
           )}
+          {pendingRedemption && (
+            <p className="mt-1 text-ink-dim">登记后冻结可卖份额。净值公布后去「基金确认」核对。</p>
+          )}
           {type === 'SELL' && (
             <>
-              {holding != null && (
-                <p className="mt-1 text-ink-dim">
-                  当前持有 <span className="num text-ink">{fmtQty(holding.quantity)} 份</span>
-                  <span className="text-ink-faint"> · 可卖 </span>
-                  <span className="num text-ink">{fmtQty(holding.availableQty)} 份</span>
-                  {holding.quantity - holding.availableQty > 1e-8 && (
-                    <span className="text-ink-faint">（{fmtQty(holding.quantity - holding.availableQty)} 份申购确认中）</span>
-                  )}
-                </p>
-              )}
               {paymentPreview && paymentPreview.amount > 0 && (
                 <p className="mt-1 text-ink-dim">
                   卖出净额 <span className="num text-accent">{fmtMoney(paymentPreview.amount, selectedAsset?.currency ?? 'CNY')}</span>
-                  {effectiveSettleDateText && <span className="text-ink-faint"> · {effectiveSettleDateText} 到账前计入在途资金</span>}
+                  {settle && effectiveSettleDateText && <span className="text-ink-faint"> · {effectiveSettleDateText} 到账前计入在途资金</span>}
                 </p>
               )}
               {sellOvershoot && (
@@ -653,7 +678,7 @@ export function TxForm({
           <div className="tx-form-message"><FormMsg msg={msg} /></div>
         </div>
         <button type="submit" disabled={pending || sellOvershoot || purchaseSuspended} className={cx(btnCls, 'tx-form-submit')}>
-          {pending ? '写入中…' : isLongTermAsset ? '保存长期资产记录' : '写入账本'}
+          {pending ? '写入中…' : pendingRedemption ? '登记赎回' : isLongTermAsset ? '保存长期资产记录' : '写入账本'}
         </button>
       </div>
     </form>

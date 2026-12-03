@@ -262,7 +262,7 @@ describe('基金交易规则（容差与可用份额）', () => {
 
   it('待确认申购不伪造净值与份额', () => {
     expect(() => assertTransactionRules(
-      { type: 'BUY', quantity: null, price: null, amount: 1000, navSource: 'PENDING' }, fund,
+      { type: 'BUY', quantity: null, price: null, amount: 1000, navSource: 'PENDING', navDate: D('2025-01-06') }, fund,
     )).not.toThrow()
   })
 

@@ -7,7 +7,7 @@ import { scopedDb } from '@/lib/scoped'
 import { verifyChain } from '@/lib/audit'
 import { marketHealth } from '@/lib/market/cache'
 import { ReadOnlyNotice, SetupScreen, Tag } from '@/components/ui'
-import { cx, fmtCNY, fmtDate, fmtDateTime, fmtPct } from '@/lib/format'
+import { cx, fmtCNY, fmtDate, fmtDateTime, fmtPct, fmtQty } from '@/lib/format'
 import { HealthRepairActions } from '@/components/health-repair-actions'
 import { ConfirmFundSettlementButton } from '@/components/confirm-fund-settlement-button'
 import { GovernanceNav } from '@/components/governance-nav'
@@ -400,15 +400,16 @@ export default async function DataHealthPage() {
       </details>
 
       <section id="fund-confirmation" className="health-confirmation-center">
-        <header><div><h2>基金确认闭环</h2></div><Link href="/fund-confirmations">进入份额核对 →</Link></header>
+        <header><div><h2>基金确认闭环</h2></div><Link href="/fund-confirmations">进入基金确认 →</Link></header>
         <div className="health-confirmation-list">
           {actionableFundEvents.length === 0 ? <div className="health-empty"><strong>没有待确认的基金事件</strong><p>估算净值与赎回到账均已闭环。</p></div> : actionableFundEvents.map((tx) => {
             const isEstimate = tx.navSource === 'ESTIMATE' || tx.navSource === 'PENDING'
+            const pendingRedemption = tx.type === 'SELL' && tx.navSource === 'PENDING'
             const isSettlement = tx.type === 'SELL' && tx.settlementDate != null
             const settlementConfirmed = confirmedSettlementIds.has(tx.id)
             const settlementDue = tx.settlementDate != null && tx.settlementDate.getTime() <= Date.now()
             if (!isEstimate && (!isSettlement || settlementConfirmed)) return null
-            return <article key={tx.id}><div><span>{isEstimate ? tx.navSource === 'PENDING' ? '份额待确认' : '待官方净值' : settlementDue ? '待确认到账' : '等待到账日'}</span><strong>{tx.asset.name}</strong><small>{tx.account.name} · 交易 {fmtDate(tx.occurredAt)}{tx.settlementDate ? ` · 预计到账 ${fmtDate(tx.settlementDate)}` : ''}</small></div><b className="num">{fmtCNY(Number(tx.amount))}</b><div>{isEstimate && <Link href={`/fund-confirmations?transaction=${tx.id}`} className="text-[13px] text-accent">核对份额</Link>}{!isEstimate && isSettlement && settlementDue && ctx.role !== 'VIEWER' && <ConfirmFundSettlementButton id={tx.id} />}</div></article>
+            return <article key={tx.id}><div><span>{isEstimate ? tx.type === 'BUY' && tx.navSource === 'PENDING' ? '份额待确认' : '待官方净值' : settlementDue ? '待确认到账' : '等待到账日'}</span><strong>{tx.asset.name}</strong><small>{tx.account.name} · 交易 {fmtDate(tx.occurredAt)}{tx.settlementDate ? ` · 预计到账 ${fmtDate(tx.settlementDate)}` : ''}</small></div><b className="num">{pendingRedemption ? `${fmtQty(Number(tx.quantity))} 份` : fmtCNY(Number(tx.amount))}</b><div>{isEstimate && <Link href={`/fund-confirmations?transaction=${tx.id}`} className="text-[13px] text-accent">{tx.type === 'SELL' ? '核对净值' : '核对份额'}</Link>}{!isEstimate && isSettlement && settlementDue && ctx.role !== 'VIEWER' && <ConfirmFundSettlementButton id={tx.id} />}</div></article>
           })}
         </div>
       </section>

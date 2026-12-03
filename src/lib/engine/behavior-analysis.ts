@@ -125,7 +125,7 @@ export function holdingSegments(
         }
         quantity += q
       } else if (tx.type === 'SELL') {
-        if (open == null) continue
+        if (tx.navSource === 'PENDING' || open == null) continue
         quantity = Math.max(0, quantity - q)
         sellAmount += tx.amount
         if (quantity <= 1e-9) pushClose(tx, quantity)

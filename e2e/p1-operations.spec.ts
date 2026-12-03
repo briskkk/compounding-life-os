@@ -7,7 +7,7 @@ test('P1 二级工作流从流水与健康中心可进入', async ({ page }) => 
   await expect(recordNav.getByRole('link', { name: /定投核对/ })).toHaveAttribute('href', '/investment-plans')
   await expect(recordNav.getByRole('link', { name: /资金日历/ })).toHaveCount(0)
   await expect(recordNav.getByRole('link', { name: /导入记录/ })).toHaveAttribute('href', '/transactions/imports')
-  await expect(page.getByRole('link', { name: '份额确认 →' })).toHaveAttribute('href', '/fund-confirmations')
+  await expect(page.getByRole('link', { name: '基金确认 →', exact: true })).toHaveAttribute('href', '/fund-confirmations')
   await page.getByText('更多流水操作', { exact: true }).click()
   const operations = page.getByRole('navigation', { name: '流水专项操作' })
   await expect(operations.getByRole('link', { name: '公司行动' })).toHaveAttribute('href', '/corporate-actions')
@@ -16,7 +16,7 @@ test('P1 二级工作流从流水与健康中心可进入', async ({ page }) => 
 
   await page.goto('/health')
   await expect(page.getByRole('link', { name: '行情质量 →' })).toHaveAttribute('href', '/health/market')
-  await expect(page.getByRole('link', { name: '进入份额核对 →' })).toHaveAttribute('href', '/fund-confirmations')
+  await expect(page.getByRole('link', { name: '进入基金确认 →' })).toHaveAttribute('href', '/fund-confirmations')
 })
 
 test('公司行动账本说明事件与流水边界', async ({ page }) => {
