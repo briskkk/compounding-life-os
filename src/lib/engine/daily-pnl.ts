@@ -1,4 +1,4 @@
-// 组合当日行情汇总：统一终端首页与看盘页的市值、昨收基准和盈亏口径
+// 北京归属日的昨收汇总。看盘顶部和桌面 glance 改用市场交易日回放，不走这里。
 import { livePreviousClose, liveQuoteAttribution, type PortfolioDayInput } from './portfolio-day'
 import { dailyPnlBaseline, type DailyTradeActivity } from './daily-trades'
 

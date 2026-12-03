@@ -1,7 +1,7 @@
 ---
 status: canonical
 owner: project-maintainers
-last_verified: 2026-12-02
+last_verified: 2026-12-03
 ---
 
 # 已确认决策
@@ -56,7 +56,7 @@ last_verified: 2026-12-02
 | 家庭会计快照与原有独立对账口径采用北京日期 | 美股美东 D 日在北京归属视图计入 D+1；PriceBar 保存交易所交易日，账本保存真实发生时刻 | [ADR-027](../docs/adr/027-beijing-attribution-of-exchange-sessions.md)（适用范围见 ADR-054） |
 
 | 投资日报由客户端提供 | 网页看盘移除日报入口、预览及导图；旧链接跳回看盘；桌面及创作者快照保留 | [ADR-048](../docs/adr/048-retire-web-investment-daily.md) |
-| 桌面摘要只用真实用户会话 | glance 复用 Web 看盘估值，tasks 复用总览待办；均附用户/家庭 scope，private/no-store，无全局 Key 回落 | [ADR-045](../docs/adr/045-desktop-session-glance.md) |
+| 桌面摘要只用真实用户会话，当日盈亏与看盘同一市场交易日 | glance 与日报汇总的 dayPnl、百分比、覆盖和 asOfDate 使用看盘 `selectTradingDay`；tasks 仍复用总览待办。会话、private/no-store、无全局 Key 回落不变 | [ADR-045](../docs/adr/045-desktop-session-glance.md) · [ADR-065](../docs/adr/065-desktop-glance-trading-day.md) |
 
 ## 补充已定规则
 
