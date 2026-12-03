@@ -6,11 +6,17 @@ import { observeLivePortfolio } from './live-portfolio'
 import { mergePositionsByAsset } from './merge'
 import { roundMoney } from './ledger'
 import { buildIntradayCurves, type CurveHolding } from './intraday'
+import type { PerformanceCurvePoint } from './period-performance'
 import { dateKeyAt, seriesTradingDate } from './watch-market'
 
-/** A single read-only snapshot. Rankings, chart and total share the quote/ledger basis. */
-export function buildDailyReport(state: EngineState, minuteSeries: Map<string, IntradaySeries>, now: Date) {
-  const glance = buildDesktopGlance(state, now)
+/** 汇总与 glance 同一笔市场交易日收益。榜单和分时仍按报价场次，末点对不上汇总时不返回曲线。 */
+export function buildDailyReport(
+  state: EngineState,
+  minuteSeries: Map<string, IntradaySeries>,
+  now: Date,
+  report: PerformanceCurvePoint | null,
+) {
+  const glance = buildDesktopGlance(state, now, report)
   const observation = observeLivePortfolio(state, now)
   const date = dateKeyAt(now)
   const rateFor = (currency: string) => currency === 'USD' ? state.currencyRates.USD

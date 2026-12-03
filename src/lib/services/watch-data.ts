@@ -7,42 +7,14 @@ import { mergePositionsByAsset } from '@/lib/engine/merge'
 import { dailyTradeActivities, type DailyTradeActivity } from '@/lib/engine/daily-trades'
 import { foldTransactionsAt, pendingFundPurchasesAt, pendingSettlementsAt, positionKey, roundMoney } from '@/lib/engine/ledger'
 import { isPortfolioAssetClass } from '@/lib/asset-classification'
-import { performanceBetween } from '@/lib/engine/period-performance'
 import { REPORT_DAY_MS, scopeTradingDayLedger, tradingDayCutoff, tradingDayKey, tradingDayStamp, tradingMarketClosed } from '@/lib/engine/trading-day'
 import { valuePositions } from '@/lib/engine/valuation'
-import { isReturnObservation } from '@/lib/engine/valuation-status'
 import { dateKeyAt } from '@/lib/engine/watch-market'
-import { loadTradingDayInputs, tradingDayPortfolio } from '@/lib/services/trading-day-performance'
+import { loadTradingDayInputs, selectTradingDay } from '@/lib/services/trading-day-performance'
 import { loadTradingDayPositions } from '@/lib/services/trading-day-positions'
 import { assetTracksGoldBenchmark, marketPriceSymbol } from '@/lib/market/gold'
 
 import type { StaticRow, WatchHolding } from '@/lib/engine/watch-holdings'
-
-function selectTradingDay(inputs: Awaited<ReturnType<typeof loadTradingDayInputs>>, selectedDate: string | null) {
-  const observations = (points: ReturnType<typeof tradingDayPortfolio>) => points
-    .filter((point) => isReturnObservation(point.valuationStatus))
-    .map((point) => point.date)
-  const recent = tradingDayPortfolio(inputs, 14)
-  const recentDates = observations(recent)
-  const recentDay = selectedDate ?? recentDates.at(-1)
-  // Reuse the short window when it contains both the selected day and its return anchor.
-  const useRecent = recentDay != null && recent.some((point) => point.date === recentDay)
-    && recentDates.some((date) => date < recentDay)
-  const series = useRecent ? recent : tradingDayPortfolio(inputs)
-  const dates = useRecent ? recentDates : observations(series)
-  const latest = dates.at(-1) ?? null
-  const day = selectedDate ?? latest
-  const report = day ? performanceBetween(series, day, day).curve.find((point) => point.date === day) ?? null : null
-  return {
-    report,
-    dates: {
-      selected: selectedDate,
-      latest,
-      previous: day ? dates.findLast((date) => date < day) ?? null : null,
-      next: day ? dates.find((date) => date > day) ?? null : null,
-    },
-  }
-}
 
 export async function loadWatchData(ctx: FamilyCtx, requestedDate?: string | string[]) {
   const now = new Date()

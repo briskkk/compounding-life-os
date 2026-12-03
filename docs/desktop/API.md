@@ -38,27 +38,24 @@ VIEWER 可读。
 ```
 
 - 金额为 CNY。净资产、可投资资产直接使用 Web `loadEngineState`，含申购/赎回在途，净资产扣负债。
-- 当日盈亏和百分比使用 Web 看盘及收益日历同源的 `observeLivePortfolio` → `dailyQuoteValuation` / `summarizeDailyPortfolio`。按同场昨收、当前人民币价及账本买卖、收入、费用调整；保留当日清仓损益。未知申购份额不猜持仓。
-- `dayPct` 单位为百分数（`1` = `1%`），比较基准是可投资组合当前值（含静态可投资资产及在途）减当日盈亏；非正基准返回 null。不同于旧 mobile summary 以全部资产为基准的百分比；不要要求两接口百分比相同。
-- 所有参与计算的行情均无当日昨收基准时，两个 day 字段为 null；部分缺失时只合计有基准部分，显示 `PARTIAL`。有完整证据且当日涨跌为零时才返回数值 0。
-- `coveragePct` 为 0–100：分母是合并跨账户后的行情组合资产绝对当前市值之和，分子是其中有当前允许场次昨收基准的绝对当前市值。无报价时成本回落市值仍进分母。排除现金、人工估值、房产、员工长期持股及在途；不是净资产估值覆盖率，也不证明汇率时效。零分母为 null；当天清仓可能有损益而分母为零，仍返回 null。
-- `asOfDate` 为参与损益的报价按 ADR-027 转换后的北京收益归属日 `YYYY-MM-DD`。美东 D 日归北京 D+1，晚间仍容纳归明天的美股场次；两个归属日同时参与时返回 null（保留合计损益）。没有当日证据时为 null。
-- `quoteAsOf` 为参与损益报价中最早的可证明数据时间，规范化为 ISO UTC；只有全部参与报价都具备可证明时点时才返回。UNKNOWN、模型/新浪估算、模拟、无效或未来时间不能用作行情时间；这些情况返回 null。不会补拉行情。
+- `dayPnl` 与 `dayPct` 使用看盘顶部「组合当日盈亏」同一计算：`loadTradingDayInputs` → `selectTradingDay(inputs, null)` → `tradingDayPortfolio` / `performanceBetween`。`dayPnl` 是该点的 `dailyAmount`（分位四舍五入）。没有收益观察时为 null，不把上一个没有收益观察的日子补成 0；观察日涨跌为 0 时返回 0。
+- `dayPct` 单位仍是百分数（`1` = `1%`），等于看盘 `dailyPct × 100`。比较基准是 `performanceBetween` 的 `returnBaseNetWorth`（上一笔收益观察的可投资资产，资金流按该函数计入），不是「当前市值减当日盈亏」，也不是北京归属日的昨收基准。基准非正时为 null。不要拿它和 mobile summary 的百分比比较。
+- `coveragePct` 为 0–100，等于该交易日点的 `valuationCoverage × 100`：分子是估值日落在该市场交易日的行情市值，分母是纳入估值的行情市值。看盘把这个比例四舍五入后写成「部分估值 N%」或「当日行情覆盖 N%」。它不是「有昨收的持仓占行情市值的比例」。已确认休市可以让覆盖低于 100，同时状态仍是 `LIVE` 或 `SETTLED`。分母为零时为 null。
+- `asOfDate` 是这笔收益的市场交易日 `YYYY-MM-DD`，与看盘标题上的日期相同。美股用美东场次日，不写成 ADR-027 的北京归属日。没有收益观察时为 null。周末或休市若最近一个收益观察日更早，这里是那一天，而不是北京今天，盈亏也不再被清空。
+- `quoteAsOf` 是 `tradingDate` 等于 `asOfDate` 的当前报价里，最早一个可证明的数据时间，ISO UTC。该交易日上只要有一笔报价无法证明时点，就整列返回 null。UNKNOWN、模型/新浪估算、模拟、无效或未来时间不能用作行情时间。它不决定交易日，也不会为了补时间去拉行情。
 - `syncedAt` 为摘要组装完成的服务端 ISO 时间，仅代表此响应同步时点，不是行情时间。
 
-状态仅描述当日行情组合，不保证全部家庭资产结算或全市场休市：
+状态跟随看盘该点的估值状态，不表示全部家庭资产已结算：
 
 | 状态 | 证据 |
 | --- | --- |
-| UNAVAILABLE | 无允许场次的昨收基准（包括空组合、仅现金、全部旧报价） |
-| PARTIAL | 部分行情行缺少允许场次的昨收基准；优先于其他状态 |
-| SETTLED | 全部行情行有基准、单一归属日、全部为官方基金净值；不声称家庭月结完成 |
-| LIVE | 全部行情行有基准、单一归属日、全部真实市场 LIVE 报价，且数据时间距同步不超过 15 分钟 |
-| ESTIMATED | 其他有当日基准的情况，包括盘中基金估值、延迟、未知时点、收盘市场报价或混合归属日 |
+| UNAVAILABLE | 没有收益观察（空组合、只有资金流或休市、没有可计算的交易日） |
+| PARTIAL | 看盘估值为部分估值：该交易日仍有待补的行情缺口 |
+| SETTLED | 看盘估值为已结算。已确认休市造成的覆盖不足不单独改成 PARTIAL |
+| LIVE | 看盘估值为实时。不再要求全部报价都在 15 分钟以内 |
+| ESTIMATED | 有收益观察，但估值状态不是上面三类（例如旧的 LEGACY 点） |
 
-周末、节假日或跨日：不把上个交易日的涨跌继续展示为今日涨跌；旧行情可继续支撑资产估值，day 字段无当前场次证据则 null。美股周六凌晨落定的周五场次仍可按既有北京归属规则参与。判断沿用现有场次规则，不新增交易日历猜测，也不为了字段齐全回查历史收盘或快照。
-
-实现只加载现有引擎状态与家庭名称。不调用 mobile summary、账户明细、目标/FIRE、历史收益或快照装配；没有新增账本写入、schema 或迁移。原有引擎的 SWR 行情读取与后台刷新行为保留，不额外拉取行情填元数据。
+实现读取现有引擎状态、家庭名称，以及看盘同一份交易日行情与汇率序列。不调用 mobile summary、账户明细、目标或 FIRE。不写账本，无 schema 或迁移。报价仍来自引擎已有读取，不为了填 `quoteAsOf` 额外请求行情。
 
 ## GET /api/desktop/daily-report
 
@@ -69,9 +66,9 @@ CLO Desk 投资日报的只读图片数据。
   ok: true,
   scope: { userId: string, familyId: string, familyName?: string },
   report: {
-    date: string, // 北京当天 YYYY-MM-DD
+    date: string, // 北京当天 YYYY-MM-DD；盈亏所属交易日看 valuation.asOfDate
     pnl: number | null,
-    pct: number | null, // 1 = 1%，与 glance 相同基准
+    pct: number | null, // 1 = 1%，与 glance 相同的市场交易日基准
     valuation: { /* 与 glance 的 valuation 相同 */ },
     leaders: Array<{ assetId: string, name: string, pnl: number, pct: number | null }>,
     remainingPnl: number | null,
@@ -83,8 +80,9 @@ CLO Desk 投资日报的只读图片数据。
 }
 ```
 
-- 金额均为 CNY。汇总直接复用 glance；正收益跨账户合并后按收益金额降序最多五项，余项与汇总分币对账。无当日收益证据返回 null，不补零或示例。
-- 分时复用现有市场/基金分钟源和看盘曲线引擎，不持久化估值。仅匹配当前报价场次，末点与汇总对账；未取得曲线或不能对账则空数组和 UNAVAILABLE。缺分钟成员的常量贡献沿用看盘语义，不能把图解释成全部资产的逐分钟实测。
+- 金额均为 CNY。`pnl`、`pct` 和 `valuation` 直接复用 glance 的市场交易日汇总，不另用 `observeLivePortfolio`。无收益观察时 pnl/pct 为 null，不补零或示例。`date` 仍是北京当天，和 `valuation.asOfDate` 不是同一天时，以 `asOfDate` 作为这笔盈亏的交易日。
+- 正收益榜仍按报价场次的昨收盈亏取前五。`remainingPnl` 是交易日汇总减去已列出的正收益，因此同时包含未上榜持仓，以及榜单口径和交易日汇总之间的差额。
+- 分时复用现有市场/基金分钟源和看盘曲线引擎，不持久化估值。仅匹配当前报价场次；末点必须与交易日汇总对上，对不上则空数组和 UNAVAILABLE。缺分钟成员的常量贡献沿用看盘语义，不能把图解释成全部资产的逐分钟实测。
 - operations 为截至响应生成时刻、北京当天的有效 BUY/SELL，排除冲正、内部腿、关联结算腿；未知份额标 pending。不输出账户、份额、成本和操作时间。
 - `simulated` 显示开发模拟源状态，客户端应标注模拟行情；新增字段向后兼容，旧客户端可忽略未知字段。正式接口不输出 demo。
 - 身份、scope、VIEWER、401、缓存策略与其它桌面接口相同。

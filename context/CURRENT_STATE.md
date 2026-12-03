@@ -28,6 +28,8 @@ last_verified: 2026-12-03
 
 ## 最近完成
 
+- 桌面当日盈亏对齐看盘（2026-12-03，本地，ADR-065）：`GET /api/desktop/glance` 的 `dayPnl`、`dayPct`、`coveragePct` 和 `asOfDate` 改为看盘 `selectTradingDay` 的市场交易日收益，不再使用北京归属日的 `observeLivePortfolio`。投资日报汇总复用同一点。无 schema 或环境变量变更，未部署。
+
 - 基金赎回登记（2026-12-03）：普通卖出先录份额，支持填入全部可卖份额。登记后冻结可卖份额，成交净值与费用在基金确认中核对。仅在历史净值日显示补录已成交赎回入口。
 
 - 历史日报快照对齐实时黄金与休市（2026-12-03，本地）：`GET /api/desktop/daily-report-snapshot` 纳入有克数、按 Au99.99 计价的黄金，即使 `manual` 仍为真。收盘和分钟点读取 `AU9999`，手工总额不再计入期初资本。每个场次增加 `closed`，与看盘的 `tradingMarketClosed` 相同。首饰和只有总额的黄金仍不进入行情场次。无 schema 变更，未部署。

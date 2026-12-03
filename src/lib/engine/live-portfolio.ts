@@ -1,4 +1,4 @@
-// 看盘、收益日历与桌面摘要共用的实时组合观察；不加载行情或历史序列。
+// 北京归属日的实时报价观察。看盘顶部和桌面 glance 不使用这里，它们走市场交易日回放。
 import { isPortfolioAssetClass } from '@/lib/asset-classification'
 import type { EngineState } from '@/lib/queries'
 import { mergePositionsByAsset } from './merge'

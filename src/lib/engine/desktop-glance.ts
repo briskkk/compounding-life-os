@@ -1,49 +1,60 @@
-import type { EngineState } from '@/lib/queries'
-import { observeLivePortfolio } from './live-portfolio'
-import { attributionDateKey } from './portfolio-day'
+import type { EngineQuote, EngineState } from '@/lib/queries'
+import type { PerformanceCurvePoint } from './period-performance'
 import { roundMoney } from './ledger'
 
 export type DesktopValuationStatus = 'LIVE' | 'ESTIMATED' | 'SETTLED' | 'PARTIAL' | 'UNAVAILABLE'
 
-/** 时间与覆盖只描述当日行情组合，不声称房产、人工估值或汇率已结算。 */
-export function buildDesktopGlance(state: EngineState, now: Date) {
-  const observation = observeLivePortfolio(state, now)
-  const covered = observation.market.filter((item) => item.previousValueCny != null)
-  const dates = new Set(covered.map((item) => attributionDateKey(item.asset, item.quote?.tradingDate)))
-  // UNKNOWN、模型及新浪估值的 asOf 可能只是接收时点，不能用作行情时间。
-  const quoteTimes = covered.map(({ quote }) => {
-    if (!quote || !quote.freshness || quote.freshness === 'UNKNOWN'
-      || quote.kind === 'SIMULATED' || quote.kind === 'MODEL_ESTIMATE' || quote.kind === 'SINA_ESTIMATE') return null
-    const time = Date.parse(quote.asOf)
-    return Number.isFinite(time) && time <= now.getTime() ? time : null
-  })
-  const hasDailyEvidence = covered.length > 0
-  let status: DesktopValuationStatus = 'UNAVAILABLE'
-  if (hasDailyEvidence) {
-    if (covered.length < observation.market.length) status = 'PARTIAL'
-    else if (dates.size === 1 && covered.every(({ quote }) => quote?.kind === 'OFFICIAL_NAV')) status = 'SETTLED'
-    else if (dates.size === 1 && covered.every(({ quote }, index) => (
-      quote?.kind === 'MARKET' && quote.freshness === 'LIVE'
-      && quoteTimes[index] != null && now.getTime() - quoteTimes[index]! <= 15 * 60_000
-    ))) status = 'LIVE'
-    else status = 'ESTIMATED'
-  }
+const UNPROVABLE_QUOTE_KINDS = new Set(['SIMULATED', 'MODEL_ESTIMATE', 'SINA_ESTIMATE'])
+
+/** 看盘顶部同一笔市场交易日收益。金额、百分比基准、覆盖和 asOfDate 都取自该点。 */
+export function buildDesktopGlance(
+  state: Pick<EngineState, 'netWorth' | 'investable' | 'quotes'>,
+  now: Date,
+  report: PerformanceCurvePoint | null,
+) {
+  const ratio = report?.valuationCoverage
   return {
     netWorth: {
       netWorth: state.netWorth,
       investable: state.investable,
-      dayPnl: hasDailyEvidence ? roundMoney(observation.summary.pnlCny) : null,
-      dayPct: hasDailyEvidence && observation.summary.pnlPct != null
-        ? roundMoney(observation.summary.pnlPct * 100) : null,
+      dayPnl: report?.dailyAmount == null ? null : roundMoney(report.dailyAmount),
+      dayPct: report?.dailyPct == null ? null : roundMoney(report.dailyPct * 100),
     },
     valuation: {
-      asOfDate: dates.size === 1 ? [...dates][0] : null,
-      // 只有全部参与损益的行情都能证明时点，才给出最早的时间（保守水位）。
-      quoteAsOf: hasDailyEvidence && quoteTimes.every((time) => time != null)
-        ? new Date(Math.min(...quoteTimes as number[])).toISOString() : null,
+      asOfDate: report?.date ?? null,
+      quoteAsOf: earliestQuoteAsOf(state.quotes.values(), now, report?.date ?? null),
       syncedAt: now.toISOString(),
-      status,
-      coveragePct: observation.coverage == null ? null : Math.max(0, Math.min(100, observation.coverage * 100)),
+      status: glanceStatus(report),
+      coveragePct: ratio == null || !Number.isFinite(ratio) ? null : Math.max(0, Math.min(100, ratio * 100)),
     },
   }
+}
+
+function glanceStatus(report: PerformanceCurvePoint | null): DesktopValuationStatus {
+  if (!report) return 'UNAVAILABLE'
+  switch (report.valuationStatus) {
+    case 'PARTIAL': return 'PARTIAL'
+    case 'SETTLED': return 'SETTLED'
+    case 'LIVE': return 'LIVE'
+    case 'CLOSED':
+    case 'NO_UPDATE':
+    case 'FLOW_ONLY': return 'UNAVAILABLE'
+    default: return 'ESTIMATED'
+  }
+}
+
+/** 只接受该市场交易日上、且全部都能证明时点的报价；不能证明则整列留空。 */
+function earliestQuoteAsOf(quotes: Iterable<EngineQuote>, now: Date, marketDay: string | null): string | null {
+  if (!marketDay) return null
+  const onDay = [...quotes].filter((quote) => quote.tradingDate === marketDay)
+  if (onDay.length === 0) return null
+  const times = onDay.map((quote) => provableQuoteTime(quote, now))
+  if (times.some((time) => time == null)) return null
+  return new Date(Math.min(...times as number[])).toISOString()
+}
+
+function provableQuoteTime(quote: EngineQuote, now: Date): number | null {
+  if (!quote.freshness || quote.freshness === 'UNKNOWN' || (quote.kind && UNPROVABLE_QUOTE_KINDS.has(quote.kind))) return null
+  const time = Date.parse(quote.asOf)
+  return Number.isFinite(time) && time <= now.getTime() ? time : null
 }

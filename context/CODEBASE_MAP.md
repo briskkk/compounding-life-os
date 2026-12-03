@@ -57,9 +57,9 @@ Route Handlers：
 - `src/app/api/positions/route.ts`、`positions/[assetId]/route.ts`：持仓与资产详情（移动端）；列表附投资风格、境内/境外市场分组、互斥组合分组与自定义标签。
 - `src/app/api/mobile/summary/route.ts`：移动端总览/账户/FIRE 数据包。
 - `src/app/api/desktop/daily-report-snapshot/route.ts`：按请求日期返回家庭范围内的日报计算输入。保留相邻两场美股及对应起末持仓、报价、交易和汇率，按场次附现有行情源和已归档基金估值的分钟点。有克数的上金所黄金读取 `AU9999`，场次带 `closed`。客户端决定归属口径并生成分时曲线。
-- `src/app/api/desktop/glance/route.ts`：真实用户会话的轻量摘要，复用引擎资产与 Web 当日损益；时间与覆盖契约见 `docs/desktop/API.md`。
+- `src/app/api/desktop/glance/route.ts`：真实用户会话的轻量摘要。净资产取引擎状态；`dayPnl`、百分比、覆盖和 `asOfDate` 与看盘 `selectTradingDay` 同一市场交易日。契约见 `docs/desktop/API.md`。
 - `src/app/api/desktop/tasks/route.ts`：真实用户会话的总览待办，附用户/家庭 scope；不加载持仓或行情。
-- `src/app/api/desktop/daily-report/route.ts`、`src/lib/engine/daily-report.ts`、`src/lib/services/daily-report-series.ts`：真实会话投资日报快照，复用当日收益与分钟源，前五/余项/末点对账；契约见 `docs/desktop/API.md`。
+- `src/app/api/desktop/daily-report/route.ts`、`src/lib/engine/daily-report.ts`、`src/lib/services/daily-report-series.ts`：真实会话投资日报。汇总复用 glance 的市场交易日收益；正收益榜和分钟曲线仍按报价场次，末点须与汇总对上。契约见 `docs/desktop/API.md`。
 - `src/app/api/creator/v1/daily-snapshots/route.ts`、`src/lib/creator-export-contract.ts`、`src/lib/engine/creator-snapshot.ts`、`src/lib/services/creator-export.ts`：独立导出配置/可撤销只读凭证、固定账户可投资范围、北京日期的正式历史日终重放与稳定内容版本；缺证据 pending。契约与虚构联调响应见 `docs/creator-daily-snapshots.md`，默认关闭，无财务写入。
 - `src/app/watch/daily/page.tsx`：旧网页日报链接跳至看盘；日报展示和图片生成由客户端提供（ADR-048）。
 - `src/app/api/mobile/returns-calendar/route.ts`：与 Web 看盘同源的日/月/年收益日历、估值缺口和当日流水。
@@ -90,7 +90,7 @@ Route Handlers：
 - `src/lib/services/transactions.ts`：共享事务写服务（流水创建/冲正的校验、结算联动、审计、快照刷新）—— Server Actions 与移动端 API 复用同一写路径。
 - `src/lib/services/fund-confirmations.ts`、`reviews.ts`、`reconciliation.ts`：基金确认、复盘保存与账户对账的 Web / APP 共享写服务；基金确认先生成官方净值与应确认份额预览，写入时重新校验平台份额。
 - `src/lib/services/api-auth.ts`：API 认证分界：读可回落全局 Key，写必须真实用户会话。
-- `src/lib/queries.ts`：页面 View Model 装配、实时估值、目标与家庭净资产序列。看盘由 `src/lib/services/watch-data.ts` 装配持仓与行情，交易日组合收益由 `trading-day-performance.ts` 提供。
+- `src/lib/queries.ts`：页面 View Model 装配、实时估值、目标与家庭净资产序列。看盘由 `src/lib/services/watch-data.ts` 装配持仓与行情，交易日组合收益由 `trading-day-performance.ts` 的 `selectTradingDay` 提供，桌面 glance 复用同一函数。
 - `src/lib/review-data.ts`：复盘页 View Model；历史价格/汇率、同源组合/资产日曲线、在途资金、基准与已保存记录装配。
 - `src/lib/review-workspace.ts`：复盘域 URL 上下文纯函数（月份/日期/范围/步骤解析与非法值回落），供复盘二级入口与页面共用。
 - `src/components/review-domain-nav.tsx`：复盘域二级入口（月结中心 / 周期复盘 / 分组复盘 / 长期复盘 / 决策库），把当前周期上下文带到目标页面。
@@ -98,7 +98,7 @@ Route Handlers：
 - `src/components/strategy-groups.tsx`、`src/lib/engine/strategy-groups.ts`：看盘热力图使用市场交易日的持仓贡献，组合总额与分组贡献的差额单列。
 - `src/components/asset-classification-editor.tsx`、`strategy-target-editor.tsx`、`performance-scope-picker.tsx`：结构页直接分组、自定义目标编辑和组合收益筛选。
 - `src/lib/snapshots.ts`：从首笔流水完整回放财富序列；日格按北京日历日切分、快照终点取北京今天（ADR-027）；`rebuildSnapshots` 支持按 `affectedSince` 增量重建，异常超长日期显式拒绝而不静默截断。`src/lib/engine/portfolio-day.ts` 是北京归属日的唯一判定（美股 +1、实时窗口与昨收基线）。
-- `src/lib/services/trading-day-performance.ts`、`src/lib/engine/trading-day.ts`：组合收益、复盘和客户端接口共用市场交易日读模型，按原始 PriceBar 和投影账本回放。财富序列与逐资产收益使用 `src/lib/engine/ledger.ts` 的同一逐日估值回放。
+- `src/lib/services/trading-day-performance.ts`、`src/lib/engine/trading-day.ts`：组合收益、复盘、看盘顶部和桌面 glance 共用市场交易日读模型，按原始 PriceBar 和投影账本回放。`selectTradingDay` 是看盘与 glance 的当日点。财富序列与逐资产收益使用 `src/lib/engine/ledger.ts` 的同一逐日估值回放。
 - `src/lib/services/trading-day-positions.ts`、`src/lib/services/trading-day-transactions.ts`：按同一交易日计算账户和持仓盈亏，查询家庭作用域内的日历流水。
 - `src/lib/audit.ts`：审计哈希、完整性验证及同家庭串行事务；`chainScope + chainKey` 唯一约束与冲突重试防止并发分叉。
 - `src/lib/export.ts`、`src/lib/csv.ts`：CSV 出入双向格式；`ImportBatch` 负责批次指纹、幂等与对账。

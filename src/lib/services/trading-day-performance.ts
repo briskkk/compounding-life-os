@@ -158,6 +158,38 @@ export function latestTradingDayReturn(series: PerformancePoint[]) {
   return performanceBetween(series, last.date, last.date).curve.find((point) => point.date === last.date) ?? null
 }
 
+export type TradingDayInputs = Awaited<ReturnType<typeof loadTradingDayInputs>>
+
+/**
+ * 看盘顶部「组合当日盈亏」与桌面 glance 共用的交易日选择。
+ * 最新视图取最近一个收益观察日；短窗口同时含该日和更早的收益观察时不再回放全历史。
+ */
+export function selectTradingDay(inputs: TradingDayInputs, selectedDate: string | null) {
+  const observations = (points: ReturnType<typeof tradingDayPortfolio>) => points
+    .filter((point) => isReturnObservation(point.valuationStatus))
+    .map((point) => point.date)
+  const recent = tradingDayPortfolio(inputs, 14)
+  const recentDates = observations(recent)
+  const recentDay = selectedDate ?? recentDates.at(-1)
+  // Reuse the short window when it contains both the selected day and its return anchor.
+  const useRecent = recentDay != null && recent.some((point) => point.date === recentDay)
+    && recentDates.some((date) => date < recentDay)
+  const series = useRecent ? recent : tradingDayPortfolio(inputs)
+  const dates = useRecent ? recentDates : observations(series)
+  const latest = dates.at(-1) ?? null
+  const day = selectedDate ?? latest
+  const report = day ? performanceBetween(series, day, day).curve.find((point) => point.date === day) ?? null : null
+  return {
+    report,
+    dates: {
+      selected: selectedDate,
+      latest,
+      previous: day ? dates.findLast((date) => date < day) ?? null : null,
+      next: day ? dates.find((date) => date > day) ?? null : null,
+    },
+  }
+}
+
 export function currentTradingDayReturn(inputs: Awaited<ReturnType<typeof loadTradingDayInputs>>) {
   const recent = tradingDayPortfolio(inputs, 14)
   const report = latestTradingDayReturn(recent)
