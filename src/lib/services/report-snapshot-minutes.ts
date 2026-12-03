@@ -1,5 +1,7 @@
 import { prisma } from '@/lib/db'
+import { sgeSessionDate } from '@/lib/engine/sge-session'
 import { dateKeyAt } from '@/lib/engine/watch-market'
+import { isSgeGoldSymbol } from '@/lib/market/gold'
 import { recentExchangeMinutes, type IntradayPoint } from '@/lib/market/intraday'
 
 type AssetRequest = { id: string; symbol: string; fund: boolean; us: boolean; days: Set<string> }
@@ -46,8 +48,11 @@ export async function loadReportSnapshotMinutes(
     const byDay = new Map<string, Map<number, IntradayPoint>>()
     for (const point of series) {
       if (!Number.isFinite(point.t) || point.t > now.getTime() || !(point.price > 0) || !Number.isFinite(point.price)) continue
-      const day = dateKeyAt(point.t, asset.us ? 'America/New_York' : 'Asia/Shanghai')
-      if (!asset.days.has(day)) continue
+      // Au99.99 night trading opens the next session, including Monday after a Friday night.
+      const day = isSgeGoldSymbol(asset.symbol)
+        ? sgeSessionDate(new Date(point.t))
+        : dateKeyAt(point.t, asset.us ? 'America/New_York' : 'Asia/Shanghai')
+      if (!day || !asset.days.has(day)) continue
       const points = byDay.get(day) ?? new Map<number, IntradayPoint>()
       points.set(point.t, point)
       byDay.set(day, points)

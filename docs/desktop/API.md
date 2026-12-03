@@ -1,6 +1,6 @@
 # CLO Desk 服务端契约
 
-更新于 2026-11-27。三个接口均为动态 GET，所有响应（包括 401/500）带
+更新于 2026-12-03。三个接口均为动态 GET，所有响应（包括 401/500）带
 `Cache-Control: private, no-store` 和 `Vary: Cookie, Authorization`。
 
 ## 身份与家庭
@@ -91,7 +91,40 @@ CLO Desk 投资日报的只读图片数据。
 
 ## GET /api/desktop/daily-report-snapshot
 
-指定日期的日报计算输入，沿用同一用户会话、家庭范围与不可缓存响应。请求 `?date=YYYY-MM-DD`。资产场次提供起末份额、收盘与前收、有效流水和可用分钟点 `{ t, price }`。时间为 epoch 毫秒，价格为原币。A 股、港股及美股分钟点取自相应交易所场次，场外基金取自已保存的盘中估值。缺分钟证据的场次返回空序列。
+指定日期的日报计算输入，沿用同一用户会话、家庭范围与不可缓存响应。请求 `?date=YYYY-MM-DD`。资产场次提供起末份额、收盘与前收、`closed`、有效流水和可用分钟点 `{ t, price }`。时间为 epoch 毫秒，价格为原币。A 股、港股及美股分钟点取自相应交易所场次，场外基金取自已保存的盘中估值。上金所黄金分钟点取自 Au99.99 最近约五个真实场次。缺分钟证据的场次返回空序列，不补造价格。
+
+```ts
+snapshot: {
+  date: string,
+  syncedAt: string,
+  capital: Array<{ amount: number, currency: string }>,
+  assets: Array<{
+    id: string,
+    name: string,
+    currency: string,
+    us: boolean,
+    fund: boolean,
+    operations: Array<{ type: 'BUY' | 'SELL', amount: number, quantity: number | null, price: number | null, fee: number, pending: boolean, t: number, beijingDay: string, exchangeDay: string }>,
+    sessions: Array<{
+      day: string,
+      startQty: number,
+      endQty: number,
+      close: number | null,
+      previousClose: number | null,
+      closed: boolean,
+      unpricedEvent: boolean,
+      trades: Array<{ type: string, amount: number, quantity: number | null, price: number | null, fee: number, pending: boolean, t: number }>,
+      minutes: Array<{ t: number, price: number }>,
+    }>,
+  }>,
+  rates: { CNY: 1, USD: number | null, HKD: number | null },
+}
+```
+
+- `capital` 是期初现金，加上不使用行情的手工市值（首饰，以及只有总额、没有克数的黄金）。有克数且 `goldUsesMarketQuote` 为真的黄金即使 `manual` 仍为真，也不把手工总额放进 `capital`；客户端用场次的 `startQty × previousClose` 计这部分市值。
+- 上述黄金进入 `assets` 的场次。收盘、前收和分钟点读取 `AU9999`，不读取资产自身的别名代码。当天买卖后又卖回零仍保留该场次。首饰和不使用行情的总额黄金不进入行情场次。
+- `closed` 与看盘相同，使用 `tradingMarketClosed`：周末，以及已发布的交易所或上金所休市日为 true。它区分休市和缺少收盘价；已有真实收盘时仍返回该价格。
+- 黄金夜市（含周五夜市到周一）的分钟点归入下一场交易日，与账本场次一致。
 
 客户端选定场次后计算当日收益及分时。分时采用实际取得的分钟行情或采集的基金估值，标出参与持仓数和北京时间。日报汇总继续使用完整可计算范围的日价与账本。
 

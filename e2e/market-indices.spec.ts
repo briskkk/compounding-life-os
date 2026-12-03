@@ -56,7 +56,8 @@ test('减少动态效果时，行情带可以手动浏览', async ({ page }) => 
   const ticker = page.getByRole('region', { name: '中美指数行情', exact: true })
   await expect(ticker.getByRole('listitem')).toHaveCount(7)
   await expect(page.getByRole('button', { name: '暂停滚动' })).toBeHidden()
-  expect(await ticker.evaluate((element) => element.scrollLeft)).toBe(0)
+  // A fractional layout offset can round to 1px before any manual scroll.
+  expect(await ticker.evaluate((element) => element.scrollLeft)).toBeLessThanOrEqual(1)
   await ticker.evaluate((element) => { element.scrollLeft = element.scrollWidth })
   await expect.poll(() => ticker.evaluate((element) => element.scrollLeft)).toBeGreaterThan(800)
 })

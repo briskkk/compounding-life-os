@@ -93,12 +93,41 @@ test('Bearer 会话独立待办、切换家庭与服务端注销', async ({ play
           assets: [{
             id: asset.id, us: true,
             sessions: [
-              { day: '2020-11-26', startQty: 10, endQty: 10, previousClose: 10, close: null },
-              { day: '2020-11-27', startQty: 10, endQty: 11, previousClose: 10, close: 12 },
+              { day: '2020-11-26', startQty: 10, endQty: 10, previousClose: 10, close: null, closed: false },
+              { day: '2020-11-27', startQty: 10, endQty: 11, previousClose: 10, close: 12, closed: false },
             ],
             operations: [{ exchangeDay: '2020-11-27', beijingDay: '2020-11-28', type: 'BUY', quantity: 1 }],
           }],
         },
+      })
+      const goldBars = [new Date('2020-11-20T00:00:00Z'), new Date('2020-11-21T00:00:00Z')]
+      const gold = await db.asset.create({ data: {
+        familyId: familyIds[0], symbol: 'AU99.99', name: '可交易黄金', cls: 'GOLD', manual: true,
+      } })
+      const ring = await db.asset.create({ data: {
+        familyId: familyIds[0], symbol: 'GOLDRING', name: '首饰', cls: 'GOLD', manual: true,
+      } })
+      await db.transaction.createMany({ data: [
+        { assetId: gold.id, type: 'BUY' as const, occurredAt: new Date('2020-11-18T02:00:00Z'), quantity: 8, price: 390, amount: 3120 },
+        { assetId: gold.id, type: 'VALUATION' as const, occurredAt: new Date('2020-11-18T03:00:00Z'), amount: 99999 },
+        { assetId: ring.id, type: 'VALUATION' as const, occurredAt: new Date('2020-11-18T04:00:00Z'), amount: 5000 },
+      ].map((row) => ({ ...row, accountId: account.id, familyId: familyIds[0] })) })
+      await db.priceBar.createMany({ data: [
+        { symbol: 'AU9999', date: goldBars[0], close: 400, source: 'TEST-CLOSE' },
+        { symbol: 'AU9999', date: goldBars[1], close: 410, source: 'TEST-CLOSE' },
+        { symbol: 'AU99.99', date: goldBars[1], close: 1, source: 'TEST-CLOSE' },
+      ] })
+      const goldDay = await bearer.get(`${rawReport}?date=2020-11-21`)
+      expect(goldDay.status()).toBe(200)
+      const goldSnapshot = await goldDay.json()
+      expect(goldSnapshot.snapshot).toMatchObject({
+        capital: [{ amount: 5000, currency: 'CNY' }],
+        assets: [{
+          id: gold.id,
+          sessions: [{
+            day: '2020-11-21', startQty: 8, endQty: 8, previousClose: 400, close: 410, closed: true, minutes: [],
+          }],
+        }],
       })
       expect((await bearer.get(`${rawReport}?date=2020-02-31`)).status()).toBe(400)
       const second = await bearer.post('/api/family', { data: { name: '桌面契约乙家' } })
@@ -116,6 +145,7 @@ test('Bearer 会话独立待办、切换家庭与服务端注销', async ({ play
     if (user) await db.session.deleteMany({ where: { userId: user.id } })
     await db.familySpace.deleteMany({ where: { id: { in: familyIds } } })
     await db.priceBar.deleteMany({ where: { symbol: reportSymbol } })
+    await db.priceBar.deleteMany({ where: { symbol: { in: ['AU9999', 'AU99.99'] }, date: { in: [new Date('2020-11-20T00:00:00Z'), new Date('2020-11-21T00:00:00Z')] } } })
     if (user) await db.user.delete({ where: { id: user.id } })
     await db.$disconnect()
     await client.dispose()
