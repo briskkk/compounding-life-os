@@ -6,6 +6,10 @@ last_verified: 2026-12-03
 
 # AI 工作变更记录
 
+## 2026-12-03 · 组合配置目标展示
+
+- 当前与目标权重以两条同尺度的堆叠条展示。分组明细表可直接进入编辑模式，实时核对合计与差额，保存后刷新目标和偏离。
+
 ## 2026-12-03 · 桌面当日盈亏对齐看盘交易日
 
 - `GET /api/desktop/glance` 与投资日报汇总改为看盘 `selectTradingDay` / `tradingDayPortfolio` / `performanceBetween`。`asOfDate` 是市场交易日，覆盖率是该点的估值覆盖。见 ADR-065。

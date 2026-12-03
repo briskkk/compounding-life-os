@@ -1,119 +1,286 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import Link from 'next/link'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { clearStrategyTargets, saveStrategyTargets } from '@/lib/actions'
 import { useNavigateAfterWrite } from '@/lib/write-navigation'
-import { UNASSIGNED_STRATEGY } from '@/lib/engine/strategy-allocation'
-import { FormMsg } from './fields'
+import { UNASSIGNED_STRATEGY, type StrategyDriftRow } from '@/lib/engine/strategy-allocation'
+import { fmtCNY, fmtPct } from '@/lib/format'
+import { PageHeader, ReadOnlyNotice } from './ui'
+import { btnCls, btnGhostCls, FormMsg } from './fields'
+import styles from '@/app/allocation/allocation.module.css'
 
-interface TargetRow {
+export interface StrategyAllocationRow extends StrategyDriftRow {
+  color?: number
+}
+
+interface DraftRow {
   name: string
-  currentPct: number
-  weightPct: number
+  weightPct: string
 }
 
-function weightToTenth(value: number): number {
-  if (!Number.isFinite(value)) return 0
-  return Math.round(Math.min(100, Math.max(0, value)) * 10) / 10
+function draftTotal(rows: DraftRow[]) {
+  return Math.round(rows.reduce((sum, row) => sum + Number(row.weightPct) * 10, 0)) / 10
 }
 
-export function StrategyTargetEditor({ initial, tolerancePct, configured }: { initial: TargetRow[]; tolerancePct: number; configured: boolean }) {
+function formatDrift(drift: number) {
+  const points = Number((drift * 100).toFixed(1))
+  return `${points > 0 ? '+' : ''}${points.toFixed(1)}`
+}
+
+export function StrategyTargetEditor({
+  rows,
+  configured,
+  hasHoldings,
+  tolerancePct,
+  canWrite,
+  children,
+}: {
+  rows: StrategyAllocationRow[]
+  configured: boolean
+  hasHoldings: boolean
+  tolerancePct: string
+  canWrite: boolean
+  children: ReactNode
+}) {
   const navigateAfterWrite = useNavigateAfterWrite()
-  const [rows, setRows] = useState(initial)
+  const [draft, setDraft] = useState<DraftRow[] | null>(null)
   const [tolerance, setTolerance] = useState(tolerancePct)
   const [newName, setNewName] = useState('')
   const [balanceGroup, setBalanceGroup] = useState('')
   const [pending, setPending] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
-  const total = Number(rows.reduce((sum, row) => sum + row.weightPct, 0).toFixed(1))
+  const firstWeight = useRef<HTMLInputElement>(null)
+  const editButton = useRef<HTMLButtonElement>(null)
+  const editing = canWrite && draft !== null
+  const total = draftTotal(draft ?? [])
   const difference = Number((100 - total).toFixed(1))
-  const eligibleRows = rows.filter((row) => difference > 0 || row.weightPct + difference >= -0.01)
+  const differenceLabel = `${difference > 0 ? '还差' : '超出'} ${Math.abs(difference).toFixed(1)} 个百分点`
+  const eligibleRows = draft?.filter((row) => Number(row.weightPct) + difference >= -0.01) ?? []
   const selectedGroup = eligibleRows.some((row) => row.name === balanceGroup) ? balanceGroup : ''
+  const savedByName = new Map(rows.map((row) => [row.name, row]))
+
+  useEffect(() => {
+    if (editing) firstWeight.current?.focus({ preventScroll: true })
+  }, [editing])
+
+  function toggleEdit() {
+    if (editing) {
+      setDraft(null)
+      return
+    }
+    const next = rows.map((row) => ({
+      name: row.name,
+      weightPct: ((configured ? row.targetWeight : row.currentWeight) * 100).toFixed(1),
+    }))
+    if (!configured && hasHoldings && next[0]) {
+      next[0].weightPct = (Number(next[0].weightPct) + 100 - draftTotal(next)).toFixed(1)
+    }
+    setTolerance(tolerancePct)
+    setNewName('')
+    setBalanceGroup('')
+    setMsg(null)
+    setDraft(next)
+  }
+
+  function updateWeight(name: string, weightPct: string) {
+    setDraft((current) => current?.map((row) => row.name === name ? { ...row, weightPct } : row) ?? null)
+    setMsg(null)
+  }
 
   function addGroup() {
+    if (!draft) return
     const name = newName.trim()
-    if (!name || rows.some((row) => row.name === name)) {
+    if (!name || draft.some((row) => row.name === name)) {
       setMsg({ ok: false, text: '请输入未使用的分组名称' })
       return
     }
-    setRows((current) => [...current, { name, currentPct: 0, weightPct: 0 }])
+    setDraft([...draft, { name, weightPct: '0' }])
     setBalanceGroup(name)
     setNewName('')
     setMsg(null)
   }
 
-  function balanceDifference() {
-    if (!selectedGroup || Math.abs(difference) <= 0.01) return
-    setRows((current) => {
-      const currentDifference = Number((100 - current.reduce((sum, row) => sum + row.weightPct, 0)).toFixed(1))
-      return current.map((row) => row.name === selectedGroup
-        ? { ...row, weightPct: Number((row.weightPct + currentDifference).toFixed(1)) }
-        : row)
-    })
+  function removeGroup(name: string) {
+    setDraft((current) => current?.filter((row) => row.name !== name) ?? null)
+    if (balanceGroup === name) setBalanceGroup('')
     setMsg(null)
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
+  function balanceDifference() {
+    const row = draft?.find((item) => item.name === selectedGroup)
+    if (row && difference !== 0) updateWeight(row.name, (Number(row.weightPct) + difference).toFixed(1))
+  }
+
+  async function finishWrite(write: () => ReturnType<typeof saveStrategyTargets>, message: string) {
+    setPending(true)
+    setMsg(null)
+    try {
+      const result = await write()
+      if (result.ok) {
+        setDraft(null)
+        navigateAfterWrite({ message })
+        window.requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true }))
+      } else {
+        setMsg({ ok: false, text: result.error })
+      }
+    } catch {
+      setMsg({ ok: false, text: '未能保存变更，请重试' })
+    } finally {
+      setPending(false)
+    }
+  }
+
+  function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (Math.abs(difference) > 0.01) {
-      setMsg({ ok: false, text: difference > 0
-        ? `还差 ${difference.toFixed(1)}%，请选择分组补足后再保存`
-        : `超出 ${Math.abs(difference).toFixed(1)}%，请调低分组权重后再保存` })
+    if (!draft || pending) return
+    if (difference !== 0) {
+      setMsg({ ok: false, text: `${differenceLabel}，将目标合计调到 100% 后即可保存` })
       return
     }
-    setPending(true)
-    setMsg(null)
-    const result = await saveStrategyTargets({
-      targets: rows.map((row) => ({ name: row.name, targetWeight: row.weightPct / 100, tolerance: tolerance / 100 })),
-    })
-    setPending(false)
-    if (result.ok) navigateAfterWrite({ message: '自定义组合目标已保存' })
-    else setMsg({ ok: false, text: result.error })
-  }
-
-  async function clear() {
-    setPending(true)
-    setMsg(null)
-    const result = await clearStrategyTargets()
-    setPending(false)
-    if (result.ok) navigateAfterWrite({ message: '自定义组合目标已清除' })
-    else setMsg({ ok: false, text: result.error })
+    void finishWrite(() => saveStrategyTargets({
+      targets: draft.map((row) => ({
+        name: row.name,
+        targetWeight: Number(row.weightPct) / 100,
+        tolerance: Number(tolerance) / 100,
+      })),
+    }), '自定义组合目标已保存')
   }
 
   return (
-    <form onSubmit={save} className="allocation-editor">
-      <p className="text-[13px] text-ink-dim"><span>目标合计 100%；新增分组后在结构分析中分配资产。</span><span className="ml-2">目标只用于观察，不生成买卖。</span></p>
-      <label className="allocation-editor-head">
-        <span>统一容忍带</span>
-        <span className="allocation-tolerance"><input type="number" min="0" max="20" step="0.5" value={tolerance} onChange={(event) => setTolerance(Number(event.target.value))} aria-label="组合目标容忍带" /><b>%</b></span>
-      </label>
-      <div className="allocation-editor-rows">
-        {rows.map((row) => (
-          <label key={row.name} style={{ gridTemplateColumns: row.currentPct === 0 && row.name !== UNASSIGNED_STRATEGY ? 'minmax(90px,1fr) minmax(60px,1fr) 74px auto' : 'minmax(90px,1fr) minmax(60px,1fr) 74px' }}>
-            <span>{row.name}<small className="block text-[12px] text-ink-faint">当前 {row.currentPct.toFixed(1)}%</small></span>
-            <input type="range" min="0" max="100" step="0.1" value={row.weightPct} onChange={(event) => { setRows((current) => current.map((item) => item.name === row.name ? { ...item, weightPct: weightToTenth(Number(event.target.value)) } : item)); setMsg(null) }} />
-            <div><input type="number" min="0" max="100" step="0.1" value={row.weightPct} onChange={(event) => { setRows((current) => current.map((item) => item.name === row.name ? { ...item, weightPct: weightToTenth(Number(event.target.value)) } : item)); setMsg(null) }} aria-label={`${row.name}目标权重`} /><b>%</b></div>
-            {row.currentPct === 0 && row.name !== UNASSIGNED_STRATEGY && <button type="button" onClick={() => { setRows((current) => current.filter((item) => item.name !== row.name)); if (balanceGroup === row.name) setBalanceGroup('') }} aria-label={`移除${row.name}目标`}>移除</button>}
-          </label>
-        ))}
-      </div>
-      <div className="flex gap-2"><input value={newName} onChange={(event) => setNewName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addGroup() } }} maxLength={40} placeholder="例如 A股宽基" aria-label="新组合分组名称" className="min-w-0 flex-1 rounded border border-line bg-panel px-3 py-2" /><button type="button" onClick={addGroup} className="rounded border border-line px-3 py-2">新增分组</button></div>
-      {Math.abs(difference) > 0.01 && (
-        <div className="mt-4 rounded-lg border border-amber/40 bg-amber/5 p-3 text-[13px] text-ink-dim">
-          <p role="status">{difference > 0
-            ? `还差 ${difference.toFixed(1)}%；正式目标合计需要 100%。可调整上方权重，或选择分组承接剩余部分。`
-            : `超出 ${Math.abs(difference).toFixed(1)}%；正式目标合计需要 100%。可调低上方权重，或选择分组扣除超出部分。`}</p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <select value={selectedGroup} onChange={(event) => setBalanceGroup(event.target.value)} aria-label="差额调整分组" className="min-h-10 min-w-0 flex-1 rounded border border-line bg-panel px-2 text-ink">
-              <option value="">选择分组</option>
-              {eligibleRows.map((row) => <option key={row.name} value={row.name}>{row.name}</option>)}
-            </select>
-            <button type="button" onClick={balanceDifference} disabled={pending || !selectedGroup} className="min-h-10 rounded border border-accent px-3 text-accent disabled:cursor-not-allowed disabled:opacity-40">{difference > 0 ? '补足所选分组' : '从所选分组扣除'}</button>
+    <div className="page-shell">
+      <PageHeader
+        title="组合配置目标"
+        right={(
+          <div className={styles.actions}>
+            <Link href="/positions?view=composition#manage-groups" className={btnGhostCls}>管理分组</Link>
+            {canWrite && (
+              <button
+                ref={editButton}
+                type="button"
+                aria-controls="allocation-targets"
+                aria-expanded={editing}
+                className={editing ? btnGhostCls : btnCls}
+                onClick={toggleEdit}
+                disabled={pending}
+              >
+                {editing ? '取消编辑' : configured ? '编辑目标' : '设置目标'}
+              </button>
+            )}
           </div>
-        </div>
-      )}
-      <div className="allocation-editor-footer"><div><span>合计</span><strong className={Math.abs(difference) <= 0.01 ? 'is-valid' : 'is-invalid'}>{total.toFixed(1)}%</strong></div><FormMsg msg={msg} /><button type="submit" disabled={pending}>{pending ? '保存中…' : '保存组合目标'}</button></div>
-      {configured && <button type="button" onClick={clear} disabled={pending} className="mt-4 text-sm text-ink-faint underline hover:text-ink">清除组合目标</button>}
-    </form>
+        )}
+      />
+      {children}
+      {!canWrite && <ReadOnlyNotice what="可以查看偏离，但不能修改目标配置" />}
+      <form onSubmit={save} id="allocation-targets" className={styles.details} aria-label="组合目标设置">
+        <fieldset disabled={pending} className={styles.fields}>
+          {editing && (
+            <div className={styles.editSettings}>
+              <label className={styles.inlineControl}>
+                <span>统一容忍带</span>
+                <input type="number" min="0" max="20" step="0.1" value={tolerance}
+                  onChange={(event) => setTolerance(event.target.value)} aria-label="组合目标容忍带" />
+                <span>个百分点</span>
+              </label>
+            </div>
+          )}
+          <table className={styles.table} aria-label="组合配置明细">
+            <colgroup><col className={styles.groupColumn} /><col /><col /><col /></colgroup>
+            <thead>
+              <tr>
+                <th scope="col">分组</th>
+                <th scope="col">当前占比</th>
+                <th scope="col">目标占比</th>
+                <th scope="col">{editing ? '已保存偏离' : '偏离'} <small>（百分点）</small></th>
+              </tr>
+            </thead>
+            <tbody>
+              {(editing ? draft : rows).map(({ name }, index) => {
+                const saved = savedByName.get(name)
+                const showDrift = configured && saved
+                const offTarget = showDrift && saved.status !== 'IN_RANGE'
+                return (
+                  <tr key={name}>
+                    <th scope="row">
+                      <div className={styles.group}>
+                        <i className={styles.swatch} data-color={saved?.color} aria-hidden="true" />
+                        <div><span>{name}</span><small className="num">{fmtCNY(saved?.currentAmount ?? 0)}</small></div>
+                      </div>
+                    </th>
+                    <td className="num">{fmtPct(saved?.currentWeight ?? 0)}</td>
+                    <td>
+                      {editing ? (
+                        <div className={styles.weightField}>
+                          <label className={styles.inlineControl}>
+                            <input
+                              ref={index === 0 ? firstWeight : undefined}
+                              type="number" min="0" max="100" step="0.1"
+                              value={draft[index].weightPct}
+                              onChange={(event) => updateWeight(name, event.target.value)}
+                              aria-label={`${name}目标权重`}
+                            />
+                            <span aria-hidden="true">%</span>
+                          </label>
+                          {name !== UNASSIGNED_STRATEGY && !saved?.currentWeight && (
+                            <button type="button" onClick={() => removeGroup(name)} aria-label={`移除${name}目标`} className={styles.remove}>移除</button>
+                          )}
+                        </div>
+                      ) : <span className="num">{configured ? fmtPct(saved?.targetWeight ?? 0) : '—'}</span>}
+                    </td>
+                    <td data-alert={Boolean(offTarget)}>
+                      <span className="num">{showDrift ? formatDrift(saved.driftWeight) : '—'}</span>
+                      {offTarget && <small className={styles.driftNote}>{saved.status === 'OVER' ? '高于范围' : '低于范围'}</small>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          {editing && (
+            <div className={styles.editorFooter}>
+              <div className={styles.addGroup}>
+                <input
+                  value={newName}
+                  onChange={(event) => setNewName(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); addGroup() } }}
+                  maxLength={40}
+                  placeholder="输入分组名称"
+                  aria-label="新组合分组名称"
+                />
+                <button type="button" onClick={addGroup} className={btnGhostCls}>新增分组</button>
+              </div>
+              {difference !== 0 && eligibleRows.length > 0 && (
+                <div className={styles.balance}>
+                  <select value={selectedGroup} onChange={(event) => setBalanceGroup(event.target.value)} aria-label="差额调整分组">
+                    <option value="">选择分组</option>
+                    {eligibleRows.map((row) => <option key={row.name} value={row.name}>{row.name}</option>)}
+                  </select>
+                  <button type="button" onClick={balanceDifference} disabled={!selectedGroup} className={btnGhostCls}>
+                    {difference > 0 ? '补足所选分组' : '从所选分组扣除'}
+                  </button>
+                </div>
+              )}
+              {configured && (
+                <button type="button" onClick={() => void finishWrite(clearStrategyTargets, '自定义组合目标已清除')} className={styles.clear}>
+                  清除组合目标
+                </button>
+              )}
+            </div>
+          )}
+          {editing && (
+            <div className={styles.saveBar}>
+              <FormMsg msg={msg} />
+              <div className={styles.saveRow}>
+                <p role="status">合计 <strong className="num">{total.toFixed(1)}%</strong>
+                  {difference !== 0 && <span className={styles.difference}>{differenceLabel}</span>}
+                </p>
+                <button type="submit" className={btnCls}>{pending ? '保存中…' : '保存目标'}</button>
+              </div>
+            </div>
+          )}
+        </fieldset>
+      </form>
+      <p className={styles.scopeNote}>在途申购随所属组，赎回在途归未分组。历史收益随分组重算。</p>
+    </div>
   )
 }
