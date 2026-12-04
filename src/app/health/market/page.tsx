@@ -42,6 +42,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   SINA: '新浪行情',
   'EASTMONEY-KLINE': '东方财富日线',
   'EASTMONEY-FUND': '东方财富基金',
+  'SGE-DAILY': '上金所每日行情',
 }
 
 const MARKET_NAMES: Record<string, string> = {
@@ -50,6 +51,7 @@ const MARKET_NAMES: Record<string, string> = {
   HK: '港股',
   US: '美股',
   FUND: '基金',
+  SGE: '上海黄金交易所',
   OTHER: '其他',
 }
 

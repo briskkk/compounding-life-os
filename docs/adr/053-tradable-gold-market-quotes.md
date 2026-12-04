@@ -10,7 +10,7 @@ extends: ADR-015
 
 ## 状态
 
-Accepted。补充 ADR-015，不改变黄金恒为可投资资产的范围。
+Accepted。补充 ADR-015，不改变黄金恒为可投资资产的范围。日线来源与部署配置由 [ADR-066](066-official-gold-daily-history.md) 更新。
 
 ## 背景
 

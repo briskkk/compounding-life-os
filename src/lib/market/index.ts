@@ -7,13 +7,14 @@ import { tencentProvider } from './tencent'
 import { sinaProvider } from './sina'
 import { eastmoneyFundProvider } from './eastmoney-fund'
 import { eastmoneyKlineProvider } from './eastmoney-kline'
+import { sgeDailyProvider } from './sge-daily'
 import { parseSymbol, type Market, type MarketRoute } from './symbols'
 import { cachedQuote, cachedQuoteSWR, providerCircuitOpen, quoteCacheKey, recordRequest } from './cache'
 import { recordProviderObservation } from './quality'
 import type { Bar, MarketDataProvider, QuoteData } from './provider'
 import { dateKeyAt } from '@/lib/engine/watch-market'
 
-const DEFAULT_PROVIDER_SPEC = 'tencent,eastmoney-kline,eastmoney-fund,sina'
+const DEFAULT_PROVIDER_SPEC = 'tencent,sge-daily,eastmoney-kline,eastmoney-fund,sina'
 
 export const simulatedProvider: MarketDataProvider = {
   label: PROVIDER_LABEL,
@@ -41,6 +42,7 @@ const REGISTRY: Record<string, MarketDataProvider> = {
   sina: sinaProvider,
   'eastmoney-fund': eastmoneyFundProvider,
   'eastmoney-kline': eastmoneyKlineProvider,
+  'sge-daily': sgeDailyProvider,
   simulated: simulatedProvider,
 }
 
@@ -54,6 +56,7 @@ function routedMarket(symbol: string, route: MarketRoute): Market {
 function providerSupports(label: string, operation: MarketOperation, market: Market): boolean {
   if (label === PROVIDER_LABEL) return true
   if (label === 'TENCENT') return ['CN_A', 'HK', 'US', 'INDEX'].includes(market)
+  if (label === 'SGE-DAILY') return market === 'SGE' && operation === 'HISTORY'
   if (label === 'EASTMONEY-KLINE') {
     if (market === 'SGE') return true
     return operation === 'HISTORY' && ['CN_A', 'INDEX'].includes(market)
