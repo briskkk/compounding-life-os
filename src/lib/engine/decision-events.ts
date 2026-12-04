@@ -3,6 +3,7 @@
 // 纯函数：只消费流水与净值序列，不依赖 Prisma/React/网络；不保存任何记录（不建表）。
 import { foldTransactions, roundMoney, type LedgerTx } from './ledger'
 import type { AssetClass } from './types'
+import { recordedFundRedemptionAmount } from './transaction-payment'
 
 export type DecisionAction = '建仓' | '加仓' | '减仓' | '清仓'
 
@@ -137,6 +138,8 @@ function sellProfit(txs: LedgerTx[], sellTx: LedgerTx): boolean | null {
   if (!position || position.quantity <= 1e-9) return null
   const unitCost = position.costBasis / position.quantity
   const quantity = sellTx.quantity ?? 1
+  const recordedAmount = recordedFundRedemptionAmount(sellTx, sellTx.assetClass)
+  if (recordedAmount != null) return recordedAmount - sellTx.fee >= unitCost * quantity
   const gross = (sellTx.amount > 0 ? sellTx.amount : quantity * (sellTx.price ?? 0)) / Math.max(1e-9, quantity)
   return gross >= unitCost
 }

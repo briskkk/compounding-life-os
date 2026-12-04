@@ -38,11 +38,11 @@ export function fmtPrice(n: number): string {
 export const fmtCNYExact = fmtCNY
 
 /** 按币种格式化：人民币 ¥ / 美元 $ / 港元 HK$（流水等原币场景使用） */
-export function fmtMoney(n: number, currency: string, opts: { sign?: boolean } = {}): string {
+export function fmtMoney(n: number, currency: string, opts: { sign?: boolean; maximumFractionDigits?: 4 | 6 } = {}): string {
   const symbol = currency === 'USD' ? '$' : currency === 'HKD' ? 'HK$' : '¥'
   const abs = Math.abs(n)
   const sign = n < 0 ? '-' : opts.sign ? '+' : ''
-  return `${sign}${symbol}${abs.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`
+  return `${sign}${symbol}${abs.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: opts.maximumFractionDigits ?? 4 })}`
 }
 
 export function fmtQty(n: number): string {

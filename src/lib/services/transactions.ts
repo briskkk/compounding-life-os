@@ -76,7 +76,7 @@ export async function validateTransaction(
     navDate?: Date | null
     navSource?: string | null
   },
-  options?: { allowSuspendedFundPurchase?: boolean },
+  options?: { allowSuspendedFundPurchase?: boolean; platformConfirmedRedemption?: boolean },
 ) {
   const [account, asset] = await Promise.all([
     db.account.findFirst({ where: { id: data.accountId, familyId: ctx.familyId } }),
@@ -117,7 +117,7 @@ export async function validateTransaction(
     currency: asset.currency,
   }))
   const position = foldTransactions(ledger)[0] ?? { quantity: 0, unvestedQty: 0, availableQty: 0 }
-  assertTransactionRules(data, asset, position)
+  assertTransactionRules(data, asset, position, options?.platformConfirmedRedemption)
   // 基金买卖未显式传净值日时（CSV 导入 / 旧客户端），按 occurredAt 时刻兜底推算（15:00 前=当日净值）
   const effectiveNavDate = data.navDate ?? (asset.cls === 'FUND' && (data.type === 'BUY' || data.type === 'SELL')
     ? fundNavDate(data.occurredAt, { qdii })
@@ -167,6 +167,7 @@ export async function createTransactionRecord(
     clientRequestHash?: string
     corporateActionId?: string
     allowSuspendedFundPurchase?: boolean
+    platformConfirmedRedemption?: boolean
   },
 ): Promise<{ id: string; affectedSince: Date }> {
   const settleCash = data.settleCash ?? (data.type === 'BUY' || data.type === 'SELL')
@@ -177,9 +178,7 @@ export async function createTransactionRecord(
   }
   const accountId = await routedAccountIdForAsset(db, ctx.familyId, data.accountId, data.assetId)
   const entry = { ...data, accountId }
-  const { asset, navDate: effectiveNavDate } = await validateTransaction(db, ctx, entry, {
-    allowSuspendedFundPurchase: options?.allowSuspendedFundPurchase,
-  })
+  const { asset, navDate: effectiveNavDate } = await validateTransaction(db, ctx, entry, options)
   let settlementDate = data.settlementDate ?? null
   if (pendingRedemption && effectiveNavDate) {
     // 待确认赎回以预计到账日记录联动意图，正式现金腿由净值确认生成。
@@ -297,6 +296,7 @@ export async function correctEstimatedFundTransactionRecord(
   officialNav: number,
   confirmedQuantity?: number,
   confirmedFee?: number,
+  confirmedNetAmount?: number,
 ): Promise<{
   id: string
   affectedSince: Date
@@ -329,16 +329,25 @@ export async function correctEstimatedFundTransactionRecord(
     : Math.round(confirmedQuantity * 100) / 100
   const newQuantity = original.type === 'BUY' ? buyQuantity : oldQuantity
   if (newQuantity <= 0) throw new Error('官方净值无法得到有效份额')
-  const newAmount = original.type === 'BUY'
+  const referenceAmount = original.type === 'BUY'
     ? Number(original.amount)
     : roundMoney(newQuantity * officialNav)
   const pendingRedemption = original.type === 'SELL' && original.navSource === 'PENDING'
-  if (confirmedFee != null && (!pendingRedemption || !Number.isFinite(confirmedFee)
-    || confirmedFee < 0 || confirmedFee > newAmount)) {
-    throw new Error('赎回手续费必须介于 0 与赎回金额之间')
+  if ((confirmedFee != null || confirmedNetAmount != null) && original.type !== 'SELL') {
+    throw new Error('只有赎回可以录入平台费用与实际到账金额')
+  }
+  if (confirmedNetAmount != null && (!Number.isFinite(confirmedNetAmount)
+    || confirmedNetAmount < 0 || roundMoney(confirmedNetAmount) !== confirmedNetAmount)) {
+    throw new Error('实际到账金额须为非负数，最多保留六位小数')
   }
   const fee = confirmedFee ?? Number(original.fee)
-  if (pendingRedemption && fee > newAmount) throw new Error('赎回手续费不能超过赎回金额')
+  if (!Number.isFinite(fee) || fee < 0) throw new Error('赎回手续费须为非负数')
+  if (confirmedNetAmount != null && roundMoney(fee) !== fee) throw new Error('赎回手续费最多保留六位小数')
+  const newAmount = confirmedNetAmount == null ? referenceAmount : roundMoney(confirmedNetAmount + fee)
+  if (!Number.isFinite(newAmount) || (confirmedNetAmount != null && roundMoney(newAmount - fee) !== confirmedNetAmount)) {
+    throw new Error('赎回金额超出支持范围')
+  }
+  if ((pendingRedemption || confirmedFee != null) && fee > newAmount) throw new Error('赎回手续费不能超过赎回金额')
   const settleCash = pendingRedemption
     ? original.settlementDate != null
     : await db.transaction.count({ where: { familyId: ctx.familyId, settleOfId: id, voidedAt: null } }) > 0
@@ -358,7 +367,7 @@ export async function correctEstimatedFundTransactionRecord(
     settlementDate: original.settlementDate,
     note: `${original.note ? `${original.note} · ` : ''}官方净值修正 #${original.id.slice(0, 8)}`.slice(0, 200),
     settleCash,
-  })
+  }, { platformConfirmedRedemption: confirmedNetAmount != null })
   await recordAudit(db, {
     familyId: ctx.familyId,
     actorId: ctx.memberId,
@@ -367,7 +376,8 @@ export async function correctEstimatedFundTransactionRecord(
     entity: 'Transaction',
     entityId: corrected.id,
     detail: `${original.id}：${oldPrice} → ${officialNav}；${oldQuantity} → ${newQuantity}`
-      + (confirmedQuantity == null ? '' : `；参考 ${estimateShares(Number(original.amount), officialNav)}，平台确认 ${newQuantity}`),
+      + (confirmedQuantity == null ? '' : `；参考 ${estimateShares(Number(original.amount), officialNav)}，平台确认 ${newQuantity}`)
+      + (confirmedNetAmount == null ? '' : `；参考扣费前金额 ${referenceAmount}，平台手续费 ${fee}，实际到账 ${confirmedNetAmount}`),
   })
   return {
     id: corrected.id,

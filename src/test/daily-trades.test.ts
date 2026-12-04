@@ -58,6 +58,18 @@ describe('账本驱动的今日盈亏', () => {
     expect(positionDayPnlCny(p, quote.prevClose)).toBeCloseTo(45.7)
   })
 
+  it.each([12.59, 0])('基金赎回按实际到账 %s 计算日盈亏和已实现盈亏', (netAmount) => {
+    const fund: AssetInfo = { ...asset, symbol: '110022', cls: 'FUND' }
+    const fee = netAmount === 0 ? 0 : 0.37
+    const buy = tx({ ...opening, assetClass: 'FUND', quantity: 20, price: 1, amount: 20 })
+    const sell = tx({ assetClass: 'FUND', type: 'SELL', navSource: 'OFFICIAL', quantity: 10, price: 1.31, amount: netAmount + fee, fee })
+    const [position] = foldTransactions([buy, sell])
+    expect(position.costBasis).toBe(10)
+    expect(position.realizedPnl).toBeCloseTo(netAmount - 10, 6)
+    const activity = dailyTradeActivities([sell], new Map([[fund.id, fund]]), () => date, () => 1, now, date)
+    expect(activity.get('broker:etf')?.cashFlowCny).toBe(netAmount)
+  })
+
   it('全部清仓仍计入当日收益，但不增加持仓数量', () => {
     const p = positions([opening, tx({ type: 'SELL', quantity: 7300, price: 0.62, fee: 1 })])[0]
     const summary = summarizeAccountPositions([p], () => quote.prevClose)

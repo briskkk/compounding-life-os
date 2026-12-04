@@ -11,6 +11,7 @@ import type { AssetPerformancePoint } from './asset-performance'
 import type { AssetClass, AssetStyle } from './types'
 import { foldTransactions, pendingFundPurchasesAt, pendingSettlementsAt, type LedgerTx } from './ledger'
 import type { ValuationStatus } from './valuation-status'
+import { recordedFundRedemptionAmount } from './transaction-payment'
 
 export type ReviewPeriod = 'THIS_DAY' | 'THIS_WEEK' | 'THIS_MONTH' | 'THIS_QUARTER'
 
@@ -356,7 +357,7 @@ function buildDecisions(
     const asset = assetById.get(tx.assetId)
     if (!asset) continue
     const result = performanceBetween(asset.series, date, endDate)
-    const gross = tx.amount > 0 ? tx.amount : quantity * (tx.price ?? 0)
+    const gross = recordedFundRedemptionAmount(tx, asset.cls) ?? (tx.amount > 0 ? tx.amount : quantity * (tx.price ?? 0))
     const sharesPending = tx.navSource === 'PENDING'
     decisions.push({
       id: tx.id ?? `${tx.assetId}-${tx.occurredAt.getTime()}`,

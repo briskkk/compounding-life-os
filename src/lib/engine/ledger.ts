@@ -1,6 +1,7 @@
 // 账本折叠：交易流水是唯一事实源，持仓由流水重放推导
 import type { AssetClass, TxInput } from './types'
 import { beijingDayEnd } from './watch-market'
+import { recordedFundRedemptionAmount } from './transaction-payment'
 
 /** 金额钳制：累加点统一保留 6 位小数，消除浮点累积漂移（分以下 4 位余量） */
 const MONEY_SCALE = 1e6
@@ -55,7 +56,8 @@ export function applyTransaction(pos: Position, tx: TxInput, cls: AssetClass): v
       if (cls === 'FUND' && tx.navSource === 'PENDING') break
       const unit = pos.quantity > 0 ? pos.costBasis / pos.quantity : 0
       const sellQ = Math.min(q, pos.quantity)
-      pos.realizedPnl = roundMoney(pos.realizedPnl + sellQ * p - tx.fee - unit * sellQ)
+      const proceeds = recordedFundRedemptionAmount(tx, cls) ?? sellQ * p
+      pos.realizedPnl = roundMoney(pos.realizedPnl + proceeds - tx.fee - unit * sellQ)
       pos.quantity -= sellQ
       pos.costBasis = roundMoney(Math.max(0, pos.costBasis - unit * sellQ))
       break
