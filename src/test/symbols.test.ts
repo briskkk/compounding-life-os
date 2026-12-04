@@ -89,7 +89,7 @@ describe('行情源优先级链', () => {
   })
 
   it('按市场与能力分流，场内 ETF 不会进入场外基金净值源', () => {
-    const spec = 'tencent,eastmoney-kline,eastmoney-fund,sina'
+    const spec = 'tencent,sge-daily,eastmoney-kline,eastmoney-fund,sina'
     expect(providerLabelsFor('515880', 'HISTORY', 'EXCHANGE', spec)).toEqual(['TENCENT', 'EASTMONEY-KLINE', 'SINA'])
     expect(providerLabelsFor('USQQQM', 'HISTORY', 'EXCHANGE', spec)).toEqual(['TENCENT'])
     expect(providerLabelsFor('005094', 'HISTORY', 'FUND', spec)).toEqual(['EASTMONEY-FUND'])
@@ -99,7 +99,7 @@ describe('行情源优先级链', () => {
     expect(providerLabelsFor('161128', 'QUOTE', 'FUND', spec)).toEqual(['EASTMONEY-FUND'])
     expect(providerLabelsFor('sh000300', 'HISTORY', 'AUTO', spec)).toEqual(['TENCENT', 'EASTMONEY-KLINE', 'SINA'])
     expect(providerLabelsFor('AU9999', 'QUOTE', 'AUTO', spec)).toEqual(['EASTMONEY-KLINE', 'SINA'])
-    expect(providerLabelsFor('AU9999', 'HISTORY', 'AUTO', spec)).toEqual(['EASTMONEY-KLINE'])
+    expect(providerLabelsFor('AU9999', 'HISTORY', 'AUTO', spec)).toEqual(['SGE-DAILY', 'EASTMONEY-KLINE'])
     expect(providerLabelsFor('AU9999', 'QUOTE', 'AUTO', spec)).not.toContain('SIMULATED')
   })
 
@@ -155,7 +155,7 @@ describe('模拟数据底线：生产环境宁可缺省，绝不伪造', () => {
 
   it('未配置 MARKET_PROVIDER 时默认真实链，不含模拟源', () => {
     delete process.env.MARKET_PROVIDER
-    expect(providerChain().map((p) => p.label)).toEqual(['TENCENT', 'EASTMONEY-KLINE', 'EASTMONEY-FUND', 'SINA'])
+    expect(providerChain().map((p) => p.label)).toEqual(['TENCENT', 'SGE-DAILY', 'EASTMONEY-KLINE', 'EASTMONEY-FUND', 'SINA'])
     expect(simulatedAllowed()).toBe(false)
   })
 
@@ -197,7 +197,7 @@ describe('模拟数据底线：生产环境宁可缺省，绝不伪造', () => {
   })
 
   it('黄金行情源全部失败时明确失败，不编造价格', async () => {
-    process.env.MARKET_PROVIDER = 'eastmoney-kline,sina'
+    process.env.MARKET_PROVIDER = 'sge-daily,eastmoney-kline,sina'
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('down', { status: 503 }))
     try {
       await expect(quoteSmart('AU999')).rejects.toThrow('全部行情源均不可用')
@@ -207,6 +207,32 @@ describe('模拟数据底线：生产环境宁可缺省，绝不伪造', () => {
       expect(history.bars).toEqual([])
     } finally {
       fetchMock.mockRestore()
+    }
+  })
+
+  it('上金所官方日线可用时不访问东财，官方请求失败时使用东财', async () => {
+    vi.stubEnv('MARKET_PROVIDER', 'sge-daily,eastmoney-kline,sina')
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(`
+        <table><tr><th>收盘价</th></tr><tr>
+        <!-- <td>1</td> --><td>2026-12-03</td><td>Au99.99</td>
+        <td>779.00</td><td>791.00</td><td>776.02</td><td>786.00</td>
+        </tr></table><script>var totalPage=1;</script>
+      `))
+      .mockResolvedValueOnce(new Response('unavailable', { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: { klines: ['2026-12-03,779,786,791,776.02,3838.64'] } })))
+    try {
+      const day = new Date('2026-12-03T00:00:00Z')
+      const official = await historySmart('AU999', day, day, { route: 'EXCHANGE' })
+      expect(official).toMatchObject({ source: 'SGE-DAILY', status: 'OK', bars: [{ date: day, close: 786 }] })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      const fallback = await historySmart('AU9999', day, day, { route: 'EXCHANGE' })
+      expect(fallback).toMatchObject({ source: 'EASTMONEY-KLINE', status: 'OK', bars: [{ date: day, close: 786 }] })
+      expect(fallback.errors).toEqual([{ provider: 'SGE-DAILY', message: '上金所每日行情响应异常 503' }])
+    } finally {
+      fetchMock.mockRestore()
+      vi.unstubAllEnvs()
     }
   })
 

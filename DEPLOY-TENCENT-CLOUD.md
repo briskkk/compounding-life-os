@@ -103,7 +103,7 @@ cp .env.example .env
 
 ```bash
 # 行情数据源（腾讯 + 天天基金 + 新浪）
-MARKET_PROVIDER=tencent,eastmoney-fund,sina
+MARKET_PROVIDER=tencent,sge-daily,eastmoney-kline,eastmoney-fund,sina
 ```
 
 ### 4.3 构建并启动
