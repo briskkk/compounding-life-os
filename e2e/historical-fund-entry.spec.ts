@@ -6,7 +6,7 @@ const db = new PrismaClient({ datasourceUrl: `file:${path.resolve('prisma/e2e.db
 
 test.afterAll(async () => { await db.$disconnect() })
 
-test('场外基金按份额登记赎回，确认官方净值和费用后才生成现金结算', async ({ page }) => {
+test('场外基金按份额登记赎回，按平台确认的实际到账和费用结算', async ({ page }) => {
   test.setTimeout(120_000)
   page.setDefaultTimeout(10_000)
   const note = 'E2E 按份额登记赎回'
@@ -66,18 +66,31 @@ test('场外基金按份额登记赎回，确认官方净值和费用后才生�
     await row.getByRole('link', { name: '核对净值' }).click()
     const card = page.locator(`[data-transaction-id="${pending.id}"]`)
     await card.getByRole('button', { name: '读取官方净值并核对' }).click()
-    await card.getByLabel('平台赎回手续费').fill('0.25')
-    await expect(card.getByRole('status')).toContainText('¥31.00')
-    await card.getByRole('button', { name: '确认赎回并入账' }).click()
+    const fee = card.getByLabel('平台赎回手续费')
+    const netAmount = card.getByLabel('实际到账金额')
+    const confirm = card.getByRole('button', { name: '确认赎回并入账' })
+    await expect(netAmount).toHaveValue('31.25')
+    await fee.fill('0.25')
+    await expect(netAmount).toHaveValue('31.00')
+    await netAmount.fill('')
+    await expect(confirm).toBeDisabled()
+    await netAmount.fill('-1')
+    await expect(confirm).toBeDisabled()
+    await netAmount.fill('30.87')
+    await fee.fill('0.23')
+    await expect(netAmount).toHaveValue('30.87')
+    await expect(card.getByRole('status')).toContainText('¥30.87')
+    await confirm.click()
     await expect(card).toHaveCount(0)
 
     const confirmed = await db.transaction.findFirstOrThrow({ where: { note: { startsWith: note }, voidedAt: null } })
     expect(confirmed.navSource).toBe('OFFICIAL')
     expect(Number(confirmed.quantity)).toBe(12.5)
     expect(Number(confirmed.price)).toBe(2.5)
-    expect(Number(confirmed.amount)).toBe(31.25)
+    expect(Number(confirmed.amount)).toBe(31.1)
+    expect(Number(confirmed.fee)).toBe(0.23)
     const settlement = await db.transaction.findFirstOrThrow({ where: { settleOfId: confirmed.id, voidedAt: null } })
-    expect(Number(settlement.amount)).toBe(31)
+    expect(Number(settlement.amount)).toBe(30.87)
     expect(settlement.occurredAt).toEqual(pending.settlementDate)
   } finally {
     const records = await db.transaction.findMany({ where: { note: { startsWith: note } }, select: { id: true } })

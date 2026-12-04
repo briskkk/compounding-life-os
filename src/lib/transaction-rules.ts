@@ -43,6 +43,7 @@ export function assertTransactionRules(
   draft: TransactionDraft,
   asset: TransactionAsset,
   available: AvailablePosition = { quantity: 0, unvestedQty: 0 },
+  platformConfirmedRedemption = false,
 ): void {
   if ((draft.type === 'DEPOSIT' || draft.type === 'WITHDRAW') && asset.cls !== 'CASH') {
     throw new Error('存入 / 取出只能记在现金资产上')
@@ -70,7 +71,9 @@ export function assertTransactionRules(
     if (draft.type !== 'BUY' && draft.type !== 'SELL') throw new Error('只有申购或赎回可以记录待确认净值')
   }
 
-  if ((draft.type === 'BUY' || draft.type === 'SELL') && draft.navSource !== 'PENDING') {
+  const hasPlatformAmount = platformConfirmedRedemption
+    && asset.cls === 'FUND' && draft.type === 'SELL' && draft.navSource === 'OFFICIAL'
+  if ((draft.type === 'BUY' || draft.type === 'SELL') && draft.navSource !== 'PENDING' && !hasPlatformAmount) {
     const expected = (draft.quantity ?? 0) * (draft.price ?? 0)
     // 基金份额按两位小数确认，「金额 = 份额 × 净值」存在舍入误差；其余资产保持严格口径
     const tolerance = asset.cls === 'FUND'

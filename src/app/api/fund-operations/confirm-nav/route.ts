@@ -11,6 +11,7 @@ const inputSchema = z.object({
   transactionId: z.string().min(1),
   confirmedQuantity: z.number().positive().optional(),
   confirmedFee: z.number().nonnegative().finite().optional(),
+  confirmedNetAmount: z.number().nonnegative().finite().optional(),
 })
 
 export async function POST(req: NextRequest) {
@@ -28,6 +29,7 @@ export async function POST(req: NextRequest) {
       parsed.data.transactionId,
       parsed.data.confirmedQuantity,
       parsed.data.confirmedFee,
+      parsed.data.confirmedNetAmount,
     )
     return NextResponse.json({ ok: true, ...result })
   } catch (error) {

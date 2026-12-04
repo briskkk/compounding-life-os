@@ -1,5 +1,6 @@
 // 现金联动结算：投资事件发生时自动生成指定资金账户的现金结算腿（internal 标记）
 import type { TxInput } from './types'
+import { roundMoney } from './ledger'
 
 /**
  * BUY → WITHDRAW（金额 + 费用），即时发生（申购当日资金即划出）
@@ -35,7 +36,7 @@ export function buildSettlementLegs(
   }
   if (tx.type === 'SELL') {
     if (tx.navSource === 'PENDING') return []
-    const net = tx.amount - tx.fee
+    const net = tx.navSource === 'OFFICIAL' ? roundMoney(tx.amount - tx.fee) : tx.amount - tx.fee
     if (net <= 0) return []
     const settleAt = opts?.settleAt ?? tx.occurredAt
     return [

@@ -58,6 +58,7 @@
 - **开发前现状**：App 已可写入 `navSource=PENDING` 申购（仅金额 + navDate，09-07 契约），但**官方净值到达后的「确认净值 → 冲正替换为正式份额」**与**赎回到账确认**是 Web Server Action（`src/lib/actions.ts` 的 `confirmFundOfficialNav` / `confirmFundSettlement`），App 无法调用 → 在途永远无法在 App 内闭合。
 - **实现契约**：actions 逻辑已抽到服务层并新增 REST：
   - `POST /api/fund-operations/confirm-nav` `{ transactionId }`
+    - 待确认赎回可附 `confirmedFee` 和 `confirmedNetAmount`。提供实际到账净额时，扣费前金额按净额加手续费入账。旧客户端省略净额时仍按官方净值计算。
   - `POST /api/fund-operations/confirm-settlement` `{ transactionId }`
   - 认证：真实用户会话写权限；VIEWER 403；成功后 `/api/positions` 的 `availableQty` 更新。
 - **验收**：App 记录 PENDING 申购 → 官方净值公布 → App 内「确认净值」→ 服务端冲正并替换为正式份额；赎回同理可在 App 确认到账。

@@ -81,6 +81,7 @@ export async function confirmFundOfficialNavRecord(
   id: string,
   confirmedQuantity?: number,
   confirmedFee?: number,
+  confirmedNetAmount?: number,
 ): Promise<FundNavConfirmationResult> {
   const preview = await previewFundOfficialNavRecord(db, ctx, id)
   if (confirmedQuantity != null) {
@@ -98,7 +99,7 @@ export async function confirmFundOfficialNavRecord(
   }
   const corrected = await auditedTransaction(db, ctx.familyId, (txDb) =>
     correctEstimatedFundTransactionRecord(
-      txDb, ctx, id, preview.officialNav, preview.type === 'BUY' ? confirmedQuantity : undefined, confirmedFee,
+      txDb, ctx, id, preview.officialNav, preview.type === 'BUY' ? confirmedQuantity : undefined, confirmedFee, confirmedNetAmount,
     ),
   )
   const warning = await rebuildSnapshotsForFamily(db, ctx.familyId, corrected.affectedSince)

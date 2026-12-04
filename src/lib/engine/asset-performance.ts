@@ -4,6 +4,7 @@ import type { AssetInfo } from './types'
 import type { ValuationGap, ValuationStatus } from './valuation-status'
 import { tradingDayCutoff, tradingDayKey, tradingMarketClosed } from './trading-day'
 import { goldUsesMarketQuote } from '../market/gold'
+import { recordedFundRedemptionAmount } from './transaction-payment'
 
 const DAY = 86400000
 const MAX_SUPPORTED_DAYS = 36525
@@ -71,7 +72,7 @@ function transactionFlow(
 ): number {
   if (tx.voidedAt || (tx.type === 'SELL' && tx.navSource === 'PENDING')) return 0
   const quantity = tx.quantity ?? 0
-  const gross = (tx.amount > 0 ? tx.amount : quantity * (tx.price ?? nav ?? 0)) * rate
+  const gross = (recordedFundRedemptionAmount(tx, assetClass) ?? (tx.amount > 0 ? tx.amount : quantity * (tx.price ?? nav ?? 0))) * rate
   const fee = tx.fee * rate
 
   if (tx.type === 'BUY') return gross + fee

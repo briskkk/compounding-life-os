@@ -4,6 +4,7 @@ import { liveQuoteAttribution } from './portfolio-day'
 import { assetTracksGoldBenchmark } from '../market/gold'
 import { tradingDayOf } from './trading-day'
 import type { IntradayTrade } from './intraday'
+import { recordedFundRedemptionAmount } from './transaction-payment'
 
 /** 只读派生的当场交易影响；金额已按当前汇率折成人民币。 */
 export interface DailyTradeActivity {
@@ -71,9 +72,9 @@ export function dailyTradeActivities(
     if (tx.type === 'BUY' || tx.type === 'SELL') {
       const sign = tx.type === 'BUY' ? 1 : -1
       quantityDelta = sign * quantity
-      const gross = marketDay != null && asset.cls === 'FUND' && tx.amount > 0
+      const gross = recordedFundRedemptionAmount(tx, asset.cls) ?? (marketDay != null && asset.cls === 'FUND' && tx.amount > 0
         ? tx.amount
-        : quantity * tx.price!
+        : quantity * tx.price!)
       cashFlowCny = roundMoney((-sign * gross - tx.fee) * rate)
     } else {
       cashFlowCny = roundMoney((tx.type === 'FEE' ? -tx.amount : tx.amount - tx.fee) * rate)

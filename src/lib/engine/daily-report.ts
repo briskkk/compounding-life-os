@@ -8,6 +8,7 @@ import { roundMoney } from './ledger'
 import { buildIntradayCurves, type CurveHolding } from './intraday'
 import type { PerformanceCurvePoint } from './period-performance'
 import { dateKeyAt, seriesTradingDate } from './watch-market'
+import { recordedFundRedemptionAmount } from './transaction-payment'
 
 /** 汇总与 glance 同一笔市场交易日收益。榜单和分时仍按报价场次，末点对不上汇总时不返回曲线。 */
 export function buildDailyReport(
@@ -41,8 +42,9 @@ export function buildDailyReport(
     .flatMap((tx) => {
       const asset = assets.get(tx.assetId)
       if (!asset || !isPortfolioAssetClass(asset.cls) || asset.cls === 'CASH') return []
-      const amount = tx.quantity != null && tx.price != null && tx.navSource !== 'PENDING'
-        ? tx.quantity * tx.price : tx.amount
+      const amount = recordedFundRedemptionAmount(tx, asset.cls) ?? (
+        tx.quantity != null && tx.price != null && tx.navSource !== 'PENDING' ? tx.quantity * tx.price : tx.amount
+      )
       return [{
         name: asset.name, side: tx.type as 'BUY' | 'SELL',
         amount: roundMoney(amount * rateFor(asset.currency)),

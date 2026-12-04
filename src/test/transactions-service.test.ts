@@ -363,4 +363,37 @@ describe('基金确认共享服务（Web Action / App REST 同源）', () => {
       where: { familyId: famId, action: 'FUND_SETTLEMENT_CONFIRMED', entityId: sell.id },
     })).toBe(1)
   })
+
+  it('按实际净额结算待确认赎回，兼容只提供费用的调用', async () => {
+    const navDate = new Date('2026-06-15T00:00:00+08:00')
+    await base.priceBar.create({ data: { symbol: 'SVCF01', date: navDate, close: 1.31, source: 'EASTMONEY-FUND' } })
+    const pending = () => base.$transaction((tx) => createTransactionRecord(tx, ctx, {
+      accountId: brokerId,
+      assetId: fundId,
+      type: 'SELL',
+      quantity: 10,
+      price: null,
+      amount: 0,
+      fee: 0,
+      occurredAt: new Date('2026-06-15T10:00:00+08:00'),
+      navDate,
+      navSource: 'PENDING',
+      note: null,
+      settleCash: true,
+    }))
+    const original = await pending()
+    for (const invalid of [-1, 0.0000001]) {
+      await expect(confirmFundOfficialNavRecord(base, ctx, original.id, undefined, 0.37, invalid)).rejects.toThrow('实际到账金额')
+    }
+    expect((await base.transaction.findUniqueOrThrow({ where: { id: original.id } })).voidedAt).toBeNull()
+    const actual = await confirmFundOfficialNavRecord(base, ctx, original.id, undefined, 0.37, 12.59)
+    const corrected = await base.transaction.findUniqueOrThrow({ where: { id: actual.id } })
+    expect([Number(corrected.price), Number(corrected.amount), Number(corrected.fee)]).toEqual([1.31, 12.96, 0.37])
+    expect(Number((await base.transaction.findFirstOrThrow({ where: { settleOfId: actual.id } })).amount)).toBe(12.59)
+    await expect(confirmFundOfficialNavRecord(base, ctx, original.id, undefined, 0.37, 12.59)).rejects.toThrow()
+
+    const legacy = await pending()
+    const fallback = await confirmFundOfficialNavRecord(base, ctx, legacy.id, undefined, 0.37)
+    expect(Number((await base.transaction.findFirstOrThrow({ where: { settleOfId: fallback.id } })).amount)).toBe(12.73)
+  })
 })
