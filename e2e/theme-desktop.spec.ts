@@ -43,12 +43,13 @@ test('主题偏好刷新后保留，窄屏支持键盘打开搜索与导航', as
   await page.setViewportSize({ width: 560, height: 900 })
   await page.goto('/')
   const html = page.locator('html')
-  const darkToggle = page.getByRole('button', { name: '切换到深色主题' })
-  await darkToggle.focus()
-  await darkToggle.press('Space')
   await expect(html).toHaveAttribute('data-theme', 'dark')
+  const lightToggle = page.getByRole('button', { name: '切换到浅色主题' })
+  await lightToggle.focus()
+  await lightToggle.press('Space')
+  await expect(html).toHaveAttribute('data-theme', 'light')
   await page.reload()
-  await expect(html).toHaveAttribute('data-theme', 'dark')
+  await expect(html).toHaveAttribute('data-theme', 'light')
   await expect(page.getByRole('region', { name: '家庭资产摘要' })).toHaveCSS('border-top-style', 'solid')
 
   const search = page.getByRole('button', { name: '打开页面搜索' })
@@ -68,9 +69,9 @@ test('主题偏好刷新后保留，窄屏支持键盘打开搜索与导航', as
   await expect(menu).toHaveAttribute('aria-expanded', 'false')
   await expect(nav).toBeHidden()
 
-  await page.getByRole('button', { name: '切换到浅色主题' }).click()
+  await page.getByRole('button', { name: '切换到深色主题' }).click()
   await page.reload()
-  await expect(html).toHaveAttribute('data-theme', 'light')
+  await expect(html).toHaveAttribute('data-theme', 'dark')
 })
 
 for (const route of routes) {
@@ -99,7 +100,7 @@ for (const route of routes) {
         expect(state.overflow, `${route} ${theme} @${width}px 溢出 ${state.overflow}px`).toBeLessThanOrEqual(1)
         expect(state.toolbarOverlap, `${route} ${theme} @${width}px 工具栏控件重叠`).toBe(false)
         expect(state.searchOffset, `${route} ${theme} @${width}px 搜索未在工作区居中`).toBeLessThanOrEqual(1)
-        expect(state.background).toBe(theme === 'light' ? '#fafafa' : '#121315')
+        expect(state.background).toBe(theme === 'light' ? '#eceff3' : '#080a0d')
       }
     }
   })

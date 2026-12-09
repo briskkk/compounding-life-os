@@ -13,6 +13,7 @@ import { holdingAriaSort } from '@/lib/engine/holding-sort'
 import { PositionSortHeader } from '@/components/position-sort-header'
 import { isInvestableAsset, isPortfolioAssetClass } from '@/lib/asset-classification'
 import { PositionTableScroll } from '@/components/position-table-scroll'
+import { PositionInsights, type InsightGroupDrift, type InsightHolding } from '@/components/position-insights'
 import { MobilePositionList } from '@/components/mobile-position-list'
 import { HashOpenDetails } from '@/components/hash-open-details'
 import { AssetDomainNav } from '@/components/asset-domain-nav'
@@ -45,7 +46,7 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
     loadEngineState(ctx),
     db.account.findMany(),
     db.asset.findMany(),
-    activeView === 'composition' ? db.strategyTarget.findMany({ select: { name: true, targetWeight: true, tolerance: true } }) : [],
+    db.strategyTarget.findMany({ select: { name: true, targetWeight: true, tolerance: true } }),
   ])
   const accountName = new Map(accounts.map((a) => [a.id, a.name]))
   const groupByAsset = new Map(assetsRaw.map((asset) => [asset.id, asset.strategyGroup]))
@@ -65,6 +66,40 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
   const manualAssets = state.assets.filter((a) => isPortfolioAssetClass(a.cls) && (a.manual || a.cls === 'REAL_ESTATE'))
   const displayedPositions = activeGroup ? rows.map(({ position }) => position) : mergedRows
   const { value, cost, unrealized, accountCount } = summarizePositions(displayedPositions, accountsByAsset)
+
+  // 多维持仓洞察数据（仅在持仓明细视图装配，复用于盈亏贡献/目标偏离/风险穿透）
+  const targetWeightByGroup = new Map(strategyTargets.map((t) => [t.name, Number(t.targetWeight)]))
+  const insightHoldings: InsightHolding[] = mergedRows
+    .filter((p) => isInvestableAsset(p.asset) && p.asset.cls !== 'CASH')
+    .map((p) => ({
+      assetId: p.assetId,
+      name: p.asset.name,
+      symbol: p.asset.symbol,
+      group: strategyName(groupByAsset.get(p.assetId)),
+      value: p.value,
+      weight: totalHeld > 0 ? p.value / totalHeld : 0,
+      unrealized: p.unrealized,
+      unrealizedPct: p.unrealizedPct,
+    }))
+  const investableTotalForInsights = mergedRows
+    .filter((p) => isInvestableAsset(p.asset))
+    .reduce((s, p) => s + p.value, 0)
+  const groupStats = new Map<string, { count: number; value: number }>()
+  for (const p of mergedRows) {
+    if (!isInvestableAsset(p.asset)) continue
+    const gName = strategyName(groupByAsset.get(p.assetId))
+    const cur = groupStats.get(gName) ?? { count: 0, value: 0 }
+    cur.count += 1
+    cur.value += p.value
+    groupStats.set(gName, cur)
+  }
+  const insightGroupDrifts: InsightGroupDrift[] = [...groupStats.entries()].map(([name, st]) => {
+    const w = investableTotalForInsights > 0 ? st.value / investableTotalForInsights : 0
+    const tw = targetWeightByGroup.get(name) ?? null
+    const drift = tw != null ? w - tw : null
+    const rebalanceAmount = drift != null ? -drift * investableTotalForInsights : null
+    return { name, count: st.count, value: st.value, weight: w, targetWeight: tw, drift, rebalanceAmount }
+  })
 
   let strategyAllocation: ReturnType<typeof buildPortfolioStrategyAllocation> | null = null
   let classificationRows: ClassificationRow[] = []
@@ -125,9 +160,9 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
             <p>剩余持仓成本</p>
           </div>
         ) : <div>
-          <span title="含房产，不含在途资金和长期持股">持仓总市值</span>
+          <span title={displayedPositions.some((p) => p.asset.cls === 'REAL_ESTATE') ? '含房产，不含在途资金和长期持股' : '当前持仓合计，不含在途资金'}>持仓总市值</span>
           <strong className="num">{fmtCNY(totalHeld)}</strong>
-          <p>含房产 · 不含在途 {fmtCNY(state.inTransit)}</p>
+          <p>{displayedPositions.some((p) => p.asset.cls === 'REAL_ESTATE') ? '含房产 · ' : ''}不含在途 {fmtCNY(state.inTransit)}</p>
         </div>}
         <div>
           <span>未实现盈亏</span>
@@ -237,7 +272,15 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
                       </td>
                       <td className="num px-2 py-2.5 text-right text-ink">{fmtCNYExact(p.value)}</td>
                       <td className="num px-2 py-2.5 text-right text-ink-dim">
-                        {fmtPct(totalHeld > 0 ? p.value / totalHeld : 0)}
+                        {(() => {
+                          const w = totalHeld > 0 ? p.value / totalHeld : 0
+                          return (
+                            <span className="weight-bar-cell">
+                              <span>{fmtPct(w)}</span>
+                              <i className="weight-bar-track" aria-hidden="true"><b style={{ width: `${Math.min(100, w * 100)}%` }} /></i>
+                            </span>
+                          )
+                        })()}
                       </td>
                       <td className="num px-2 py-2.5 text-right text-ink-dim">
                         {fmtCNYExact(p.costCny)}
@@ -291,6 +334,8 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
           )}
         </Panel>
       </div>
+      <PositionInsights holdings={insightHoldings} groupDrifts={insightGroupDrifts} />
+
       <section className="asset-in-transit" aria-label="在途资金">
         <div>
           <span>{activeGroup ? '全组合在途资金' : <ScopeLabel scope="IN_TRANSIT" />}</span>

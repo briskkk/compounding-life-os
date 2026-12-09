@@ -4,28 +4,30 @@
 @import "./review-workspace.css";
 
 @theme {
-  --color-bg: #121315;
-  --color-panel: #1a1c1f;
-  --color-panel2: #24262b;
-  --color-line: #35383f;
-  --color-ink: #f4f4f5;
-  --color-ink-dim: #b4b4be;
-  --color-ink-faint: #a1a1aa;
-  --color-accent: #f4f4f5;
-  --color-up: #ff9aa8;
-  --color-down: #79d4aa;
-  --color-info: #92b8ff;
-  --color-violet: #c4b5fd;
-  --color-teal: #79d4c5;
-  --color-amber: #f4c274;
+  /* Obsidian Instrument（深色默认）。浅色 Alabaster Instrument 见 themes.css。 */
+  --color-bg: #080a0d;
+  --color-panel: #10141b;
+  --color-panel2: #171c26;
+  --color-line: #222936;
+  --color-ink: #eceff4;
+  --color-ink-dim: #a5b0c2;
+  --color-ink-faint: #7f8b9e;
+  /* 仪器主色 Obsidian Amber：主操作、激活指示条与主曲线高光 */
+  --color-accent: #e6a94c;
+  --color-up: #f25c69;
+  --color-down: #2dd4a0;
+  --color-info: #6ea8fe;
+  --color-violet: #b69cff;
+  --color-teal: #4fd1c5;
+  --color-amber: #f0b85b;
   /* 错误/危险语义色：与涨跌色分离（浅色主题见 themes.css） */
-  --color-danger: #ffb0a8;
+  --color-danger: #ff8a7a;
   /* 强调色底上的文字色：保证浅色主题下也满足对比度（勿硬编码 #121315） */
-  --color-on-accent: #18181b;
+  --color-on-accent: #080a0d;
   --font-sans: "Inter Variable", "Noto Sans SC Variable", system-ui, sans-serif;
   --font-display: var(--font-sans);
-  /* 原有等宽类保留为排版入口，金额继续用 tabular-nums 对齐。 */
-  --font-mono: var(--font-sans);
+  /* 金融精密等宽字体：本地托管 JetBrains Mono，用于金额、代码、涨跌幅与日期。 */
+  --font-mono: "JetBrains Mono", "Inter Variable", "Noto Sans SC Variable", ui-monospace, monospace;
   /* 字号下限：正文之外的最小一级。低于 12px 的中文与数字在 1440 以下难以辨认，
      因此 10px/11px 一律并入这一级（见 src/test/design-tokens.test.ts 的守卫）。 */
   --font-size-micro: 12px;

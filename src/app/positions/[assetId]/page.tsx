@@ -356,8 +356,10 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ as
                 <span>账户分布</span>
                 <span>该资产在不同账户中的实际持有情况</span>
               </div>
-              <div className="account-holdings-list">
-                {positions.map((position) => {
+              {(() => {
+                const activePositions = positions.filter((position) => Math.abs(position.quantity) > 1e-8 || Math.abs(position.value) > 0.005)
+                const closedPositions = positions.filter((position) => Math.abs(position.quantity) <= 1e-8 && Math.abs(position.value) <= 0.005)
+                const renderRow = (position: (typeof positions)[number]) => {
                   const account = accountById.get(position.accountId)
                   const accountWeight = combined.value > 0 ? position.value / combined.value : 0
                   return (
@@ -393,8 +395,21 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ as
                       </div>
                     </div>
                   )
-                })}
-              </div>
+                }
+                return (
+                  <>
+                    <div className="account-holdings-list">
+                      {(activePositions.length > 0 ? activePositions : positions).map(renderRow)}
+                    </div>
+                    {activePositions.length > 0 && closedPositions.length > 0 && (
+                      <details className="account-holdings-closed">
+                        <summary>已清仓历史账户（{closedPositions.length}）</summary>
+                        <div className="account-holdings-list">{closedPositions.map(renderRow)}</div>
+                      </details>
+                    )}
+                  </>
+                )
+              })()}
             </div>
           </>
         ) : (

@@ -96,12 +96,14 @@ export function ReturnHeatmap({
       <div className="strategy-map" role="group" aria-label={label}>
         {tiles.map(({ group, rect }) => {
           const { name, pct } = group
-          const intensity = pct == null || pct === 0 ? 0 : Math.min(45, 12 + Math.abs(pct) / 0.05 * 33)
+          // 显示为 0.00% 的极小浮点尾差按平盘处理，避免现金等平盘分组误染盈利红底
+          const displayPct = pct != null && Math.abs(pct) < 0.00005 ? 0 : pct
+          const intensity = displayPct == null || displayPct === 0 ? 0 : Math.min(45, 12 + Math.abs(displayPct) / 0.05 * 33)
           const notes = heatmapNotes(group, pendingNote)
-          const rate = signedPct(pct)
+          const rate = signedPct(displayPct)
           const amount = signedAmount(group.pnl)
           const tile = {
-            className: `strategy-tile is-${toneOf(pct)}`,
+            className: `strategy-tile is-${toneOf(displayPct)}`,
             style: {
               left: `${rect.x / bounds.width * 100}%`,
               top: `${rect.y / bounds.height * 100}%`,

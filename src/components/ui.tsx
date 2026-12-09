@@ -100,20 +100,9 @@ export function Delta({
 
 type Tone = 'up' | 'down' | 'accent' | 'info' | 'dim' | 'violet' | 'amber' | 'danger'
 
-const TONE_CLS: Record<Tone, string> = {
-  up: 'text-up border-up/30 bg-up/10',
-  down: 'text-down border-down/30 bg-down/10',
-  accent: 'text-accent border-accent/30 bg-accent/10',
-  info: 'text-info border-info/30 bg-info/10',
-  dim: 'text-ink-dim border-line bg-panel2',
-  violet: 'text-violet border-violet/30 bg-violet/10',
-  amber: 'text-amber border-amber/30 bg-amber/10',
-  danger: 'text-danger border-danger/30 bg-danger/10',
-}
-
 export function Tag({ tone = 'dim', children }: { tone?: Tone; children: ReactNode }) {
   return (
-    <span className={cx('inline-flex items-center rounded-full border px-2.5 py-1.5 text-[14px] leading-none', TONE_CLS[tone])}>
+    <span className="clo-tag" data-tone={tone}>
       {children}
     </span>
   )
