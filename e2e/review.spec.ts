@@ -31,7 +31,7 @@ test('组合复盘：归因切换、周期深链与草稿保存', async ({ page 
 
   // 页面不得嵌套 <main>（外壳已提供唯一 main），且步骤条停在顶栏下方不遮挡顶栏控件
   await expect(page.locator('main')).toHaveCount(1)
-  await expect(page.locator('.review-workflow-nav')).toHaveCSS('top', '64px')
+  await expect(page.locator('.review-workflow-nav')).toHaveCSS('top', '52px')
   await page.evaluate(() => window.scrollTo(0, 1200))
   await page.waitForTimeout(300)
   const occluded = await page.evaluate(() => {

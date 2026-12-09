@@ -3,12 +3,16 @@ import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import '@fontsource-variable/inter'
 import '@fontsource-variable/noto-sans-sc'
+import '@fontsource/jetbrains-mono/400.css'
+import '@fontsource/jetbrains-mono/500.css'
+import '@fontsource/jetbrains-mono/600.css'
 import './globals.css'
 import './themes.css'
 import './governance-workspace.css'
 import './decisions.css'
 import './product-information.css'
 import './compound-workspace.css'
+import './obsidian-instrument.css'
 import './mobile-workspace.css'
 import { prisma } from '@/lib/db'
 import { getSession, hasSession } from '@/lib/session'
@@ -26,7 +30,7 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic'
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const theme = (await cookies()).get('portfolio-theme')?.value === 'dark' ? 'dark' : 'light'
+  const theme = (await cookies()).get('portfolio-theme')?.value === 'light' ? 'light' : 'dark'
   const ctx = await getSession()
   // cookie 存在但会话失效（过期/被删除）时兜底重定向登录页（middleware 只做存在性检查）
   if (!ctx) {

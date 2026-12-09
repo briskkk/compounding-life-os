@@ -12,6 +12,8 @@ import { FlashBanner } from '@/components/flash-banner'
 import { WriteFlashProvider } from '@/lib/write-navigation'
 import { ConfirmProvider } from '@/components/confirm-dialog'
 import { TerminalIcon, type TerminalIconName } from '@/components/terminal-icon'
+import { BrandMark } from '@/components/brand-mark'
+import { MarketTickerStrip } from '@/components/market-ticker-strip'
 import { ROLE_LABEL } from '@/lib/labels'
 
 const PAGE_NAMES: [string, string][] = [
@@ -251,6 +253,11 @@ export function AppShell({
   }
 
   function toggleCollapsed() {
+    if (mobileOpen) {
+      setMobileOpen(false)
+      mobileMenu.current?.focus()
+      return
+    }
     const next = !collapsed
     setCollapsed(next)
     localStorage.setItem('portfolio-nav-collapsed', next ? '1' : '0')
@@ -260,8 +267,8 @@ export function AppShell({
     return (
       <div className="auth-frame">
         <header className="auth-brand">
-          <div className="terminal-brand-mark wealth-brand-mark" aria-hidden="true"><i /><i /><i /></div>
-          <div><strong>{brandName}</strong><small>家庭财富工作台</small></div>
+          <BrandMark size={30} />
+          <div><strong>{brandName}</strong><small>个人投资与财富工作台</small></div>
           <ThemeToggle initialTheme={initialTheme} />
         </header>
         <main id="main-content" className="auth-main">{children}</main>
@@ -282,7 +289,7 @@ export function AppShell({
       }} />
       <aside className="terminal-sidebar" id="terminal-sidebar" ref={sidebar}>
         <div className="terminal-brand">
-          <div className="terminal-brand-mark wealth-brand-mark" aria-hidden="true"><i /><i /><i /></div>
+          <BrandMark size={30} />
           <div className="terminal-brand-copy"><strong>{brandName}</strong><small>{familyName ?? '家庭空间'}</small></div>
           <button type="button" className="terminal-icon-button terminal-collapse" onClick={toggleCollapsed} aria-label={collapsed ? '展开侧栏' : '收起侧栏'} title={collapsed ? '展开侧栏' : '收起侧栏'}>
             <TerminalIcon name="panel" />
@@ -340,6 +347,7 @@ export function AppShell({
             </Link>
           </div>
         </header>
+        <MarketTickerStrip />
         <main id="main-content" className="terminal-main">
           <FlashBanner />
           {children}

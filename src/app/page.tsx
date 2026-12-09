@@ -6,6 +6,7 @@ import { prisma } from '@/lib/db'
 import { scopedDb, type FamilyCtx } from '@/lib/scoped'
 import { Empty, SetupScreen, ScopeLabel } from '@/components/ui'
 import { HouseholdCompositionChart, WealthChart } from '@/components/charts'
+import { OverviewWealthAttribution } from '@/components/overview-wealth-attribution'
 import { isInvestableAsset } from '@/lib/asset-classification'
 import { C } from '@/lib/colors'
 import { cx, fmtCNY, fmtDate, fmtMonth, fmtPct } from '@/lib/format'
@@ -175,6 +176,15 @@ async function HouseholdOverview({ ctx, statePromise }: { ctx: FamilyCtx; stateP
     now,
   })
 
+  const mergedHoldings = mergePositionsByAsset(state.valued)
+    .filter((position) => position.value > 0)
+    .sort((a, b) => b.value - a.value)
+  const totalHoldingsValue = mergedHoldings.reduce((sum, p) => sum + p.value, 0)
+  const totalUnrealized = mergedHoldings.reduce((sum, p) => sum + p.unrealized, 0)
+  const totalCost = mergedHoldings.reduce((sum, p) => sum + p.costCny, 0)
+  const totalUnrealizedPct = totalCost > 0 ? totalUnrealized / totalCost : null
+  const pendingTaskCount = tasks.reduce((sum, task) => sum + task.count, 0)
+
   return (
     <>
       {!setupDone && (
@@ -193,39 +203,97 @@ async function HouseholdOverview({ ctx, statePromise }: { ctx: FamilyCtx; stateP
           </div>
         </section>
       )}
-      <div className="overview-book-top">
-        <section className="overview-compact-panel overview-balance-card" aria-label="家庭资产摘要">
-          <div className="overview-balance-primary">
-            <ScopeLabel scope="TOTAL_ASSETS" />
-            <strong className="num" data-testid="overview-total-assets">{fmtCNY(householdAssets)}</strong>
-            <small>含在途资金 · 未扣负债</small>
-          </div>
-          <div className="overview-balance-metrics">
-            <div>
-              <ScopeLabel scope="NET_WORTH" />
-              <strong className="num" data-testid="overview-net-worth">{fmtCNY(state.netWorth)}</strong>
-              <small>含房产与长期资产</small>
-            </div>
-            <div data-testid="overview-liabilities">
-              <Link href="/accounts">负债 →</Link>
-              <strong className="num">{fmtCNY(state.liabilitiesTotal)}</strong>
-            </div>
-            <div>
-              <span title="负债占家庭总资产的比例">负债率</span>
-              <strong className="num">{fmtPct(householdAssets > 0 ? state.liabilitiesTotal / householdAssets : null)}</strong>
-            </div>
-          </div>
-        </section>
 
+      {/* Row 1: 通栏 6 格仪器 KPI 仪表条 */}
+      <section className="instrument-kpi-strip" aria-label="家庭资产摘要">
+        <div className="instrument-kpi-cell is-hero">
+          <ScopeLabel scope="TOTAL_ASSETS" />
+          <strong className="num" data-testid="overview-total-assets">{fmtCNY(householdAssets)}</strong>
+          <small>含在途资金 · 未扣负债</small>
+        </div>
+        <div className="instrument-kpi-cell">
+          <ScopeLabel scope="NET_WORTH" />
+          <strong className="num" data-testid="overview-net-worth">{fmtCNY(state.netWorth)}</strong>
+          <small>含房产与长期资产</small>
+        </div>
+        <div className="instrument-kpi-cell">
+          <span>可投资资产</span>
+          <strong className="num">{fmtCNY(state.investable)}</strong>
+          <small>{mergedHoldings.length} 项持仓 · {accounts.length} 账户</small>
+        </div>
+        <div className="instrument-kpi-cell">
+          <span>持仓未实现盈亏</span>
+          <strong className={totalUnrealized >= 0 ? 'num text-up' : 'num text-down'}>
+            {fmtCNY(totalUnrealized, { sign: true })}
+          </strong>
+          <small className={totalUnrealized >= 0 ? 'num text-up' : 'num text-down'}>
+            {totalUnrealizedPct != null ? fmtPct(totalUnrealizedPct, { sign: true }) : '—'}
+          </small>
+        </div>
+        <div className="instrument-kpi-cell" data-testid="overview-liabilities">
+          <Link href="/accounts">家庭负债 →</Link>
+          <strong className="num">{fmtCNY(state.liabilitiesTotal)}</strong>
+          <small className="num">负债率 {fmtPct(householdAssets > 0 ? state.liabilitiesTotal / householdAssets : null)}</small>
+        </div>
+        <div className="instrument-kpi-cell">
+          <Link href="/month-close">待核对队列 →</Link>
+          <strong className={pendingTaskCount > 0 ? 'num text-amber' : 'num'}>
+            {pendingTaskCount} 项
+          </strong>
+          <small>{pendingTaskCount > 0 ? '基金确认 / 定投 / 对账' : '当前已全部核对'}</small>
+        </div>
+      </section>
+
+      {/* Row 1.5: 周期财富变化归因（本月 / 近30日 / 今年以来） */}
+      <OverviewWealthAttribution
+        series={series.map((point) => ({
+          date: point.date,
+          netWorth: point.netWorth,
+          contributions: point.contributions,
+        }))}
+        currentNetWorth={state.netWorth}
+      />
+
+      {/* Row 2: 净资产走势 × 主目标进度（双卡自然等高，零死区空白） */}
+      <div className="overview-cockpit-deck">
         <section className="overview-chart-surface overview-book-trend" aria-labelledby="overview-chart-title">
           <div className="overview-section-heading">
             <h2 id="overview-chart-title">净资产走势</h2>
             <span>截至 {wealthChartSeries.length ? fmtDate(wealthChartSeries[wealthChartSeries.length - 1].date) : '—'}</span>
           </div>
-          <WealthChart data={wealthChartSeries} showRange height={168} />
+          <WealthChart data={wealthChartSeries} showRange height={216} />
         </section>
+
+        <div className="overview-compact-panel overview-goal-panel">
+          <div className="overview-section-heading">
+            <div><h2>主目标进度</h2></div>
+            <Link href="/goals">目标测算 →</Link>
+          </div>
+          {!primaryGoal ? <Empty action={{ href: '/goals', label: '建立目标' }}>尚未设定主目标</Empty> : (
+            <>
+              <div className="overview-goal-main">
+                <strong className="num">{fmtPct(primaryGoal.projection.fundedRatio)}</strong>
+                <span title={primaryGoal.name}>{primaryGoal.name}</span>
+              </div>
+              <div className="overview-goal-progress" role="progressbar" aria-label={`${primaryGoal.name} 完成度`} aria-valuenow={Math.min(100, Math.max(0, Math.round(primaryGoal.projection.fundedRatio * 100)))} aria-valuemin={0} aria-valuemax={100}>
+                <i style={{ width: `${Math.min(100, Math.max(0, primaryGoal.projection.fundedRatio * 100))}%` }} />
+              </div>
+              <div className="overview-goal-meta">
+                <span>当前资本 <b className="num">{fmtCNY(primaryGoal.current)}</b></span>
+                <span>目标 <b className="num">{fmtCNY(primaryGoal.targetAmount)}</b></span>
+              </div>
+              <p className="overview-goal-note">
+                {primaryGoal.metric === 'INVESTABLE' ? '可自由投资口径，含在途资产' : '家庭净资产口径，含长期资产并扣负债'}
+                {' · '}预计达成 <b className="num">{targetMonth(primaryGoal.projection.estimatedFireMonths)}</b>
+                {' · '}所需月投入 <b className="num">{fmtCNY(primaryGoal.projection.requiredMonthly)}</b>
+              </p>
+              {goals.length > 1 && <Link className="overview-goal-more" href="/goals">另有 {goals.length - 1} 个既有目标</Link>}
+            </>
+          )}
+        </div>
       </div>
 
+      {/* Row 3: 全宽家庭资产构成（桑基图需要横向空间舒展，避免节点标签重叠） */}
       <section className="overview-compact-panel overview-household-composition" aria-labelledby="overview-household-title">
         <div className="overview-section-heading">
           <h2 id="overview-household-title">家庭资产构成</h2>
@@ -273,11 +341,60 @@ async function HouseholdOverview({ ctx, statePromise }: { ctx: FamilyCtx; stateP
         )}
       </section>
 
-      <div className="overview-secondary-grid">
+      {/* Row 4: 核心持仓速览 × 待核对任务（自然等高双栏） */}
+      <div className="overview-workbench-deck">
+        <section className="overview-compact-panel overview-holdings-tile" aria-labelledby="overview-holdings-title">
+          <div className="overview-section-heading">
+            <h2 id="overview-holdings-title">核心持仓报价</h2>
+            <Link href="/positions">查看全部 {mergedHoldings.length} 项 →</Link>
+          </div>
+          {mergedHoldings.length === 0 ? (
+            <Empty action={{ href: '/transactions', label: '录入第一笔流水' }}>暂无持仓记录</Empty>
+          ) : (
+            <div className="overview-holdings-scroll">
+              <table className="overview-holdings-table">
+                <thead>
+                  <tr>
+                    <th>标的</th>
+                    <th className="text-right">市值</th>
+                    <th className="text-right">占比</th>
+                    <th className="text-right">未实现盈亏</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mergedHoldings.slice(0, 6).map((position) => {
+                    const weight = totalHoldingsValue > 0 ? position.value / totalHoldingsValue : 0
+                    return (
+                      <tr key={position.assetId}>
+                        <td>
+                          <Link href={`/positions/${position.assetId}`} className="overview-holding-link">
+                            <span>{position.asset.name}</span>
+                            <small className="num">{position.asset.symbol}</small>
+                          </Link>
+                        </td>
+                        <td className="num text-right">{fmtCNY(position.value)}</td>
+                        <td className="num text-right">
+                          <span className="weight-bar-cell">
+                            <span>{fmtPct(weight)}</span>
+                            <i className="weight-bar-track" aria-hidden="true"><b style={{ width: `${Math.min(100, weight * 100)}%` }} /></i>
+                          </span>
+                        </td>
+                        <td className={position.unrealized >= 0 ? 'num text-right text-up' : 'num text-right text-down'}>
+                          {fmtCNY(position.unrealized, { sign: true })}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
         <aside className="overview-tasks" aria-labelledby="overview-tasks-title">
           <div className="overview-section-heading">
             <div><h2 id="overview-tasks-title">待核对</h2></div>
-            {tasks.length > 0 && <span>{tasks.reduce((sum, task) => sum + task.count, 0)} 项待核对</span>}
+            {tasks.length > 0 && <span>{pendingTaskCount} 项待核对</span>}
           </div>
           {tasks.length === 0 ? (
             <div className="overview-task-done" role="status">
@@ -303,33 +420,6 @@ async function HouseholdOverview({ ctx, statePromise }: { ctx: FamilyCtx; stateP
           )}
           <p className="overview-tasks-note">待核对不等于未执行，以平台记录为准。</p>
         </aside>
-        <div className="overview-compact-panel overview-goal-panel">
-          <div className="overview-section-heading">
-            <div><h2>主目标进度</h2></div>
-            <Link href="/goals">目标测算 →</Link>
-          </div>
-          {!primaryGoal ? <Empty action={{ href: '/goals', label: '建立目标' }}>尚未设定主目标</Empty> : (
-            <>
-              <div className="overview-goal-main">
-                <strong className="num">{fmtPct(primaryGoal.projection.fundedRatio)}</strong>
-                <span title={primaryGoal.name}>{primaryGoal.name}</span>
-              </div>
-              <div className="overview-goal-progress" role="progressbar" aria-label={`${primaryGoal.name} 完成度`} aria-valuenow={Math.min(100, Math.max(0, Math.round(primaryGoal.projection.fundedRatio * 100)))} aria-valuemin={0} aria-valuemax={100}>
-                <i style={{ width: `${Math.min(100, Math.max(0, primaryGoal.projection.fundedRatio * 100))}%` }} />
-              </div>
-              <div className="overview-goal-meta">
-                <span>当前资本 <b className="num">{fmtCNY(primaryGoal.current)}</b></span>
-                <span>目标 <b className="num">{fmtCNY(primaryGoal.targetAmount)}</b></span>
-              </div>
-              <p className="overview-goal-note">
-                {primaryGoal.metric === 'INVESTABLE' ? '可自由投资口径，含在途资产' : '家庭净资产口径，含长期资产并扣负债'}
-                {' · '}预计达成 <b className="num">{targetMonth(primaryGoal.projection.estimatedFireMonths)}</b>
-                {' · '}所需月投入 <b className="num">{fmtCNY(primaryGoal.projection.requiredMonthly)}</b>
-              </p>
-              {goals.length > 1 && <Link className="overview-goal-more" href="/goals">另有 {goals.length - 1} 个既有目标</Link>}
-            </>
-          )}
-        </div>
       </div>
 
       <ValuationSourceSummary

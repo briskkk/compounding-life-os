@@ -20,6 +20,7 @@ import { dateKeyAt } from '@/lib/engine/watch-market'
 import { settlementStatus } from '@/lib/engine/settlement-status'
 import { RecordDomainNav } from '@/components/record-domain-nav'
 import { TransactionAmountCells, TransactionAmountHeaders } from '@/components/transaction-amounts'
+import { foldSettlementLegs } from '@/lib/engine/tx-folding'
 
 export const dynamic = 'force-dynamic'
 
@@ -36,7 +37,7 @@ const PAGE_SIZES = [25, 50, 100] as const
 export default async function TransactionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ account?: string; type?: string; q?: string; page?: string; size?: string; batch?: string; history?: string; sort?: string; date?: string }>
+  searchParams: Promise<{ account?: string; type?: string; q?: string; page?: string; size?: string; batch?: string; history?: string; sort?: string; date?: string; mode?: string }>
 }) {
   const sp = await searchParams
   const ctx = await getSession()
@@ -132,6 +133,16 @@ export default async function TransactionsPage({
   if (pageSize !== 50) filterParams.set('size', String(pageSize))
   if (showHistory) filterParams.set('history', 'all')
   if (activeSort !== DEFAULT_TX_SORT) filterParams.set('sort', activeSort)
+  const foldedMode = sp.mode !== 'raw' && !showHistory
+  if (sp.mode === 'raw') filterParams.set('mode', 'raw')
+  const modeHref = (nextMode: 'grouped' | 'raw') => {
+    const params = new URLSearchParams(filterParams)
+    if (nextMode === 'raw') params.set('mode', 'raw')
+    else params.delete('mode')
+    const qs = params.toString()
+    return qs ? `/transactions?${qs}` : '/transactions'
+  }
+  const { visibleRows, foldedByParent, foldedCount } = foldSettlementLegs(txs, foldedMode)
   const pageHref = (target: number) => {
     const params = new URLSearchParams(filterParams)
     if (target > 1) params.set('page', String(target))
@@ -206,7 +217,21 @@ export default async function TransactionsPage({
       <Panel
         title="交易流水"
         bodyClassName="p-0"
-        right={<span className="num text-[12px] text-ink-faint">{total > 0 ? `第 ${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} 条 / 共 ${total} 条` : '共 0 条'}</span>}
+        right={(
+          <div className="flex flex-wrap items-center gap-3">
+            {!showHistory && (
+              <div className="overview-curve-tabs" role="group" aria-label="流水展示模式">
+                <Link href={modeHref('grouped')} aria-current={foldedMode ? 'page' : undefined}>
+                  复合视图
+                </Link>
+                <Link href={modeHref('raw')} aria-current={!foldedMode ? 'page' : undefined}>
+                  原始双腿
+                </Link>
+              </div>
+            )}
+            <span className="num text-[12px] text-ink-faint">{total > 0 ? `第 ${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} 条 / 共 ${total} 条` : '共 0 条'}</span>
+          </div>
+        )}
       >
         {/* 筛选 */}
         <TxFilters
@@ -235,7 +260,7 @@ export default async function TransactionsPage({
           )
         ) : (
           <TableScroll label="交易流水表">
-          <table className="w-full text-[14px] whitespace-nowrap">
+          <table className="tx-table w-full text-[13px] whitespace-nowrap">
             <caption className="sr-only">交易流水表：日期、类型、资产、账户、数量、单价、流水金额、手续费、含费收付、净值日、结算日与操作</caption>
             <thead>
               <tr className="border-b border-line text-left text-[12px] tracking-wider text-ink-faint">
@@ -258,9 +283,10 @@ export default async function TransactionsPage({
               </tr>
             </thead>
             <tbody className="divide-y divide-line/60">
-              {txs.map((t) => {
+              {visibleRows.map((t) => {
                 const pendingRedemption = t.type === 'SELL' && t.navSource === 'PENDING'
                 const settlement = settlementStatus(t.settlementDate, todayKey)
+                const foldedLegs = foldedByParent.get(t.id) ?? []
                 return (
                 <tr
                   key={t.id}
@@ -278,7 +304,24 @@ export default async function TransactionsPage({
                     {t.asset.name}
                     <span className="num ml-1 text-[12px] text-ink-faint">{t.asset.symbol}</span>
                   </td>
-                  <td className="px-2 py-2 text-ink-dim">{t.account.name}</td>
+                  <td className="px-2 py-2 text-ink-dim">
+                    <div>{t.account.name}</div>
+                    {foldedLegs.length > 0 && (
+                      <details className="tx-folded-legs">
+                        <summary>
+                          ← {foldedLegs.map((leg) => leg.account.name).join(' / ')} · 结算腿
+                        </summary>
+                        <ul>
+                          {foldedLegs.map((leg) => (
+                            <li key={leg.id}>
+                              <span>{TX_TYPE_LABEL[leg.type]} {leg.asset.name}（{leg.account.name}）</span>
+                              <span className="num">{fmtMoney(Number(leg.amount), leg.asset.currency)}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </td>
                   <td className="num px-2 py-2 text-right text-ink-dim">{t.quantity != null ? fmtQty(Number(t.quantity)) : '—'}</td>
                   <td className="num px-2 py-2 text-right text-ink-dim">{t.price != null ? fmtMoney(Number(t.price), t.asset.currency) : '—'}</td>
                   <TransactionAmountCells

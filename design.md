@@ -4,28 +4,27 @@
 
 ## 品牌与字体
 
-- 默认品牌统一为 **Compound Life**，不附加中文口号。`BRAND_NAME` / `BRAND_NAME_EN` 保留部署覆盖能力。
-- 采用用户选定的 D：英文与数字用 **Inter Variable**，中文用 **Noto Sans SC Variable**。通过 `@fontsource-variable` 包本地托管，生产页面不依赖 Google 字体服务；中文按 Unicode 子集加载。两款字体使用 SIL Open Font License，依赖内附许可证。
-- 正文与表格通常 14px；辅助信息不低于既有 12px 下限；页面标题 24px；面板标题 14–16px；主要金额 24–32px。字重以 400/500 为主，避免大面积粗体。
-- 金额、份额、收益率和日期默认使用等宽数字。分组表现优先使用系统字体，热力图的主收益率使用比例数字。主要结果保留币种、原有精度、正负号和完整金额。
+- 默认品牌统一为 **Compound Life**（配 `BrandMark` 几何仪器铭牌，默认深色 **Obsidian Instrument** 主题，支持一键切换浅色 **Alabaster Instrument**）。`BRAND_NAME` / `BRAND_NAME_EN` 保留部署覆盖能力。
+- 字体全本地托管，不依赖 Google Fonts：英文用 **Inter Variable**，中文用 **Noto Sans SC Variable**，金融金额/代码/涨跌幅/日期用 **JetBrains Mono**（`tabular-nums lining-nums`）。
+- 密拼桌面节奏：窗格圆角收敛为 `4px–6px`，1px 细线分隔，正文字号 13–14px，辅助信息不低于 12px 下限。
 
 ## 色彩与表面
 
-| 角色 | 浅色 | 深色 |
+| 角色 | 深色（Obsidian Instrument 默认） | 浅色（Alabaster Instrument） |
 | --- | --- | --- |
-| 画布 | `#fafafa` | `#121315` |
-| 面板 | `#ffffff` | `#1a1c1f` |
-| 次级表面 | `#f4f4f5` | `#24262b` |
-| 分隔线 | `#e4e4e7` | `#35383f` |
-| 正文 | `#18181b` | `#f4f4f5` |
-| 次要文字 | `#52525b` | `#b4b4be` |
-| 辅助文字 | `#64646e` | `#a1a1aa` |
-| 主要操作 | `#18181b` | `#f4f4f5` |
-| 信息与焦点 | `#2457bd` | `#92b8ff` |
-| 盈利 | `#b42336` | `#ff9aa8` |
-| 亏损 | `#157348` | `#79d4aa` |
+| 画布 | `#080a0d` | `#eceff3` |
+| 面板 | `#10141b` | `#ffffff` |
+| 次级表面 | `#171c26` | `#f3f5f8` |
+| 分隔线 | `#222936` | `#d6dce6` |
+| 正文 | `#eceff4` | `#0d1117` |
+| 次要文字 | `#a5b0c2` | `#424b5a` |
+| 辅助文字 | `#7f8b9e` | `#5b6577` |
+| 仪器主色 | `#e6a94c` | `#8c5200` |
+| 信息与链接 | `#6ea8fe` | `#1558b8` |
+| 盈利 | `#f25c69` | `#c42836` |
+| 亏损 | `#2dd4a0` | `#0b7549` |
 
-色值维护在 `src/app/globals.css` 与 `src/app/themes.css`，正式工作区样式在 `src/app/compound-workspace.css`。移除胶带、虚线装饰、彩色偏移阴影和圆润手写标题；普通面板使用细线、6–10px 圆角与留白，弹窗保留柔和阴影。黑白主操作随主题反转，文字使用 `--color-on-accent` 保证对比。
+色值维护在 `src/app/globals.css` 与 `src/app/themes.css`，Obsidian Instrument 设计系统层在 `src/app/obsidian-instrument.css`。全站统一分段切换器、2px 下划线二级导航、4px 锐角筛选胶囊、20–22px 紧凑圆点微标签与自定义下拉框。
 
 涨跌继续红涨绿跌，配正负号；分类使用信息蓝、紫、青、金等独立语义，股票分类不借用盈利色。警告、估值质量、待确认和危险分别保留状态文字与语义色，不能只靠颜色区分。
 

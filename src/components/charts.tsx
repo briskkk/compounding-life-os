@@ -98,7 +98,14 @@ export function WealthChart({
   return (
     <div>
       <ResponsiveContainer width="100%" height={height}>
-        <ComposedChart data={ranged} margin={{ top: 12, right: 4, bottom: 0, left: 4 }}>
+        <ComposedChart data={ranged} margin={{ top: 12, right: 8, bottom: 0, left: 4 }}>
+          <defs>
+            <linearGradient id="wealth-area-grad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={C.accent} stopOpacity={0.22} />
+              <stop offset="100%" stopColor={C.accent} stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid stroke={C.line} strokeDasharray="3 5" vertical={false} />
           <XAxis
             dataKey="date"
             tick={{ fill: C.inkFaint, fontSize: 12 }}
@@ -107,7 +114,7 @@ export function WealthChart({
             minTickGap={80}
           />
           <YAxis
-            width={56}
+            width={58}
             tick={{ fill: C.inkFaint, fontSize: 12 }}
             tickLine={false}
             axisLine={false}
@@ -116,7 +123,17 @@ export function WealthChart({
             tickFormatter={fmtCNYAxis}
           />
           <Tooltip content={<DarkTooltip />} />
-          <Line type="monotone" dataKey="netWorth" name="净资产" stroke={C.ink} strokeWidth={1.75} dot={false} isAnimationActive={false} />
+          <Area
+            type="monotone"
+            dataKey="netWorth"
+            name="净资产"
+            stroke={C.accent}
+            strokeWidth={2}
+            fill="url(#wealth-area-grad)"
+            dot={false}
+            activeDot={{ r: 4, fill: C.accent, stroke: C.panel, strokeWidth: 2 }}
+            isAnimationActive={false}
+          />
         </ComposedChart>
       </ResponsiveContainer>
       {ranged.length > 0 && (
@@ -482,11 +499,11 @@ export function HouseholdCompositionChart({ groups, assets, liabilities, netWort
         <ResponsiveContainer width="100%" height={206}>
           <Sankey
             data={data}
-            margin={{ top: 18, right: 164, bottom: 18, left: 172 }}
+            margin={{ top: 18, right: 176, bottom: 18, left: 212 }}
             nodePadding={18}
             nodeWidth={8}
             sort={false}
-            link={{ stroke: C.info, strokeOpacity: 0.17 }}
+            link={{ stroke: C.info, strokeOpacity: 0.22 }}
             node={({ x, y, width, height, index, payload }: {
               x: number; y: number; width: number; height: number; index: number
               payload: { name: string; value: number; color: string }
