@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation'
-import { PortfolioHistory } from '@/components/portfolio-history'
+import { PortfolioHistory } from '@/components/watch/portfolio-history'
 import Link from 'next/link'
-import { WatchDomainNav } from '@/components/watch-domain-nav'
+import { WatchDomainNav } from '@/components/layout/watch-domain-nav'
 import './history.css'
 import { prisma } from '@/lib/db'
 import { getSession } from '@/lib/session'
@@ -11,7 +11,7 @@ import { getGroupPerformance } from '@/lib/group-performance'
 import { dateKeyAt } from '@/lib/engine/watch-market'
 import { isReturnObservation } from '@/lib/engine/valuation-status'
 import { reviewMonthOf, reviewPerformanceQuery, reviewQueryString, strategyScopeName } from '@/lib/review-workspace'
-import { PerformanceScopePicker } from '@/components/performance-scope-picker'
+import { PerformanceScopePicker } from '@/components/review/performance-scope-picker'
 
 export const dynamic = 'force-dynamic'
 

@@ -2,7 +2,7 @@
 
 // 登录页：POST /api/auth/login，成功设置会话后进入应用
 import { useState, type FormEvent } from 'react'
-import { AuthModeTabs } from '@/components/auth-mode-tabs'
+import { AuthModeTabs } from '@/components/layout/auth-mode-tabs'
 
 export default function LoginPage() {
   const [email, setEmail] = useState('')

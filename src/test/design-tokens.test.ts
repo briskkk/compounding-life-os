@@ -102,10 +102,10 @@ describe('展示格式：金额走统一格式化', () => {
   // 因此 toLocaleString 允许出现在下列文件；新增文件即失败，需要先确认它不是金额展示。
   const LOCALE_ALLOWED = new Set([
     'src/app/layout.tsx',
-    'src/components/charts.tsx',
-    'src/components/fund-confirmation-card.tsx',
-    'src/components/goal-scenario-lab.tsx',
-    'src/components/savings-check-in.tsx',
+    'src/components/ui/charts.tsx',
+    'src/components/transactions/fund-confirmation-card.tsx',
+    'src/components/goals/goal-scenario-lab.tsx',
+    'src/components/goals/savings-check-in.tsx',
   ])
 
   it('界面代码里不出现裸 ¥ 拼接（金额必须走 fmtCNY）', () => {

@@ -72,9 +72,9 @@ describe('状态语义不得再用涨跌色', () => {
   const STATUS_FILES: Array<[string, string[]]> = [
     ['src/app/audit/page.tsx', ['text-down', 'text-up', 'tone="down"', 'tone="up"']],
     ['src/app/reconciliation/page.tsx', ['text-down']],
-    ['src/components/csv-import.tsx', ['text-up']],
-    ['src/components/settings-form.tsx', ['text-down']],
-    ['src/components/valuation-source.tsx', ['bg-down']],
+    ['src/components/transactions/csv-import.tsx', ['text-up']],
+    ['src/components/governance/settings-form.tsx', ['text-down']],
+    ['src/components/ui/valuation-source.tsx', ['bg-down']],
   ]
 
   it.each(STATUS_FILES)('%s 不再用涨跌色表达状态', (file, banned) => {

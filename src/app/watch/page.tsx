@@ -1,6 +1,6 @@
 import { getSession } from '@/lib/session'
-import { SetupScreen } from '@/components/ui'
-import { WatchClient } from '@/components/watch-client'
+import { SetupScreen } from '@/components/ui/ui'
+import { WatchClient } from '@/components/watch/watch-client'
 import { parseWatchSort } from '@/lib/engine/watch-filter'
 import { loadWatchData } from '@/lib/services/watch-data'
 import './market-index-board.css'

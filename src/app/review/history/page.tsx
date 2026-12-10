@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation'
-import { HistoryClient } from '@/components/investment-history-client'
-import { isContributionView } from '@/components/investment-history-contribution'
-import { ReviewDomainNav } from '@/components/review-domain-nav'
+import { HistoryClient } from '@/components/review/investment-history-client'
+import { isContributionView } from '@/components/review/investment-history-contribution'
+import { ReviewDomainNav } from '@/components/layout/review-domain-nav'
 import { getInvestmentHistoryPageData } from '@/lib/investment-history-data'
 
 export const dynamic = 'force-dynamic'

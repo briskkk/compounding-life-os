@@ -1,9 +1,9 @@
 import { getSession } from '@/lib/session'
 import { loadBenchmarkSeries, loadEngineState, loadHouseholdWealthSeries } from '@/lib/queries'
-import { PageHeader, SetupScreen } from '@/components/ui'
-import { ReviewDomainNav } from '@/components/review-domain-nav'
+import { PageHeader, SetupScreen } from '@/components/ui/ui'
+import { ReviewDomainNav } from '@/components/layout/review-domain-nav'
 import { simulateParallelUniverse } from '@/lib/engine/parallel-universe'
-import { ParallelUniverseClient, type ParallelBenchmarkOption } from '@/components/parallel-universe-client'
+import { ParallelUniverseClient, type ParallelBenchmarkOption } from '@/components/review/parallel-universe-client'
 
 export const dynamic = 'force-dynamic'
 

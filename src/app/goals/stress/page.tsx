@@ -2,9 +2,9 @@ import { getSession } from '@/lib/session'
 import { loadEngineState, loadSavingsOverview } from '@/lib/queries'
 import { mergePositionsByAsset } from '@/lib/engine/merge'
 import { isInvestableAsset } from '@/lib/asset-classification'
-import { PageHeader, SetupScreen } from '@/components/ui'
-import { GoalDomainNav } from '@/components/goal-domain-nav'
-import { StressLabClient } from '@/components/stress-lab-client'
+import { PageHeader, SetupScreen } from '@/components/ui/ui'
+import { GoalDomainNav } from '@/components/layout/goal-domain-nav'
+import { StressLabClient } from '@/components/goals/stress-lab-client'
 
 export const dynamic = 'force-dynamic'
 

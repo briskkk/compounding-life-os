@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
-import { ReviewClient } from '@/components/review-client'
-import { ReviewDomainNav } from '@/components/review-domain-nav'
+import { ReviewClient } from '@/components/review/review-client'
+import { ReviewDomainNav } from '@/components/layout/review-domain-nav'
 import { getReviewPageData } from '@/lib/review-data'
 
 export const dynamic = 'force-dynamic'

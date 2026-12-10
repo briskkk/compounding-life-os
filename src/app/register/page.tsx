@@ -2,7 +2,7 @@
 
 // 注册页：创建账号；带邀请码时自动加入对应家庭
 import { useState, type FormEvent } from 'react'
-import { AuthModeTabs } from '@/components/auth-mode-tabs'
+import { AuthModeTabs } from '@/components/layout/auth-mode-tabs'
 
 export default function RegisterPage() {
   const [email, setEmail] = useState('')

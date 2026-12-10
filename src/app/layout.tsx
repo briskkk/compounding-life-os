@@ -18,10 +18,10 @@ import { prisma } from '@/lib/db'
 import { scopedDb } from '@/lib/scoped'
 import { getSession, hasSession } from '@/lib/session'
 import { BRAND_NAME, BRAND_NAME_EN } from '@/lib/brand'
-import type { FamilyOption } from '@/components/family-switcher'
+import type { FamilyOption } from '@/components/layout/family-switcher'
 import { providerLabel } from '@/lib/market'
 import { marketChainLabel } from '@/lib/valuation-source'
-import { AppShell } from '@/components/app-shell'
+import { AppShell } from '@/components/layout/app-shell'
 
 export const metadata: Metadata = {
   title: BRAND_NAME_EN === BRAND_NAME ? BRAND_NAME : `${BRAND_NAME_EN} · ${BRAND_NAME}`,
