@@ -94,6 +94,8 @@ interface CacheSlot<T> {
 interface ThermometerCacheState {
   snapshot?: CacheSlot<GlobalMarketThermometerRaw>
   valuations?: CacheSlot<{ map: Record<string, IndexValuationItem>; source: 'DANJUAN' | 'UNAVAILABLE' }>
+  lastGoodSnapshots?: Record<string, CacheSlot<MarketDailySnapshot>>
+  lastGoodCnn?: CacheSlot<CnnFearGreedData>
   pending?: Promise<GlobalMarketThermometerRaw>
 }
 
@@ -102,25 +104,96 @@ const cacheState: ThermometerCacheState = globalForThermometer.__portfolioThermo
 globalForThermometer.__portfolioThermometerCache = cacheState
 
 const SNAPSHOT_TTL_MS = 15 * 60 * 1000 // 15 分钟
+const PARTIAL_FAILURE_TTL_MS = 60 * 1000 // 部分数据源失败时 1 分钟后允许自动重试
+const STALE_FALLBACK_TTL_MS = 24 * 60 * 60 * 1000 // 单指标保底缓存 24 小时
 const VALUATION_TTL_MS = 6 * 60 * 60 * 1000 // 6 小时
 
-async function fetchJsonWithCurlFallback<T>(url: string, headers: Record<string, string>, timeoutMs = 8000): Promise<T> {
+class HttpStatusError extends Error {
+  status: number
+  constructor(status: number, message?: string) {
+    super(message ?? (status === 429 ? '数据源限流，请稍后重试' : `HTTP ${status}`))
+    this.name = 'HttpStatusError'
+    this.status = status
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function isRateLimitedText(text: string): boolean {
+  return /too many requests/i.test(text)
+}
+
+function formatFetchError(err: unknown): string {
+  if (err instanceof HttpStatusError) return err.message
+  if (err instanceof Error) {
+    if (isRateLimitedText(err.message) || /Edge:\s*Too/i.test(err.message)) {
+      return '数据源限流，请稍后重试'
+    }
+    if (/Unexpected token|not valid JSON/i.test(err.message)) {
+      return '数据源返回格式异常'
+    }
+    return err.message
+  }
+  return '数据获取失败'
+}
+
+async function fetchTextWithCurlFallback(
+  url: string,
+  headers: Record<string, string>,
+  timeoutMs = 8000,
+): Promise<string> {
   try {
     const res = await fetch(url, {
       headers,
       signal: AbortSignal.timeout(timeoutMs),
       cache: 'no-store',
     })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    return (await res.json()) as T
-  } catch {
-    const curlArgs = ['-sS', '--max-time', String(Math.ceil(timeoutMs / 1000))]
+    if (res.status === 429) {
+      throw new HttpStatusError(429)
+    }
+    if (!res.ok) {
+      throw new HttpStatusError(res.status)
+    }
+    const text = await res.text()
+    if (isRateLimitedText(text)) {
+      throw new HttpStatusError(429)
+    }
+    return text
+  } catch (err) {
+    // 遇到 429 限流不立刻用 curl 二次撞击，交由上层退避重试或切换数据源
+    if (err instanceof HttpStatusError && err.status === 429) {
+      throw err
+    }
+    const curlArgs = ['-sSL', '--max-time', String(Math.ceil(timeoutMs / 1000)), '-w', '\n%{http_code}']
     for (const [k, v] of Object.entries(headers)) {
       curlArgs.push('-H', `${k}: ${v}`)
     }
     curlArgs.push(url)
     const { stdout } = await execFileAsync('curl', curlArgs, { maxBuffer: 8 * 1024 * 1024 })
-    return JSON.parse(stdout) as T
+    const lastNl = stdout.lastIndexOf('\n')
+    const body = lastNl >= 0 ? stdout.slice(0, lastNl) : stdout
+    const statusCode = lastNl >= 0 ? Number(stdout.slice(lastNl + 1).trim()) : 200
+    if (statusCode === 429 || isRateLimitedText(body)) {
+      throw new HttpStatusError(429)
+    }
+    if (Number.isFinite(statusCode) && statusCode >= 400) {
+      throw new HttpStatusError(statusCode)
+    }
+    return body
+  }
+}
+
+async function fetchJsonWithCurlFallback<T>(url: string, headers: Record<string, string>, timeoutMs = 8000): Promise<T> {
+  const text = await fetchTextWithCurlFallback(url, headers, timeoutMs)
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    if (isRateLimitedText(text)) {
+      throw new HttpStatusError(429)
+    }
+    throw new Error('数据源返回格式异常')
   }
 }
 
@@ -198,16 +271,36 @@ export function parseYahooDailySnapshot(
   }
 }
 
-async function fetchYahooDaily(symbol: string, label: string): Promise<MarketDailySnapshot> {
-  try {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=1y`
-    const json = await fetchJsonWithCurlFallback<YahooChartJson>(url, { 'User-Agent': BROWSER_UA }, 8000)
-    const parsed = parseYahooDailySnapshot(json, symbol, label)
-    if (parsed.latest == null && parsed.points.length === 0) {
-      throw new Error('无有效收盘数据')
-    }
-    return parsed
-  } catch (err) {
+const YAHOO_HOSTS = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'] as const
+const YAHOO_UAS = [
+  'Mozilla/5.0',
+  BROWSER_UA,
+] as const
+
+const CBOE_HISTORY_URLS: Record<string, string> = {
+  '^VXN': 'https://cdn.cboe.com/api/global/us_indices/daily_prices/VXN_History.csv',
+  '^VIX': 'https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv',
+  '^GVZ': 'https://cdn.cboe.com/api/global/us_indices/daily_prices/GVZ_History.csv',
+}
+
+function normalizeCboeDate(raw: string): string | null {
+  const s = raw.trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)
+  if (!m) return null
+  const [, mm, dd, yyyy] = m
+  return `${yyyy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`
+}
+
+/** 解析 CBOE 官方日线 CSV（支持 DATE,OPEN,HIGH,LOW,CLOSE 与 DATE,GVZ 两种格式） */
+export function parseCboeDailyCsv(
+  csv: string,
+  symbol: string,
+  label: string,
+  maxPoints = 270,
+): MarketDailySnapshot {
+  const lines = csv.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  if (lines.length < 2) {
     return {
       symbol,
       label,
@@ -216,9 +309,100 @@ async function fetchYahooDaily(symbol: string, label: string): Promise<MarketDai
       changePct: null,
       asOf: null,
       points: [],
-      source: 'YAHOO',
-      error: err instanceof Error ? err.message : '数据获取失败',
+      source: 'CBOE',
+      error: 'CBOE 无有效收盘数据',
     }
+  }
+
+  const headers = lines[0].split(',').map((h) => h.trim().toUpperCase())
+  const dateIdx = Math.max(0, headers.indexOf('DATE'))
+  const closeHeaderIdx = headers.indexOf('CLOSE')
+  const closeIdx = closeHeaderIdx >= 0 ? closeHeaderIdx : headers.length - 1
+
+  const byDate = new Map<string, number>()
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(',')
+    if (cols.length <= Math.max(dateIdx, closeIdx)) continue
+    const date = normalizeCboeDate(cols[dateIdx])
+    const close = Number(cols[closeIdx])
+    if (!date || !Number.isFinite(close) || close <= 0) continue
+    byDate.set(date, close)
+  }
+
+  const sorted = [...byDate.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, close]) => ({ date, close }))
+  const points = maxPoints > 0 && sorted.length > maxPoints ? sorted.slice(-maxPoints) : sorted
+
+  const latest = points.length > 0 ? points[points.length - 1].close : null
+  const prevClose = points.length >= 2 ? points[points.length - 2].close : null
+  const changePct = latest != null && prevClose != null && prevClose > 0 ? latest / prevClose - 1 : null
+  const asOf = points.length > 0 ? `${points[points.length - 1].date}T00:00:00.000Z` : null
+
+  return {
+    symbol,
+    label,
+    latest,
+    prevClose,
+    changePct,
+    asOf,
+    points,
+    source: 'CBOE',
+  }
+}
+
+async function fetchCboeDaily(symbol: string, label: string): Promise<MarketDailySnapshot | null> {
+  const url = CBOE_HISTORY_URLS[symbol]
+  if (!url) return null
+  try {
+    const csv = await fetchTextWithCurlFallback(url, { 'User-Agent': BROWSER_UA }, 10_000)
+    const parsed = parseCboeDailyCsv(csv, symbol, label)
+    if (parsed.latest == null && parsed.points.length === 0) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+async function fetchYahooDaily(symbol: string, label: string): Promise<MarketDailySnapshot> {
+  let lastErr: unknown = null
+  const maxAttempts = 2
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const host = YAHOO_HOSTS[attempt % YAHOO_HOSTS.length]
+    const ua = YAHOO_UAS[attempt % YAHOO_UAS.length]
+    const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=1y`
+    try {
+      const json = await fetchJsonWithCurlFallback<YahooChartJson>(url, { 'User-Agent': ua }, 8000)
+      const parsed = parseYahooDailySnapshot(json, symbol, label)
+      if (parsed.latest == null && parsed.points.length === 0) {
+        throw new Error('无有效收盘数据')
+      }
+      return parsed
+    } catch (err) {
+      lastErr = err
+      if (attempt < maxAttempts - 1) {
+        await sleep(err instanceof HttpStatusError && err.status === 429 ? 650 * (attempt + 1) : 250)
+      }
+    }
+  }
+
+  // Yahoo 失败或限流时，VXN / VIX / GVZ 自动无缝降级至 CBOE 官方日线 CSV
+  const cboeFallback = await fetchCboeDaily(symbol, label)
+  if (cboeFallback) {
+    return cboeFallback
+  }
+
+  return {
+    symbol,
+    label,
+    latest: null,
+    prevClose: null,
+    changePct: null,
+    asOf: null,
+    points: [],
+    source: 'YAHOO',
+    error: formatFetchError(lastErr),
   }
 }
 
@@ -358,7 +542,7 @@ async function fetchCnnFearGreed(): Promise<CnnFearGreedData> {
       history: [],
       indicators: [],
       source: 'UNAVAILABLE',
-      error: err instanceof Error ? err.message : 'CNN 接口暂不可达',
+      error: formatFetchError(err),
     }
   }
 }
@@ -531,31 +715,88 @@ function buildSimulatedRaw(): GlobalMarketThermometerRaw {
   }
 }
 
-// ── 主入口：并行拉取全部情绪与宽基数据 ────────────────────────────────────────
+// ── 主入口：受控并发拉取全部情绪与宽基数据 ────────────────────────────────────
+
+async function runWithConcurrency<T>(
+  tasks: Array<() => Promise<T>>,
+  concurrency: number,
+  gapMs = 150,
+): Promise<T[]> {
+  const results = new Array<T>(tasks.length)
+  let nextIdx = 0
+
+  async function worker() {
+    while (true) {
+      const idx = nextIdx++
+      if (idx >= tasks.length) return
+      if (idx >= concurrency && gapMs > 0) {
+        await sleep(gapMs)
+      }
+      results[idx] = await tasks[idx]()
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, tasks.length) }, () => worker()))
+  return results
+}
+
+function preserveLastGoodSnapshot(snap: MarketDailySnapshot, key = snap.symbol): MarketDailySnapshot {
+  const now = Date.now()
+  if (!cacheState.lastGoodSnapshots) {
+    cacheState.lastGoodSnapshots = {}
+  }
+  if (snap.latest != null) {
+    cacheState.lastGoodSnapshots[key] = { at: now, value: snap }
+    return snap
+  }
+  const prev = cacheState.lastGoodSnapshots[key]
+  if (prev && now - prev.at < STALE_FALLBACK_TTL_MS) {
+    return prev.value
+  }
+  return snap
+}
+
+function hasPartialFailure(raw: GlobalMarketThermometerRaw): boolean {
+  const gaugeValues = Object.values(raw.gauges)
+  const indexValues = Object.values(raw.indices)
+  return (
+    gaugeValues.some((g) => g.latest == null) ||
+    indexValues.some((idx) => idx.latest == null) ||
+    raw.cnn.score == null
+  )
+}
 
 async function loadAllFresh(force: boolean): Promise<GlobalMarketThermometerRaw> {
   if (providerChain().every((p) => p === simulatedProvider)) {
     return buildSimulatedRaw()
   }
 
+  // Yahoo Finance 对同 IP 瞬时高并发非常敏感，限制为 2 并发 + 150ms 间隔，避免触发 429
+  const yahooSpecs: Array<[string, string]> = [
+    ['^VXN', '纳斯达克100恐慌指数 (VXN)'],
+    ['^VIX', '标普500恐慌指数 (VIX)'],
+    ['^GVZ', '黄金波动率指数 (GVZ)'],
+    ['^TNX', '10年期美债收益率'],
+    ['DX-Y.NYB', '美元指数 (DXY)'],
+    ['^NDX', '纳斯达克100'],
+    ['^GSPC', '标普500'],
+    ['^SOX', '费城半导体'],
+    ['^HSI', '恒生指数'],
+    ['^HSTECH', '恒生科技'],
+  ]
+
   const [
-    vxn, vix, gvz, tnx, dxy,
+    yahooResults,
     cnnRaw,
-    ndx, gspc, sox, hsi, hstechPrimary,
-    hs300, zz500, cyb, kc50, dividend, gold,
+    hs300Raw, zz500Raw, cybRaw, kc50Raw, dividendRaw, goldRaw,
     valResult,
   ] = await Promise.all([
-    fetchYahooDaily('^VXN', '纳斯达克100恐慌指数 (VXN)'),
-    fetchYahooDaily('^VIX', '标普500恐慌指数 (VIX)'),
-    fetchYahooDaily('^GVZ', '黄金波动率指数 (GVZ)'),
-    fetchYahooDaily('^TNX', '10年期美债收益率'),
-    fetchYahooDaily('DX-Y.NYB', '美元指数 (DXY)'),
+    runWithConcurrency(
+      yahooSpecs.map(([sym, label]) => () => fetchYahooDaily(sym, label)),
+      2,
+      150,
+    ),
     fetchCnnFearGreed(),
-    fetchYahooDaily('^NDX', '纳斯达克100'),
-    fetchYahooDaily('^GSPC', '标普500'),
-    fetchYahooDaily('^SOX', '费城半导体'),
-    fetchYahooDaily('^HSI', '恒生指数'),
-    fetchYahooDaily('^HSTECH', '恒生科技'),
     fetchEastmoneyDaily('sh000300', '沪深300'),
     fetchEastmoneyDaily('sh000905', '中证500'),
     fetchEastmoneyDaily('sz399006', '创业板指'),
@@ -565,11 +806,33 @@ async function loadAllFresh(force: boolean): Promise<GlobalMarketThermometerRaw>
     fetchDanjuanValuations(force),
   ])
 
-  const hstech = hstechPrimary.latest != null ? hstechPrimary : await fetchYahooDaily('3033.HK', '恒生科技')
+  const [vxnRaw, vixRaw, gvzRaw, tnxRaw, dxyRaw, ndxRaw, gspcRaw, soxRaw, hsiRaw, hstechPrimary] = yahooResults
+  const hstechRaw = hstechPrimary.latest != null ? hstechPrimary : await fetchYahooDaily('3033.HK', '恒生科技')
 
-  // 若 CNN 接口暂不可达，利用 VIX + VXN + 标普500 动量构造透明降级情绪分
+  const vxn = preserveLastGoodSnapshot(vxnRaw)
+  const vix = preserveLastGoodSnapshot(vixRaw)
+  const gvz = preserveLastGoodSnapshot(gvzRaw)
+  const tnx = preserveLastGoodSnapshot(tnxRaw)
+  const dxy = preserveLastGoodSnapshot(dxyRaw)
+  const ndx = preserveLastGoodSnapshot(ndxRaw)
+  const gspc = preserveLastGoodSnapshot(gspcRaw)
+  const sox = preserveLastGoodSnapshot(soxRaw)
+  const hsi = preserveLastGoodSnapshot(hsiRaw)
+  const hstech = preserveLastGoodSnapshot(hstechRaw, '^HSTECH')
+  const hs300 = preserveLastGoodSnapshot(hs300Raw)
+  const zz500 = preserveLastGoodSnapshot(zz500Raw)
+  const cyb = preserveLastGoodSnapshot(cybRaw)
+  const kc50 = preserveLastGoodSnapshot(kc50Raw)
+  const dividend = preserveLastGoodSnapshot(dividendRaw)
+  const gold = preserveLastGoodSnapshot(goldRaw)
+
+  // 若 CNN 接口暂不可达，优先复用 24h 内上次成功值，其次利用 VIX + VXN + 标普500 动量构造透明降级情绪分
   let cnn = cnnRaw
-  if (cnn.score == null && (vix.latest != null || vxn.latest != null)) {
+  if (cnn.score != null && cnn.source === 'CNN') {
+    cacheState.lastGoodCnn = { at: Date.now(), value: cnn }
+  } else if (cacheState.lastGoodCnn && Date.now() - cacheState.lastGoodCnn.at < STALE_FALLBACK_TTL_MS) {
+    cnn = cacheState.lastGoodCnn.value
+  } else if (cnn.score == null && (vix.latest != null || vxn.latest != null)) {
     const vixTemp = vix.latest != null ? Math.max(0, Math.min(100, 100 - ((vix.latest - 12) / 28) * 100)) : null
     const vxnTemp = vxn.latest != null ? Math.max(0, Math.min(100, 100 - ((vxn.latest - 15) / 30) * 100)) : null
     let spMomentum: number | null = null
@@ -621,8 +884,11 @@ async function loadAllFresh(force: boolean): Promise<GlobalMarketThermometerRaw>
 
 export async function loadGlobalMarketThermometer(options?: { force?: boolean }): Promise<GlobalMarketThermometerRaw> {
   const force = options?.force === true
-  if (!force && cacheState.snapshot && Date.now() - cacheState.snapshot.at < SNAPSHOT_TTL_MS) {
-    return cacheState.snapshot.value
+  if (!force && cacheState.snapshot) {
+    const ttl = hasPartialFailure(cacheState.snapshot.value) ? PARTIAL_FAILURE_TTL_MS : SNAPSHOT_TTL_MS
+    if (Date.now() - cacheState.snapshot.at < ttl) {
+      return cacheState.snapshot.value
+    }
   }
   if (!force && cacheState.pending) {
     return cacheState.pending
