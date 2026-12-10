@@ -7,10 +7,12 @@ import { scopedDb } from '@/lib/scoped'
 import { loadEngineState } from '@/lib/queries'
 import { mergePositionsByAsset } from '@/lib/engine/merge'
 import { isInvestableAsset } from '@/lib/asset-classification'
+import { aliasGoldPrices, priceLookupSymbols } from '@/lib/market/gold'
 import { parsePreferences } from '@/lib/preferences'
 import { loadGlobalMarketThermometer } from '@/lib/market/thermometer-data'
 import {
   normalizeDisciplineRules,
+  resolveThermometerNativePrice,
   type ThermometerHolding,
   type ThermometerPricePoint,
   type TradeMarkerInput,
@@ -50,17 +52,14 @@ export default async function ThermometerPage() {
     (p) => p.value > 0 && isInvestableAsset(p.asset),
   )
 
-  const nonCashSymbols = [
-    ...new Set(
-      mergedInvestable
-        .filter((p) => p.asset.cls !== 'CASH')
-        .map((p) => p.asset.symbol),
-    ),
-  ]
+  const nonCashAssets = mergedInvestable
+    .filter((p) => p.asset.cls !== 'CASH')
+    .map((p) => p.asset)
+  const lookupSymbols = priceLookupSymbols(nonCashAssets)
 
-  const priceBars = nonCashSymbols.length > 0
+  const priceBars = lookupSymbols.length > 0
     ? await prisma.priceBar.findMany({
-        where: { symbol: { in: nonCashSymbols } },
+        where: { symbol: { in: lookupSymbols } },
         select: { symbol: true, date: true, close: true },
         orderBy: { date: 'asc' },
       })
@@ -72,19 +71,29 @@ export default async function ThermometerPage() {
     list.push({ date: bar.date.toISOString().slice(0, 10), close: Number(bar.close) })
     priceBySymbol.set(bar.symbol, list)
   }
+  aliasGoldPrices(priceBySymbol, nonCashAssets)
 
-  const holdings: ThermometerHolding[] = mergedInvestable.map((p) => ({
-    assetId: p.assetId,
-    name: p.asset.name,
-    symbol: p.asset.symbol,
-    cls: p.asset.cls,
-    currency: p.asset.currency,
-    valueCny: p.value,
-    costCny: p.costCny,
-    unrealizedCny: p.unrealized,
-    unrealizedPct: p.unrealizedPct,
-    currentPrice: p.price,
-  }))
+  const holdings: ThermometerHolding[] = mergedInvestable.map((p) => {
+    const rate = state.currencyRates[p.asset.currency as keyof typeof state.currencyRates] ?? 1
+    const quote = state.quotes.get(p.asset.symbol)
+    return {
+      assetId: p.assetId,
+      name: p.asset.name,
+      symbol: p.asset.symbol,
+      cls: p.asset.cls,
+      currency: p.asset.currency,
+      valueCny: p.value,
+      costCny: p.costCny,
+      unrealizedCny: p.unrealized,
+      unrealizedPct: p.unrealizedPct,
+      currentPrice: resolveThermometerNativePrice({
+        quotePrice: quote?.price,
+        valuedPriceCny: p.price,
+        priceSource: p.priceSource,
+        currencyRate: rate,
+      }),
+    }
+  })
 
   const trades: TradeMarkerInput[] = recentTxs.map((tx) => {
     const rate = state.currencyRates[tx.asset.currency as keyof typeof state.currencyRates] ?? 1

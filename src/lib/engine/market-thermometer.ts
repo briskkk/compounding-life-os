@@ -211,6 +211,29 @@ export function classifyHoldingMarketBucket(holding: {
   return 'CN_EQUITY'
 }
 
+export function resolveThermometerNativePrice(params: {
+  quotePrice?: number | null
+  valuedPriceCny?: number | null
+  priceSource?: string | null
+  currencyRate?: number | null
+}): number | null {
+  if (params.quotePrice != null && Number.isFinite(params.quotePrice) && params.quotePrice > 0) {
+    return params.quotePrice
+  }
+  if (
+    params.priceSource === 'MARKET'
+    && params.valuedPriceCny != null
+    && Number.isFinite(params.valuedPriceCny)
+    && params.valuedPriceCny > 0
+  ) {
+    const rate = params.currencyRate != null && Number.isFinite(params.currencyRate) && params.currencyRate > 0
+      ? params.currencyRate
+      : 1
+    return params.valuedPriceCny / rate
+  }
+  return null
+}
+
 export function computeSeriesTrendTemperature(
   points: DailyClosePoint[],
   latestPrice?: number | null,
