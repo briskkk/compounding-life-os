@@ -516,7 +516,7 @@ export function ThermometerWorkspace({
           <div className="thermo-gauge-head">
             <div>
               <h2>黄金与宏观水位</h2>
-              <small className="num">Au99.99 温度 · GVZ / 美债 / 美元</small>
+              <small className="num">Au99.99 近3年趋势 · GVZ / 美债 / 美元</small>
             </div>
             <Tag tone={zoneTone(goldZone?.zone ?? null)}>{goldZone?.label ?? gvz.levelLabel}</Tag>
           </div>
@@ -540,7 +540,15 @@ export function ThermometerWorkspace({
               <b>{raw.gauges.dxy.latest != null ? raw.gauges.dxy.latest.toFixed(1) : '—'}</b>
             </div>
           </div>
-          <p className="thermo-gauge-hint">美债收益率与美元走弱通常利好黄金与成长股估值</p>
+          <p className="thermo-gauge-hint num">
+            {goldRow?.percentile250 != null
+              ? `近3年分位 ${fmtPct(goldRow.percentile250)}${
+                  goldRow.drawdownFrom1yHigh != null
+                    ? ` · 较年内高点 ${fmtPct(goldRow.drawdownFrom1yHigh, { sign: true })}`
+                    : ''
+                }`
+              : '美债收益率与美元走弱通常利好黄金与成长股估值'}
+          </p>
         </article>
       </section>
 
@@ -782,7 +790,11 @@ export function ThermometerWorkspace({
                       ) : '—'}
                     </td>
                     <td className="num text-right">
-                      <div>{idx.percentile250 != null ? fmtPct(idx.percentile250) : '—'}</div>
+                      <div>
+                        {idx.percentile250 != null
+                          ? (idx.trendWindowLabel === '3年' ? `3年 ${fmtPct(idx.percentile250)}` : fmtPct(idx.percentile250))
+                          : '—'}
+                      </div>
                       {idx.ma120Deviation != null && (
                         <small className={idx.ma120Deviation >= 0 ? 'text-up' : 'text-down'}>
                           {fmtPct(idx.ma120Deviation, { sign: true })}

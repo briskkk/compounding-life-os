@@ -142,6 +142,70 @@ describe('持仓市场温度计引擎', () => {
     expect(hk.temperature).toBeGreaterThan(60)
   })
 
+  it('黄金采用近 3 年窗口计算温度，避免将大涨后高位回调误判为冰点恐慌', () => {
+    // 模拟 3 年走势：前 500 日从 440 稳步涨至 940，后 250 日冲高至 1240 再回调至 810
+    const goldPoints: Array<{ date: string; close: number }> = []
+    for (let i = 0; i < 750; i++) {
+      const date = new Date(Date.UTC(2024, 0, 1 + i)).toISOString().slice(0, 10)
+      let close: number
+      if (i < 500) {
+        close = 440 + i
+      } else if (i < 580) {
+        close = 940 + ((i - 500) / 80) * 300 // 冲高至 1240
+      } else {
+        close = 1240 - ((i - 580) / 169) * 430 // 回调至 810
+      }
+      goldPoints.push({ date, close: Math.round(close * 100) / 100 })
+    }
+    const latest = 810
+
+    const raw: GlobalMarketThermometerRaw = {
+      fetchedAt: '2026-12-10T00:00:00.000Z',
+      simulated: false,
+      gauges: {
+        vxn: makeSnap('^VXN', 'VXN', 22),
+        vix: makeSnap('^VIX', 'VIX', 18),
+        gvz: makeSnap('^GVZ', 'GVZ', 29.9),
+        tnx: makeSnap('^TNX', 'TNX', null, []),
+        dxy: makeSnap('DX-Y.NYB', 'DXY', null, []),
+      },
+      cnn: {
+        score: 45,
+        rating: 'neutral',
+        previousClose: 45,
+        previous1Week: 45,
+        previous1Month: 45,
+        previous1Year: 50,
+        updatedAt: '2026-12-10T00:00:00.000Z',
+        history: [],
+        indicators: [],
+        source: 'CNN',
+      },
+      indices: {
+        AU9999: makeSnap('AU9999', '黄金 Au99.99', latest, goldPoints),
+      },
+      valuations: {},
+      valuationSource: 'UNAVAILABLE',
+    }
+
+    const broad = buildBroadIndexRows(raw, [])
+    const goldRow = broad.find((r) => r.symbol === 'AU9999')!
+    expect(goldRow.trendWindowLabel).toBe('3年')
+    // 3 年区间 [440, 1240]，当前 810 位于约 46% 位置，落在常温区而非冰点（<20°）
+    expect(goldRow.temperature!).toBeGreaterThanOrEqual(35)
+    expect(goldRow.temperature!).toBeLessThan(65)
+    expect(goldRow.trafficLight).toBe('YELLOW')
+    expect(goldRow.drawdownFrom1yHigh!).toBeCloseTo((810 - 1240) / 1240, 2)
+
+    // 持仓单标的明细对黄金同样使用 3 年窗口，与上方卡片口径一致
+    const portfolio = computePortfolioThermometer(
+      [{ assetId: 'gold', name: '黄金 Au99.99', symbol: 'AU9999', cls: 'GOLD', currency: 'CNY', valueCny: 50_000, currentPrice: latest }],
+      new Map([['AU9999', goldPoints]]),
+    )
+    expect(portfolio.items[0].temperature).toBe(goldRow.temperature)
+    expect(portfolio.items[0].zone).toBe('NEUTRAL')
+  })
+
   it('正确识别纳斯达克 VXN 极度恐慌并支持缺失数据优雅降级', () => {
     const vxnHigh = evaluateVolatilityGauge('vxn', makeSnap('^VXN', 'VXN', 37.5, makePoints(18, 0.4, 50)))
     expect(vxnHigh.level).toBe('EXTREME_FEAR')
