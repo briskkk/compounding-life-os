@@ -241,9 +241,11 @@ export function WatchClient({
   const rows = useMemo(() => holdings.map((holding) => {
     const series = historical ? undefined : seriesMap.get(holding.quoteSymbol)
     const quote = historical ? undefined : quotes.get(holding.quoteSymbol)
-    const price = quote?.rawPrice ?? holding.price
-    const prevClose = quote?.rawPrevClose ?? holding.prevClose
-    const tradingDate = quote?.tradingDate ?? holding.tradingDate
+    const isNextSessionGold = !historical && isSgeGoldSymbol(holding.quoteSymbol)
+      && quote?.tradingDate != null && reportDay != null && quote.tradingDate > reportDay
+    const price = isNextSessionGold ? (holding.reportPrice ?? holding.price) : (quote?.rawPrice ?? holding.price)
+    const prevClose = isNextSessionGold ? (holding.reportPrevious ?? holding.prevClose) : (quote?.rawPrevClose ?? holding.prevClose)
+    const tradingDate = isNextSessionGold ? (reportDay ?? holding.tradingDate) : (quote?.tradingDate ?? holding.tradingDate)
     const valueCny = watchHoldingValue(holding, price)
     const included = hasWatchDayPnl(holding, historical)
     const previousValue = holding.reportPnlBasis
@@ -251,6 +253,7 @@ export function WatchClient({
     if (historical && holding.reportQuoteStatus === 'market-closed') pnlNote = price == null ? '休市 · 无报价' : '休市沿用前收'
     else if (!included) pnlNote = price == null ? '无报价' : '未计入'
     else if (previousValue == null) pnlNote = '缺昨收'
+    else if (isNextSessionGold) pnlNote = '夜盘归下一交易日'
     else if (tradingDate && tradingDate !== reportDay) pnlNote = '盈亏按所选交易日'
     const dayPnlCny = included ? holding.reportPnl : null
     return {

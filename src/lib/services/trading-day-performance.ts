@@ -7,6 +7,7 @@ import { performanceBetween, type PerformancePoint } from '@/lib/engine/period-p
 import { reviewRange, reviewRelevantAssetIds, type ReviewPeriod } from '@/lib/engine/review'
 import { valuePositions } from '@/lib/engine/valuation'
 import { isReturnObservation, type ValuationGap } from '@/lib/engine/valuation-status'
+import type { AssetInfo } from '@/lib/engine/types'
 import { REPORT_DAY_MS, scopeTradingDayLedger, tradingDayCutoff, tradingDayKey, tradingDayLedger, tradingDayStamp, tradingMarketClosed } from '@/lib/engine/trading-day'
 import { dateKeyAt } from '@/lib/engine/watch-market'
 import { fxValuation, loadFxSeries } from '@/lib/market/fx'
@@ -15,6 +16,20 @@ import { loadAssetPriceSeries, priceObservationAtFn, type PriceObservation } fro
 import { assetTracksGoldBenchmark } from '@/lib/market/gold'
 import type { EngineState } from '@/lib/queries'
 import { computeWealthSeries } from '@/lib/snapshots'
+
+/** 找出指定日期之前最近的开市交易日（跳过周末与已知休市日），供缺 T-1 日线时以实时昨收锚定基线。 */
+export function previousOpenTradingDay(
+  asset: Pick<AssetInfo, 'symbol' | 'cls'>,
+  day: string,
+): string | null {
+  const start = tradingDayStamp(day)
+  if (!Number.isFinite(start)) return null
+  for (let i = 1; i <= 14; i++) {
+    const candidate = tradingDayKey(start - i * REPORT_DAY_MS)
+    if (!tradingMarketClosed(asset, candidate)) return candidate
+  }
+  return null
+}
 
 export async function loadTradingDayInputs(state: EngineState, now: Date, assetId?: string) {
   const assets = assetId == null ? state.assets.filter(isInvestableAsset) : state.assets.filter((asset) => asset.id === assetId)
@@ -32,6 +47,7 @@ export async function loadTradingDayInputs(state: EngineState, now: Date, assetI
   const today = dateKeyAt(now)
   const recent = tradingDayKey(tradingDayStamp(today) - 4 * REPORT_DAY_MS)
   const updates = new Map<string, PriceObservation>()
+  const prevCloseAnchors = new Map<string, PriceObservation>()
   for (const asset of marketAssets) {
     const quote = state.quotes.get(asset.symbol)
     const day = quote?.tradingDate
@@ -42,12 +58,26 @@ export async function loadTradingDayInputs(state: EngineState, now: Date, assetI
     const stored = storedAt(asset.symbol, new Date(tradingDayStamp(day)))
     if ((!official && (day < recent || quote.freshness === 'STALE' || tradingMarketClosed(asset, day))) || stored?.valuationDate === day) continue
     updates.set(asset.symbol, { close: quote.price, valuationDate: day, source: quote.source, live: !official })
+    // T-1 日线/净值尚未落库时，用同一实时报价的昨收锚定上一开市日，避免把两天涨跌混算进当日。
+    if (!official && Number.isFinite(quote.prevClose) && quote.prevClose > 0) {
+      const prevDay = previousOpenTradingDay(asset, day)
+      if (prevDay) {
+        const prevStored = storedAt(asset.symbol, new Date(tradingDayStamp(prevDay)))
+        if (!prevStored || prevStored.valuationDate < prevDay) {
+          prevCloseAnchors.set(asset.symbol, { close: quote.prevClose, valuationDate: prevDay, source: quote.source, live: false })
+        }
+      }
+    }
   }
   function observationAt(symbol: string, date: Date) {
+    const dayKey = tradingDayKey(date.getTime())
     const stored = storedAt(symbol, date)
     const update = updates.get(symbol)
-    if (update && update.valuationDate <= tradingDayKey(date.getTime())
+    if (update && update.valuationDate <= dayKey
       && (!stored || stored.valuationDate < update.valuationDate)) return update
+    const anchor = prevCloseAnchors.get(symbol)
+    if (anchor && anchor.valuationDate <= dayKey
+      && (!stored || stored.valuationDate < anchor.valuationDate)) return anchor
     return stored
   }
   function navPoints(symbol: string): AssetNavPoint[] {

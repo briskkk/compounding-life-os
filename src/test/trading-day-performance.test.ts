@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { monthDailyPoints, yearMonthTotals } from '@/lib/engine/returns-calendar'
 import { tradingDayKey, tradingDayLedger, tradingMarketClosed } from '@/lib/engine/trading-day'
+import { previousOpenTradingDay } from '@/lib/services/trading-day-performance'
 import { sgeSessionDate } from '@/lib/engine/sge-session'
 import type { AssetInfo } from '@/lib/engine/types'
 import type { LedgerTx } from '@/lib/engine/ledger'
@@ -48,6 +49,9 @@ describe('市场交易日收益', () => {
     expect(tradingMarketClosed(us, '2026-11-26')).toBe(true)
     expect(tradingMarketClosed(us, '2026-11-27')).toBe(false)
     expect(tradingMarketClosed({ cls: 'STOCK', symbol: 'HK00700' }, '2026-12-25')).toBe(true)
+    // 上一开市日自动跳过周末与休市日
+    expect(previousOpenTradingDay(us, '2026-11-27')).toBe('2026-11-25')
+    expect(previousOpenTradingDay(fund, '2026-12-14')).toBe('2026-12-11')
   })
 
   it('感恩节按基金产品证据沿用净值，其他基金仍可结算或保留缺口', () => {

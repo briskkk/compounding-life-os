@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
     const auth = await apiWriteAuthCtx(req)
     if (!auth.ctx?.userId) return desktopJson({ ok: false, error: 'User session required' }, 401)
     const now = new Date()
-    const [state, scope] = await Promise.all([loadEngineState(auth.ctx), desktopScope(auth.ctx)])
+    const [state, scope] = await Promise.all([loadEngineState(auth.ctx, { freshQuotes: true }), desktopScope(auth.ctx)])
     return desktopJson({ ok: true, scope, ...await loadDesktopGlance(state, now) })
   } catch {
     return desktopJson({ ok: false, error: '摘要读取失败' }, 500)

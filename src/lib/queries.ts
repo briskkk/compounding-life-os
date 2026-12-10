@@ -19,10 +19,10 @@ import { currentGoalCapital } from './engine/goal-scope'
 import { monthsBetween, projectFireScenarios, type FireProjectionInput, type FireProjectionResult } from './engine/projection'
 import { dailyNetFlows } from './engine/attribution'
 import { totalLiabilities, type LiabilityEntryInput } from './engine/liabilities'
-import { quoteSmartSWR, historySmart } from './market'
-import { cachedQuoteSWR } from './market/cache'
+import { quoteSmart, quoteSmartSWR, historySmart } from './market'
+import { cachedQuote, cachedQuoteSWR } from './market/cache'
 import { BENCHMARK_INDICES, type BenchmarkPoint, type LoadedBenchmark } from './engine/benchmark'
-import { cnyRateFor, fxRateAtFactory, fxRatesForCurrenciesSWR } from './market/fx'
+import { cnyRateFor, fxRateAtFactory, fxRatesForCurrencies, fxRatesForCurrenciesSWR } from './market/fx'
 import { eastmoneyFundProvider } from './market/eastmoney-fund'
 import type { AssetInfo, TxInput } from './engine/types'
 import { mergePositionsByAsset } from './engine/merge'
@@ -76,7 +76,10 @@ export interface EngineQuote extends QuoteData {
   prevCloseCny: number
 }
 
-export async function loadEngineState(ctx: FamilyCtx): Promise<EngineState> {
+export async function loadEngineState(
+  ctx: FamilyCtx,
+  options?: { freshQuotes?: boolean },
+): Promise<EngineState> {
   const db = scopedDb(prisma, ctx)
   const [assetsRaw, txsRaw, liabilitiesRaw, entriesRaw] = await Promise.all([
     db.asset.findMany(),
@@ -144,8 +147,11 @@ export async function loadEngineState(ctx: FamilyCtx): Promise<EngineState> {
     && asset.cls !== 'REAL_ESTATE'
     && (!asset.manual || assetTracksGoldBenchmark(asset))
   ))
+  const freshQuotes = options?.freshQuotes === true
   const [rates, persistedQuotes] = await Promise.all([
-    fxRatesForCurrenciesSWR(prisma, assets.map((asset) => asset.currency)),
+    freshQuotes
+      ? fxRatesForCurrencies(prisma, assets.map((asset) => asset.currency))
+      : fxRatesForCurrenciesSWR(prisma, assets.map((asset) => asset.currency)),
     loadLatestPersistedQuotes(prisma, listedAssets.map((asset) => marketPriceSymbol(asset))),
   ])
   const quotes = new Map<string, EngineQuote>()
@@ -156,13 +162,17 @@ export async function loadEngineState(ctx: FamilyCtx): Promise<EngineState> {
         const persisted = persistedQuotes.get(priceSymbol) ?? null
         if (a.cls === 'FUND') {
           const fallback = persisted ? { ...persisted, kind: 'OFFICIAL_NAV' as const } : null
-          const q = await cachedQuoteSWR(`fund|${a.symbol}`, fallback, () => eastmoneyFundProvider.quote(a.symbol))
+          const q = freshQuotes
+            ? await cachedQuote(`fund|${a.symbol}`, () => eastmoneyFundProvider.quote(a.symbol)).catch(() => fallback)
+            : await cachedQuoteSWR(`fund|${a.symbol}`, fallback, () => eastmoneyFundProvider.quote(a.symbol))
           if (!q) return
           quotes.set(a.symbol, { ...q, priceCny: q.price, prevCloseCny: q.prevClose })
           return
         }
         const fallback = persisted ? { ...persisted, kind: 'MARKET' as const, symbol: a.symbol } : null
-        const q = await quoteSmartSWR(priceSymbol, fallback, { route: 'EXCHANGE' })
+        const q = freshQuotes
+          ? await quoteSmart(priceSymbol, { route: 'EXCHANGE' }).catch(() => fallback)
+          : await quoteSmartSWR(priceSymbol, fallback, { route: 'EXCHANGE' })
         if (!q) return
         const rate = cnyRateFor(priceSymbol, rates)
         quotes.set(a.symbol, { ...q, symbol: a.symbol, priceCny: q.price * rate, prevCloseCny: q.prevClose * rate })

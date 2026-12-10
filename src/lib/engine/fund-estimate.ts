@@ -77,23 +77,24 @@ export function estimateLinkedFund(input: {
   prevNav: number
 }): InternalEstimate {
   const { etfCode, etfName, etfChangePct, weightPct, prevNav } = input
-  const change = etfChangePct ?? 0
+  const hasChange = etfChangePct != null && Number.isFinite(etfChangePct)
+  const change = hasChange ? etfChangePct : 0
   const estimateReturnPct = (change * weightPct) / 100
   return {
     estimateReturnPct,
     estimatedNav: prevNav * (1 + estimateReturnPct / 100),
-    confidencePct: Math.min(95, weightPct),
+    confidencePct: hasChange ? Math.min(95, weightPct) : 0,
     contributions: [
       {
         code: etfCode,
         name: etfName,
         weightPct,
-        changePct: etfChangePct,
+        changePct: hasChange ? etfChangePct : null,
         contributionPct: estimateReturnPct,
       },
     ],
     residualPct: Math.max(0, 100 - weightPct),
-    coveredPct: weightPct,
+    coveredPct: hasChange ? weightPct : 0,
   }
 }
 

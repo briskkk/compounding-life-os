@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { estimateFund, estimateLinkedFund, estimateMinuteSeries, type FundHolding } from '@/lib/engine/fund-estimate'
 import { fundProfile, parseHoldings, parseEquityRatio } from '@/lib/market/fund-holdings'
 import { bestFitIndex, closesToReturns, pearson } from '@/lib/engine/benchmark'
-import { CONFIDENCE_FLOOR } from '@/lib/market/fund-engine'
-import { CONFIDENCE_MIN, gztimeToIso, parseOfficialEstimate, pickEstimateChannel, type OfficialFundEstimate } from '@/lib/market/eastmoney-fund'
+import { CONFIDENCE_FLOOR, isUnderlyingQuoteFresh } from '@/lib/market/fund-engine'
+import { CONFIDENCE_MIN, gztimeToIso, officialEstimateFreshness, parseOfficialEstimate, pickEstimateChannel, shouldUseOfficialNav, type OfficialFundEstimate } from '@/lib/market/eastmoney-fund'
 const holdings: FundHolding[] = [
   { code: '600519', name: '贵州茅台', weightPct: 10 },
   { code: '000333', name: '美的集团', weightPct: 8 },
@@ -87,11 +87,14 @@ describe('联接基金（目标 ETF 驱动）', () => {
     expect(r.contributions[0].contributionPct).toBeCloseTo(1.8, 6)
   })
 
-  it('目标 ETF 无报价时按 0 变动保守处理', () => {
+  it('目标 ETF 无报价时置信度归零，避免伪造高置信 0% 估值', () => {
     const r = estimateLinkedFund({ etfCode: '520920', etfName: 'X', etfChangePct: null, weightPct: 90, prevNav: 1 })
     expect(r.estimateReturnPct).toBe(0)
     expect(r.estimatedNav).toBe(1)
+    expect(r.confidencePct).toBe(0)
+    expect(r.coveredPct).toBe(0)
     expect(r.contributions[0].changePct).toBeNull()
+    expect(pickEstimateChannel(null, r.confidencePct, CONFIDENCE_FLOOR, CONFIDENCE_MIN)).toBe('NAV')
   })
 })
 
@@ -208,6 +211,48 @@ describe('官方盘中估值（FundValuationLast）', () => {
   it('估值时间转 ISO（北京时间）', () => {
     expect(gztimeToIso('2026-08-12 11:13')).toBe('2026-08-12T03:13:00.000Z')
     expect(gztimeToIso('bad time')).toBeNull()
+  })
+
+  it('官方估值新鲜度：收盘后与午休定格标 CLOSED，跨日或盘中超时标 STALE', () => {
+    const at1455 = gztimeToIso('2026-12-10 14:55')
+    const at1500 = gztimeToIso('2026-12-10 15:00')
+    const at1600 = gztimeToIso('2026-12-10 16:00')
+    const at1130 = gztimeToIso('2026-12-10 11:30')
+    const prevDay = gztimeToIso('2026-12-09 15:00')
+    // 盘中 15 分钟内 → LIVE
+    expect(officialEstimateFreshness(at1455, new Date('2026-12-10T14:58:00+08:00'))).toBe('LIVE')
+    // 盘中超时（>15 分钟）→ STALE
+    expect(officialEstimateFreshness(at1130, new Date('2026-12-10T13:30:00+08:00'))).toBe('STALE')
+    // 午休定格（11:30–13:00）→ CLOSED
+    expect(officialEstimateFreshness(at1130, new Date('2026-12-10T12:15:00+08:00'))).toBe('CLOSED')
+    // 收盘后等晚间净值（17:50 看 15:00/16:00 估值）→ CLOSED（不再被误判 STALE）
+    expect(officialEstimateFreshness(at1500, new Date('2026-12-10T17:50:00+08:00'))).toBe('CLOSED')
+    expect(officialEstimateFreshness(at1600, new Date('2026-12-10T17:50:00+08:00'))).toBe('CLOSED')
+    // 昨日估值或缺失时间 → STALE
+    expect(officialEstimateFreshness(prevDay, new Date('2026-12-10T17:50:00+08:00'))).toBe('STALE')
+    expect(officialEstimateFreshness(null, new Date('2026-12-10T17:50:00+08:00'))).toBe('STALE')
+  })
+
+  it('中国法定休市日（如国庆）使用官方净值，不产出盘中估值', () => {
+    expect(shouldUseOfficialNav(new Date('2026-09-30T00:00:00Z'), new Date('2026-10-01T14:00:00+08:00'))).toBe(true)
+  })
+})
+
+describe('内部估值底层行情日期校验', () => {
+  it('A 股/港股/指数须为当日且晚于上期净值日；港股休市旧行情被排除', () => {
+    expect(isUnderlyingQuoteFresh('600519', '2026-12-10', '2026-12-09', '2026-12-10')).toBe(true)
+    expect(isUnderlyingQuoteFresh('HK00700', '2026-12-10', '2026-12-09', '2026-12-10')).toBe(true)
+    expect(isUnderlyingQuoteFresh('HK00700', '2026-12-09', '2026-12-09', '2026-12-10')).toBe(false)
+    expect(isUnderlyingQuoteFresh('sh000300', '2026-12-09', '2026-12-08', '2026-12-10')).toBe(false)
+  })
+
+  it('美股成分/代理须晚于上期净值日，避免周一或美股休市重复计入前夜涨跌', () => {
+    // 上期净值已是 12-09，12-09 美股收盘不再重复计入
+    expect(isUnderlyingQuoteFresh('USSPY', '2026-12-09', '2026-12-09', '2026-12-10')).toBe(false)
+    // QDII T-2 滞后（净值停在 12-08），12-09 美股收盘属于新变动
+    expect(isUnderlyingQuoteFresh('USSPY', '2026-12-09', '2026-12-08', '2026-12-10')).toBe(true)
+    // 12-10 美股盘中
+    expect(isUnderlyingQuoteFresh('USNVDA', '2026-12-10', '2026-12-09', '2026-12-10')).toBe(true)
   })
 })
 

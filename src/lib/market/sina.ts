@@ -13,6 +13,41 @@ async function fetchText(url: string): Promise<string> {
   return res.text()
 }
 
+const MONTHS: Record<string, number> = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+  jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+}
+
+/**
+ * 解析新浪美股报文中的常规交易时段美东时间（f[25]，如 "Dec 09 04:00PM EST"）→ "YYYY-MM-DD HH:mm:00"。
+ * f[3] 是北京时间更新时刻（含盘前/盘后），而 f[1] 现价对应常规时段，不能直接把 f[3] 当美东交易日。
+ */
+export function parseSinaUsSessionTime(
+  regularTime: string | undefined,
+  yearField: string | undefined,
+  beijingTime: string | undefined,
+): string | null {
+  const m = regularTime?.trim().match(/^([A-Za-z]{3})\s+(\d{1,2})\s+(\d{1,2}):(\d{2})(AM|PM)\s+E[SD]T$/i)
+  if (!m) return null
+  const month = MONTHS[m[1].toLowerCase()]
+  const day = Number(m[2])
+  let hour = Number(m[3])
+  const minute = Number(m[4])
+  const ampm = m[5].toUpperCase()
+  if (!month || day < 1 || day > 31 || hour < 1 || hour > 12 || minute < 0 || minute > 59) return null
+  if (ampm === 'AM') hour = hour === 12 ? 0 : hour
+  else hour = hour === 12 ? 12 : hour + 12
+
+  const bjMatch = beijingTime?.trim().match(/^(\d{4})-(\d{2})-\d{2}/)
+  let year = yearField && /^\d{4}$/.test(yearField.trim())
+    ? Number(yearField.trim())
+    : bjMatch ? Number(bjMatch[1]) : NaN
+  if (!Number.isFinite(year)) return null
+  // 跨年瞬间（北京 1 月初，美东仍为 12 月末）
+  if (bjMatch && Number(bjMatch[2]) === 1 && month === 12 && year === Number(bjMatch[1])) year -= 1
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`
+}
+
 export const sinaProvider: MarketDataProvider = {
   label: 'SINA',
 
@@ -53,7 +88,9 @@ export const sinaProvider: MarketDataProvider = {
         ? `${f[30] ?? ''} ${f[31] ?? ''}`.trim()
         : parsed.market === 'HK'
           ? `${f[17] ?? ''} ${f[18] ?? ''}`.trim()
-          : ''
+          : parsed.market === 'US'
+            ? parseSinaUsSessionTime(f[25], f[29], f[3]) ?? ''
+            : ''
     const exchangeAsOf = exchangeTimeToIso(rawTime, parsed.market)
     const tradingDate = parsed.market === 'SGE'
       ? exchangeAsOf && sgeSessionDate(new Date(exchangeAsOf))
