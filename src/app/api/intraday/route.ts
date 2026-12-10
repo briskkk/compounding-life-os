@@ -1,5 +1,6 @@
 import { type NextRequest } from 'next/server'
 import { intradaySeriesBatch, type IntradaySeries } from '@/lib/market/intraday'
+import { yahooIndexIntraday } from '@/lib/market/yahoo'
 import { fundEstimateMinuteSeries } from '@/lib/market/fund-engine'
 import { shouldUseOfficialNav } from '@/lib/market/eastmoney-fund'
 import { latestNav } from '@/lib/market/fund-holdings'
@@ -40,7 +41,9 @@ export async function GET(req: NextRequest) {
     fundSymbols.push(...rows.map((r) => r.symbol))
   }
   const fundSet = new Set(fundSymbols)
-  const marketSymbols = symbols.filter((s) => !fundSet.has(s))
+  const yahooIndexSymbols = symbols.filter((s) => s.startsWith('^'))
+  const yahooIndexSet = new Set(yahooIndexSymbols)
+  const marketSymbols = symbols.filter((s) => !fundSet.has(s) && !yahooIndexSet.has(s))
   const cacheKey = `${[...symbols].sort().join(',')}|fund:${[...fundSymbols].sort().join(',')}`
   const cached = responseCache.get(cacheKey)
   if (cached && Date.now() - cached.at < RESPONSE_CACHE_TTL) return Response.json(cached.payload)
@@ -61,6 +64,16 @@ export async function GET(req: NextRequest) {
   )
 
   const map = await intradaySeriesBatch(marketSymbols, 'EXCHANGE')
+  await Promise.all(
+    yahooIndexSymbols.map(async (symbol) => {
+      try {
+        const series = await yahooIndexIntraday(symbol)
+        map.set(symbol, series)
+      } catch {
+        // 指数分时拉取失败不影响主组合分时
+      }
+    }),
+  )
   await Promise.all(
     estimableFunds.map(async (symbol) => {
       const { points, prevClose, baseNavDate, confidencePct } = await fundEstimateMinuteSeries(symbol, now)

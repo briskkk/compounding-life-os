@@ -93,6 +93,14 @@ export async function yahooIntraday(symbol: string, range: '1d' | '5d' = '1d'): 
   return { symbol, currency, points, prevClose, source: 'YAHOO' }
 }
 
+/** 全球指数分钟级分时（如 ^GSPC / ^NDX / ^SOX），供看盘分时叠加对比 */
+export async function yahooIndexIntraday(symbol: string): Promise<IntradaySeries> {
+  const json = await fetchYahooJson(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1m&range=1d`)
+  const { points, prevClose, currency } = parseYahooChart(json)
+  if (points.length === 0) throw new Error(`Yahoo 无指数盘中数据：${symbol}`)
+  return { symbol, currency, points, prevClose, source: 'YAHOO' }
+}
+
 
 // 单场次响应中的 chartPreviousClose 才是报价交易日的昨收，多日响应会返回区间基准。
 export function parseYahooIndexQuote(json: YahooChartResponse, symbol: string, timezone: string): QuoteData | null {

@@ -9,8 +9,10 @@ import { FamilySwitcher, type FamilyOption } from '@/components/family-switcher'
 import { LogoutButton } from '@/components/user-menu'
 import { RefreshPricesButton } from '@/components/refresh-prices-button'
 import { FlashBanner } from '@/components/flash-banner'
+import { MonthCloseBanner } from '@/components/month-close-banner'
 import { WriteFlashProvider } from '@/lib/write-navigation'
 import { ConfirmProvider } from '@/components/confirm-dialog'
+import { QuickEntryProvider, QuickEntryButton } from '@/components/quick-entry-drawer'
 import { TerminalIcon, type TerminalIconName } from '@/components/terminal-icon'
 import { BrandMark } from '@/components/brand-mark'
 import { MarketTickerStrip } from '@/components/market-ticker-strip'
@@ -63,6 +65,7 @@ export function BreadcrumbEntity({ name }: { name: string }) {
 }
 
 const WORKFLOW_LINKS: Array<{ href: string; label: string; icon: TerminalIconName; aliases: string }> = [
+  { href: '/transactions#new-entry', label: '录入新流水', icon: 'ledger', aliases: '记一笔 记账 录入 买入 卖出 新增流水' },
   { href: '/thermometer', label: '市场温度计', icon: 'thermometer', aliases: '温度计 恐慌指数 纳斯达克 VXN VIX CNN 恐贪 红绿灯 现金弹药 抄底' },
   { href: '/goals', label: '目标与复利飞轮', icon: 'target', aliases: '目标 复利 飞轮 里程碑 FIRE 财务自由 退休' },
   { href: '/goals/stress', label: '黑天鹅压力实验室', icon: 'shield', aliases: '压力测试 危机 熊市 回撤 安全垫 黑天鹅' },
@@ -103,6 +106,8 @@ interface AppShellProps {
   families: FamilyOption[]
   currentFamilyId?: string
   canWrite: boolean
+  searchAssets?: Array<{ id: string; symbol: string; name: string }>
+  searchAccounts?: Array<{ id: string; name: string; currency: string }>
 }
 
 export function AppShell({
@@ -119,6 +124,8 @@ export function AppShell({
   families,
   currentFamilyId,
   canWrite,
+  searchAssets = [],
+  searchAccounts = [],
 }: AppShellProps) {
   const pathname = usePathname()
   const [collapsed, setCollapsed] = useState(false)
@@ -145,12 +152,39 @@ export function AppShell({
     ...NAV_GROUPS.flatMap((group) => group.links.map((link) => ({ ...link, group: group.label }))),
     ...WORKFLOW_LINKS.filter((link) => !primaryHrefs.has(link.href)).map((link) => ({ ...link, group: link.href === '/settings' || link.href === '/audit' ? '系统' : '工作流程' })),
   ], [])
-  const matchedLinks = query.trim()
-    ? quickLinks.filter((link) => `${link.label} ${link.aliases}`.toLowerCase().includes(query.trim().toLowerCase()))
+  const trimmedQuery = query.trim().toLowerCase()
+  const matchedLinks = trimmedQuery
+    ? quickLinks.filter((link) => `${link.label} ${link.aliases}`.toLowerCase().includes(trimmedQuery))
     : quickLinks
-  const visibleGroups = ['家庭工作台', '工作流程', '系统']
-    .map((label) => ({ label, links: matchedLinks.filter((link) => link.group === label) }))
-    .filter((group) => group.links.length > 0)
+  const matchedAssets = useMemo(() => {
+    if (!trimmedQuery) return []
+    return searchAssets
+      .filter((a) => `${a.name} ${a.symbol}`.toLowerCase().includes(trimmedQuery))
+      .slice(0, 8)
+      .map((a) => ({
+        href: `/positions/${a.id}`,
+        label: `${a.name} · ${a.symbol}`,
+        icon: 'layers' as TerminalIconName,
+        group: '资产标的',
+      }))
+  }, [searchAssets, trimmedQuery])
+  const matchedAccounts = useMemo(() => {
+    if (!trimmedQuery) return []
+    return searchAccounts
+      .filter((acc) => `${acc.name} ${acc.currency}`.toLowerCase().includes(trimmedQuery))
+      .slice(0, 6)
+      .map((acc) => ({
+        href: `/accounts/${acc.id}`,
+        label: `${acc.name}（${acc.currency}）`,
+        icon: 'wallet' as TerminalIconName,
+        group: '账户',
+      }))
+  }, [searchAccounts, trimmedQuery])
+  const visibleGroups = [
+    ...['家庭工作台', '工作流程', '系统'].map((label) => ({ label, links: matchedLinks.filter((link) => link.group === label) })),
+    { label: '资产标的', links: matchedAssets },
+    { label: '账户', links: matchedAccounts },
+  ].filter((group) => group.links.length > 0)
   const visibleLinks = visibleGroups.flatMap((group) => group.links)
 
   useEffect(() => {
@@ -301,6 +335,7 @@ export function AppShell({
   return (
     <WriteFlashProvider>
       <ConfirmProvider>
+      <QuickEntryProvider canWrite={canWrite}>
       <BreadcrumbEntityContext.Provider value={{ setEntity }}>
 
       <div className={`terminal-frame${collapsed ? ' is-collapsed' : ''}${mobileOpen ? ' is-mobile-open' : ''}`}>
@@ -361,6 +396,12 @@ export function AppShell({
             <TerminalIcon name="search" /><span>搜索页面</span><kbd>⌘ K</kbd>
           </button>
           <div className="terminal-top-actions">
+            {canWrite && (
+              <QuickEntryButton
+                label="＋ 记一笔"
+                className="min-h-8 border-accent/40 bg-accent/10 px-3 font-medium text-accent hover:bg-accent hover:text-bg"
+              />
+            )}
             {canWrite && <RefreshPricesButton />}
             <ThemeToggle initialTheme={initialTheme} />
             {families.length > 1 && currentFamilyId && <FamilySwitcher families={families} currentFamilyId={currentFamilyId} />}
@@ -372,6 +413,7 @@ export function AppShell({
         <MarketTickerStrip />
         <main id="main-content" className="terminal-main">
           <FlashBanner />
+          <MonthCloseBanner />
           {children}
         </main>
       </div>
@@ -388,7 +430,7 @@ export function AppShell({
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={onCommandKeyDown}
-                placeholder="输入页面或操作，例如对账、确认基金"
+                placeholder="搜页面、标的（如 600519）、账户或操作"
                 aria-label="搜索页面"
                 role="combobox"
                 aria-expanded="true"
@@ -430,6 +472,7 @@ export function AppShell({
       )}
       </div>
       </BreadcrumbEntityContext.Provider>
+      </QuickEntryProvider>
       </ConfirmProvider>
     </WriteFlashProvider>
   )

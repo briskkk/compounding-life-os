@@ -460,8 +460,8 @@ export default async function AccountsPage({
               {canWrite && (
                 <Panel title="新建账户" className="scroll-mt-6" >
                   <div id="new-account" />
-                  <AccountForm />
-                  <p className="mt-4 border-t border-line pt-3 text-[13px] leading-relaxed text-ink-faint">创建后进入账户详情配置同币种资金结算账户。</p>
+                  <AccountForm existingAccounts={accounts.map((a) => ({ id: a.id, name: a.name, currency: a.currency }))} />
+                  <p className="mt-4 border-t border-line pt-3 text-[13px] leading-relaxed text-ink-faint">可在创建时直接配置同币种资金结算账户，或稍后在账户详情调整。</p>
                 </Panel>
               )}
             </div>

@@ -11,6 +11,7 @@ import { cx, fmtCNY, fmtCNYExact, fmtNum, fmtPct, fmtPrice, fmtQty } from '@/lib
 import { PositionSourceTag, ValuationSourceSummary } from '@/components/valuation-source'
 import { holdingAriaSort } from '@/lib/engine/holding-sort'
 import { PositionSortHeader } from '@/components/position-sort-header'
+import { PositionSearchBar } from '@/components/position-search-bar'
 import { isInvestableAsset, isPortfolioAssetClass } from '@/lib/asset-classification'
 import { PositionTableScroll } from '@/components/position-table-scroll'
 import { PositionInsights, type InsightGroupDrift, type InsightHolding } from '@/components/position-insights'
@@ -36,7 +37,7 @@ function summarizePositions(positions: ValuedPosition[], accountsByAsset: Map<st
   return { value, cost, unrealized, accountCount: accounts.size }
 }
 
-export default async function PositionsPage({ searchParams }: { searchParams: Promise<{ group?: string; sort?: string; view?: string }> }) {
+export default async function PositionsPage({ searchParams }: { searchParams: Promise<{ group?: string; sort?: string; view?: string; q?: string; account?: string; pnl?: string }> }) {
   const sp = await searchParams
   const ctx = await getSession()
   if (!ctx) return <SetupScreen />
@@ -52,12 +53,25 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
   const groupByAsset = new Map(assetsRaw.map((asset) => [asset.id, asset.strategyGroup]))
 
   const currentPositions = state.valued.filter(({ quantity, value }) => Math.abs(quantity) > 1e-9 || value > 0)
-  const { mergedRows, activeGroup, groupCounts, activeSort, totalHeld, rows, accountsByAsset } =
+  const { mergedRows, activeGroup, groupCounts, activeSort, totalHeld, rows: rawRows, accountsByAsset } =
     buildPositionTable(currentPositions, state.quotes, new Map(), {
       group: activeView === 'holdings' && typeof sp.group === 'string' ? sp.group : undefined,
       strategyByAsset: groupByAsset,
       sort: sp.sort?.startsWith('dayPnl-') ? undefined : sp.sort,
     })
+  const searchQuery = (sp.q ?? '').trim()
+  const filterAccount = sp.account ?? ''
+  const filterPnl = sp.pnl === 'gain' || sp.pnl === 'loss' ? sp.pnl : ''
+  const rows = rawRows.filter(({ position }) => {
+    if (searchQuery) {
+      const hay = `${position.asset.name} ${position.asset.symbol}`.toLowerCase()
+      if (!hay.includes(searchQuery.toLowerCase())) return false
+    }
+    if (filterAccount && !accountsByAsset.get(position.assetId)?.has(filterAccount)) return false
+    if (filterPnl === 'gain' && position.unrealized <= 0) return false
+    if (filterPnl === 'loss' && position.unrealized >= 0) return false
+    return true
+  })
   const groups = [...groupCounts.entries()].sort(([a], [b]) => Number(a === UNASSIGNED_STRATEGY) - Number(b === UNASSIGNED_STRATEGY)
     || a.localeCompare(b, 'zh-CN'))
   const exportParams = new URLSearchParams({ sort: activeSort })
@@ -208,9 +222,19 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
             </div>
           )}
         >
+          <PositionSearchBar
+            accounts={accounts.map((a) => ({ id: a.id, name: a.name }))}
+            group={activeGroup ?? undefined}
+            sort={activeSort}
+            q={searchQuery}
+            account={filterAccount}
+            pnl={filterPnl}
+            matched={rows.length}
+            total={rawRows.length}
+          />
           {rows.length === 0 ? (
-            activeGroup
-              ? <Empty action={{ href: `/positions?sort=${activeSort}`, label: '查看全部持仓' }}>该分组暂无持仓</Empty>
+            activeGroup || searchQuery || filterAccount || filterPnl
+              ? <Empty action={{ href: `/positions?sort=${activeSort}`, label: '查看全部持仓' }}>当前筛选下暂无持仓</Empty>
               : <Empty action={{ href: '/transactions#new-entry', label: '录入流水' }}>暂无持仓</Empty>
           ) : (
             <>

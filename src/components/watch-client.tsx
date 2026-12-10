@@ -92,6 +92,8 @@ export function WatchClient({
   const [showAllRows, setShowAllRows] = useState(false)
   const [benchmarkSymbol, setBenchmarkSymbol] = useState<string>('sh000300')
   const [indexQuotes, setIndexQuotes] = useState<Record<string, QuoteData>>({})
+  const [showBenchmarkCurve, setShowBenchmarkCurve] = useState(true)
+  const [benchmarkSeriesMap, setBenchmarkSeriesMap] = useState<Record<string, IntradaySeries>>({})
   const pathname = usePathname()
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -317,6 +319,7 @@ export function WatchClient({
     const residual = last && totalPnl != null ? totalPnl - last.pnl : 0
     return {
       chartData: curve.map((point) => ({
+        t: point.t,
         time: INTRADAY_TIME_FORMATTER.format(new Date(point.t)),
         pnl: point.pnl,
         value: point.value,
@@ -326,17 +329,75 @@ export function WatchClient({
     }
   }, [historical, rows, seriesMap, staticValueCny, report?.date, totalPnl])
 
+  // 当日模式下按需拉取所选对比大盘的分时序列，用于在组合分时图上叠加等效盈亏虚线
+  useEffect(() => {
+    if (historical || !showBenchmarkCurve || !benchmarkSymbol) return
+    let alive = true
+    const controller = new AbortController()
+    const loadBenchmarkIntraday = async () => {
+      try {
+        const res = await fetch(`/api/intraday?symbols=${encodeURIComponent(benchmarkSymbol)}`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        })
+        if (!res.ok) return
+        const data = (await res.json()) as { series?: Record<string, IntradaySeries> }
+        const s = data.series?.[benchmarkSymbol]
+        if (alive && s && s.points.length > 0) {
+          setBenchmarkSeriesMap((prev) => ({ ...prev, [benchmarkSymbol]: s }))
+        }
+      } catch {
+        // 指数分时拉取失败静默降级，不影响主组合曲线
+      }
+    }
+    void loadBenchmarkIntraday()
+    const timer = setInterval(loadBenchmarkIntraday, POLL_MS)
+    return () => {
+      alive = false
+      controller.abort()
+      clearInterval(timer)
+    }
+  }, [benchmarkSymbol, historical, showBenchmarkCurve])
+
   // 表格行 ↔ 当日曲线联动：悬停预览、点击（或 Enter/空格）钉住，再点一次取消。
   const [hoveredSymbol, setHoveredSymbol] = useState<string | null>(null)
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null)
   const activeSymbol = hoveredSymbol ?? selectedSymbol
   const activeRow = activeSymbol == null ? null : rows.find((row) => row.symbol === activeSymbol) ?? null
+  const activeBenchmarkSeries = !historical && showBenchmarkCurve ? benchmarkSeriesMap[benchmarkSymbol] : undefined
+  const benchmarkPrevClose = activeBenchmarkSeries?.prevClose ?? indexQuotes[benchmarkSymbol]?.prevClose ?? null
+  const portfolioBasisCny = useMemo(() => {
+    const firstVal = chartData[0]?.value
+    const firstPnl = chartData[0]?.pnl
+    if (firstVal != null && firstPnl != null && firstVal - firstPnl > 0) return firstVal - firstPnl
+    return totalPnl != null && dayPct != null && Math.abs(dayPct) > 1e-8 ? totalPnl / dayPct : null
+  }, [chartData, dayPct, totalPnl])
+
   const chartPoints = useMemo(() => {
-    const points = selectedPoints?.get(activeSymbol ?? '')
-    if (activeRow == null || points == null) return chartData
-    // 组合曲线与标的序列共用同一条时间轴、同样长度，按索引一一对齐
-    return chartData.map((point, index) => ({ ...point, assetPnl: points[index]?.pnl ?? null }))
-  }, [activeRow, activeSymbol, chartData, selectedPoints])
+    const assetPoints = selectedPoints?.get(activeSymbol ?? '')
+    const bmPoints = activeBenchmarkSeries?.points
+    const hasBm = Boolean(bmPoints && bmPoints.length > 0 && benchmarkPrevClose && benchmarkPrevClose > 0 && portfolioBasisCny && portfolioBasisCny > 0)
+    if (activeRow == null && !hasBm) return chartData
+    let bmIdx = 0
+    return chartData.map((point, index) => {
+      let benchmarkPnl: number | null = null
+      let benchmarkPctValue: number | null = null
+      if (hasBm && bmPoints) {
+        while (bmIdx + 1 < bmPoints.length && bmPoints[bmIdx + 1].t <= point.t) bmIdx++
+        if (bmPoints[bmIdx].t <= point.t + 120_000) {
+          benchmarkPctValue = bmPoints[bmIdx].price / benchmarkPrevClose! - 1
+          benchmarkPnl = portfolioBasisCny! * benchmarkPctValue
+        }
+      }
+      return {
+        ...point,
+        assetPnl: activeRow && assetPoints ? (assetPoints[index]?.pnl ?? null) : undefined,
+        benchmarkPnl,
+        benchmarkPct: benchmarkPctValue,
+      }
+    })
+  }, [activeBenchmarkSeries, activeRow, activeSymbol, benchmarkPrevClose, chartData, portfolioBasisCny, selectedPoints])
+  const hasBenchmarkLine = !historical && showBenchmarkCurve && chartPoints.some((p) => 'benchmarkPnl' in p && p.benchmarkPnl != null)
 
   const investableValue = useMemo(
     () => rows.reduce((sum, row) => sum + row.valueCny, 0) + staticInvestableValueCny,
@@ -491,6 +552,17 @@ export function WatchClient({
             ) : (
               <span className="text-ink-faint">指数数据读取中或暂无报价</span>
             )}
+            {!historical && (
+              <label className="ml-auto inline-flex cursor-pointer items-center gap-1.5 text-[12px] text-ink-dim">
+                <input
+                  type="checkbox"
+                  checked={showBenchmarkCurve}
+                  onChange={(event) => setShowBenchmarkCurve(event.target.checked)}
+                  className="accent-[#79bfff]"
+                />
+                叠加分时曲线
+              </label>
+            )}
           </div>
           <div className="watch-chart-evidence">
             {report ? <span>{valuationStatusText(report)}</span> : historical && <span>该日期暂无收益记录</span>}
@@ -504,7 +576,14 @@ export function WatchClient({
           {!historical && <div className="watch-chart">
             {canCompareIntraday ? (
               <>
-                <IntradayChart data={chartPoints} assetName={activeRow?.name} showAsset={activeRow != null} estimated={hasDailyTrades || Math.abs(residual) >= 0.01} />
+                <IntradayChart
+                  data={chartPoints}
+                  assetName={activeRow?.name}
+                  showAsset={activeRow != null}
+                  benchmarkName={activeBenchmarkOption.label}
+                  showBenchmark={hasBenchmarkLine}
+                  estimated={hasDailyTrades || Math.abs(residual) >= 0.01}
+                />
                 {/* 预览与提示共用一行，悬停时保持图表高度不变。 */}
                 <div className="watch-chart-legend">
                   {activeRow ? (

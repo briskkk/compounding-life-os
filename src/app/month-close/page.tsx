@@ -164,10 +164,10 @@ export default async function MonthClosePage({
     reviewStatus: savedReview?.status ?? null,
   })
   const steps: Array<{ number: string; title: string; step: MonthCloseStep; href: string }> = [
-    { number: '01', title: '确认数据', step: close.data, href: '/health' },
-    { number: '02', title: '账户对账', step: close.reconciliation, href: '/reconciliation' },
-    { number: '03', title: '核对定投', step: close.investmentPlan, href: `/investment-plans?month=${selectedMonth}` },
-    { number: '04', title: '完成复盘', step: close.review, href: `/review?period=THIS_MONTH&month=${selectedMonth}` },
+    { number: '01', title: '确认数据', step: close.data, href: `/health?from=month-close&month=${selectedMonth}` },
+    { number: '02', title: '账户对账', step: close.reconciliation, href: `/reconciliation?from=month-close&month=${selectedMonth}` },
+    { number: '03', title: '核对定投', step: close.investmentPlan, href: `/investment-plans?month=${selectedMonth}&from=month-close` },
+    { number: '04', title: '完成复盘', step: close.review, href: `/review?period=THIS_MONTH&month=${selectedMonth}&from=month-close` },
   ]
   // 首屏优先回答「能不能结账」：只把待处理步骤列成缺口清单；完整证据仍在下方四步卡片里。
   const missing = steps.filter((item) => item.step.status === 'ATTENTION')

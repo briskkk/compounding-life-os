@@ -6,6 +6,7 @@ import { fundConfirmationDate, isQdiiFund } from '@/lib/engine/fund-order'
 import { fmtDate, fmtMoney } from '@/lib/format'
 import { Empty, PageHeader, SetupScreen } from '@/components/ui'
 import { FundConfirmationCard } from '@/components/fund-confirmation-card'
+import { FundConfirmationBatchBar } from '@/components/fund-confirmation-batch-bar'
 import { RecordDomainNav } from '@/components/record-domain-nav'
 
 export const dynamic = 'force-dynamic'
@@ -65,36 +66,51 @@ export default async function FundConfirmationsPage({
         {transactions.length === 0 ? (
           <Empty action={{ href: '/transactions', label: '返回流水' }}>没有待确认的基金申购或赎回</Empty>
         ) : (
-          <div className="fund-confirm-list">
-            {transactions.map((transaction) => {
-              const navDate = transaction.navDate!
-              const confirmationDate = fundConfirmationDate(navDate, {
-                qdii: isQdiiFund(transaction.asset.symbol, transaction.asset.name),
-              })
-              return (
-                <FundConfirmationCard
-                  key={transaction.id}
-                  canWrite={ctx.role !== 'VIEWER'}
-                  initialOpen={sp.transaction === transaction.id}
-                  transaction={{
-                    id: transaction.id,
-                    type: transaction.type as 'BUY' | 'SELL',
-                    assetName: transaction.asset.name,
-                    assetSymbol: transaction.asset.symbol,
-                    accountName: transaction.account.name,
-                    occurredAt: fmtDate(transaction.occurredAt),
-                    navDate: fmtDate(navDate),
-                    confirmationDate: fmtDate(confirmationDate),
-                    amount: Number(transaction.amount),
-                    quantity: transaction.quantity == null ? null : Number(transaction.quantity),
-                    fee: Number(transaction.fee),
-                    currency: transaction.asset.currency,
-                    navSource: transaction.navSource!,
-                  }}
-                />
-              )
-            })}
-          </div>
+          <>
+            {ctx.role !== 'VIEWER' && (
+              <FundConfirmationBatchBar
+                items={transactions.map((transaction) => ({
+                  id: transaction.id,
+                  type: transaction.type as 'BUY' | 'SELL',
+                  assetName: transaction.asset.name,
+                  assetSymbol: transaction.asset.symbol,
+                  navDate: fmtDate(transaction.navDate!),
+                  currency: transaction.asset.currency,
+                  fee: Number(transaction.fee),
+                }))}
+              />
+            )}
+            <div className="fund-confirm-list">
+              {transactions.map((transaction) => {
+                const navDate = transaction.navDate!
+                const confirmationDate = fundConfirmationDate(navDate, {
+                  qdii: isQdiiFund(transaction.asset.symbol, transaction.asset.name),
+                })
+                return (
+                  <FundConfirmationCard
+                    key={transaction.id}
+                    canWrite={ctx.role !== 'VIEWER'}
+                    initialOpen={sp.transaction === transaction.id}
+                    transaction={{
+                      id: transaction.id,
+                      type: transaction.type as 'BUY' | 'SELL',
+                      assetName: transaction.asset.name,
+                      assetSymbol: transaction.asset.symbol,
+                      accountName: transaction.account.name,
+                      occurredAt: fmtDate(transaction.occurredAt),
+                      navDate: fmtDate(navDate),
+                      confirmationDate: fmtDate(confirmationDate),
+                      amount: Number(transaction.amount),
+                      quantity: transaction.quantity == null ? null : Number(transaction.quantity),
+                      fee: Number(transaction.fee),
+                      currency: transaction.asset.currency,
+                      navSource: transaction.navSource!,
+                    }}
+                  />
+                )
+              })}
+            </div>
+          </>
         )}
       </section>
 

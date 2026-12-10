@@ -7,10 +7,17 @@ import { createAccount, createAsset, updateAccountSettlement } from '@/lib/actio
 import { Field, FormMsg, btnCls, inputCls } from './fields'
 import { ACCOUNT_TYPE_LABEL, ASSET_CLASS_LABEL, CURRENCY_LABEL } from '@/lib/labels'
 
-export function AccountForm() {
+export function AccountForm({
+  existingAccounts = [],
+}: {
+  existingAccounts?: { id: string; name: string; currency: string }[]
+} = {}) {
   const navigateAfterWrite = useNavigateAfterWrite()
+  const [currency, setCurrency] = useState('CNY')
+  const [settlementChoice, setSettlementChoice] = useState('')
   const [pending, setPending] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const sameCurrencyAccounts = existingAccounts.filter((acc) => acc.currency === currency)
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -25,9 +32,25 @@ export function AccountForm() {
       institution: (fd.get('institution') as string) || null,
       note: null,
     })
+    if (res.ok && res.data && settlementChoice) {
+      const targetId = settlementChoice === '__SELF__' ? res.data.id : settlementChoice
+      const settleRes = await updateAccountSettlement(res.data.id, { settlementAccountId: targetId })
+      setPending(false)
+      form.reset()
+      setCurrency('CNY')
+      setSettlementChoice('')
+      navigateAfterWrite(
+        settleRes.ok
+          ? { message: '账户已创建并绑定资金结算账户' }
+          : { message: `账户已创建，但资金账户绑定失败：${settleRes.error}`, tone: 'warn' },
+      )
+      return
+    }
     setPending(false)
     if (res.ok) {
       form.reset()
+      setCurrency('CNY')
+      setSettlementChoice('')
       navigateAfterWrite({ message: '账户已创建' })
     } else setMsg({ ok: false, text: res.error })
   }
@@ -48,7 +71,15 @@ export function AccountForm() {
           </select>
         </Field>
         <Field label="币种">
-          <select name="currency" className={inputCls}>
+          <select
+            name="currency"
+            value={currency}
+            onChange={(e) => {
+              setCurrency(e.target.value)
+              setSettlementChoice('')
+            }}
+            className={inputCls}
+          >
             {Object.entries(CURRENCY_LABEL).map(([k, v]) => (
               <option key={k} value={k}>
                 {v}
@@ -59,6 +90,21 @@ export function AccountForm() {
       </div>
       <Field label="机构">
         <input name="institution" className={inputCls} placeholder="可选" />
+      </Field>
+      <Field label="资金结算账户（可选）">
+        <select
+          value={settlementChoice}
+          onChange={(e) => setSettlementChoice(e.target.value)}
+          className={inputCls}
+        >
+          <option value="">暂不联动现金</option>
+          <option value="__SELF__">本账户自身（资金在本账户内结算）</option>
+          {sameCurrencyAccounts.map((acc) => (
+            <option key={acc.id} value={acc.id}>
+              {acc.name}
+            </option>
+          ))}
+        </select>
       </Field>
       <FormMsg msg={msg} />
       <button type="submit" disabled={pending} className={btnCls}>
@@ -196,6 +242,13 @@ export function AssetForm() {
     } else setMsg({ ok: false, text: res.error })
   }
 
+  const suggestedPrefixSymbol = (() => {
+    const s = symbol.trim().toUpperCase()
+    if (/^[A-Z]{1,5}(\.[A-Z])?$/.test(s) && !s.startsWith('US') && !s.startsWith('HK')) return `US${s}`
+    if (/^\d{4,5}$/.test(s)) return `HK${s.padStart(5, '0')}`
+    return null
+  })()
+
   return (
     <form onSubmit={onSubmit} className="space-y-3">
       <div className="grid grid-cols-2 gap-3">
@@ -208,6 +261,15 @@ export function AssetForm() {
             value={symbol}
             onChange={(e) => setSymbol(e.target.value)}
           />
+          {suggestedPrefixSymbol && (
+            <button
+              type="button"
+              onClick={() => setSymbol(suggestedPrefixSymbol)}
+              className="mt-1 text-left text-[12px] text-accent hover:underline"
+            >
+              自动补全为 {suggestedPrefixSymbol} 并识别行情 →
+            </button>
+          )}
         </Field>
         <Field label="类别">
           <select className={inputCls} value={cls} onChange={(e) => setCls(e.target.value)}>

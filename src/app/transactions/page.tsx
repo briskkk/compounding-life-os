@@ -10,6 +10,7 @@ import { HashOpenDetails } from '@/components/hash-open-details'
 import { foldTransactions, holdingsIndex } from '@/lib/engine/ledger'
 import { TxFilters } from '@/components/tx-filters'
 import { ReverseButton } from '@/components/reverse-button'
+import { TxRowActions } from '@/components/tx-row-actions'
 import { TxSortSelect } from '@/components/tx-sort-select'
 import { DEFAULT_TX_SORT, parseTxSort, txAriaSort } from '@/lib/engine/tx-sort'
 import { TX_TYPE_LABEL } from '@/lib/labels'
@@ -37,7 +38,7 @@ const PAGE_SIZES = [25, 50, 100] as const
 export default async function TransactionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ account?: string; type?: string; q?: string; page?: string; size?: string; batch?: string; history?: string; sort?: string; date?: string; mode?: string }>
+  searchParams: Promise<{ account?: string; type?: string; q?: string; from?: string; to?: string; page?: string; size?: string; batch?: string; history?: string; sort?: string; date?: string; mode?: string }>
 }) {
   const sp = await searchParams
   const ctx = await getSession()
@@ -81,11 +82,31 @@ export default async function TransactionsPage({
     : ''
   const selectedDateStart = selectedDate ? new Date(`${selectedDate}T00:00:00`) : null
   const selectedDateEnd = selectedDate ? new Date(`${selectedDate}T23:59:59.999`) : null
+  const fromDate = !selectedDate && sp.from && /^\d{4}-\d{2}-\d{2}$/.test(sp.from) ? sp.from : ''
+  const toDate = !selectedDate && sp.to && /^\d{4}-\d{2}-\d{2}$/.test(sp.to) ? sp.to : ''
+  const keyword = (sp.q ?? '').trim()
+  const occurredAtFilter: Prisma.DateTimeFilter | undefined = selectedDateStart && selectedDateEnd
+    ? { gte: selectedDateStart, lte: selectedDateEnd }
+    : fromDate || toDate
+      ? {
+          ...(fromDate ? { gte: new Date(`${fromDate}T00:00:00`) } : {}),
+          ...(toDate ? { lte: new Date(`${toDate}T23:59:59.999`) } : {}),
+        }
+      : undefined
   const baseWhere: Prisma.TransactionWhereInput = {
     asset: { cls: { not: 'HUAWEI_STOCK' as const } },
     ...(sp.account ? { accountId: sp.account } : {}),
     ...(sp.batch ? { importBatchId: sp.batch } : {}),
-    ...(selectedDateStart && selectedDateEnd ? { occurredAt: { gte: selectedDateStart, lte: selectedDateEnd } } : {}),
+    ...(occurredAtFilter ? { occurredAt: occurredAtFilter } : {}),
+    ...(keyword
+      ? {
+          OR: [
+            { asset: { name: { contains: keyword } } },
+            { asset: { symbol: { contains: keyword } } },
+            { note: { contains: keyword } },
+          ],
+        }
+      : {}),
   }
   const where: Prisma.TransactionWhereInput = {
     ...baseWhere,
@@ -128,6 +149,9 @@ export default async function TransactionsPage({
   const filterParams = new URLSearchParams()
   if (sp.account) filterParams.set('account', sp.account)
   if (sp.type) filterParams.set('type', sp.type)
+  if (keyword) filterParams.set('q', keyword)
+  if (fromDate) filterParams.set('from', fromDate)
+  if (toDate) filterParams.set('to', toDate)
   if (sp.batch) filterParams.set('batch', sp.batch)
   if (selectedDate) filterParams.set('date', selectedDate)
   if (pageSize !== 50) filterParams.set('size', String(pageSize))
@@ -239,6 +263,9 @@ export default async function TransactionsPage({
           types={Object.entries(TX_TYPE_LABEL)}
           account={sp.account ?? ''}
           type={sp.type ?? ''}
+          q={keyword}
+          from={fromDate}
+          to={toDate}
           showHistory={showHistory}
           hiddenHistoryCount={hiddenHistoryCount}
           pageSize={pageSize}
@@ -251,11 +278,11 @@ export default async function TransactionsPage({
             <Empty action={{ href: pageHref(totalPages), label: '回到末页' }}>这一页没有流水</Empty>
           ) : (
             <Empty
-              action={sp.account || sp.type || selectedDate
+              action={sp.account || sp.type || keyword || fromDate || toDate || selectedDate
                 ? { href: '/transactions', label: '清除筛选' }
                 : canWrite ? { href: '#new-entry', label: '录入第一笔流水' } : undefined}
             >
-              {sp.account || sp.type || selectedDate ? '无匹配流水' : showHistory ? '暂无流水' : '暂无有效流水'}
+              {sp.account || sp.type || keyword || fromDate || toDate || selectedDate ? '无匹配流水' : showHistory ? '暂无流水' : '暂无有效流水'}
             </Empty>
           )
         ) : (
@@ -367,14 +394,29 @@ export default async function TransactionsPage({
                     ) : (
                       canWrite &&
                       t.type !== 'REVERSAL' && (
-                        <>
+                        <span className="inline-flex items-center gap-2.5">
+                          {!t.internal && (
+                            <TxRowActions
+                              id={t.id}
+                              label={`${TX_TYPE_LABEL[t.type]} ${pendingRedemption ? `${fmtQty(Number(t.quantity))} 份` : fmtCNY(Number(t.amount))}`}
+                              accountId={t.accountId}
+                              assetId={t.assetId}
+                              type={t.type as TxType}
+                              date={fmtDate(t.occurredAt)}
+                              quantity={t.quantity != null ? String(Number(t.quantity)) : ''}
+                              price={t.price != null ? String(Number(t.price)) : ''}
+                              amount={String(Number(t.amount))}
+                              fee={String(Number(t.fee))}
+                              note={t.note ?? ''}
+                            />
+                          )}
                           <ReverseButton id={t.id} label={`${TX_TYPE_LABEL[t.type]} ${pendingRedemption ? `${fmtQty(Number(t.quantity))} 份` : fmtCNY(Number(t.amount))}`} />
                           {t.asset.cls === 'FUND'
                             && (t.type === 'BUY' || t.type === 'SELL')
                             && (t.navSource === 'ESTIMATE' || t.navSource === 'PENDING')
                             && t.navDate
-                            && <Link href={`/fund-confirmations?transaction=${t.id}`} className="ml-3 text-[13px] text-accent transition-colors hover:text-ink">{t.type === 'SELL' ? '核对净值' : '核对份额'}</Link>}
-                        </>
+                            && <Link href={`/fund-confirmations?transaction=${t.id}`} className="text-[13px] text-accent transition-colors hover:text-ink">{t.type === 'SELL' ? '核对净值' : '核对份额'}</Link>}
+                        </span>
                       )
                     )}
                   </td>

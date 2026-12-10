@@ -15,6 +15,7 @@ import './compound-workspace.css'
 import './obsidian-instrument.css'
 import './mobile-workspace.css'
 import { prisma } from '@/lib/db'
+import { scopedDb } from '@/lib/scoped'
 import { getSession, hasSession } from '@/lib/session'
 import { BRAND_NAME, BRAND_NAME_EN } from '@/lib/brand'
 import type { FamilyOption } from '@/components/family-switcher'
@@ -43,16 +44,33 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       else if (!session) redirect('/login')
     }
   }
-  const family = ctx
-    ? await prisma.familySpace.findUnique({ where: { id: ctx.familyId } })
-    : null
-  // 当前账号所属的全部家庭（顶栏切换用）
-  const myFamilies: FamilyOption[] = ctx?.userId
-    ? (await prisma.user.findUnique({
-        where: { id: ctx.userId },
-        include: { members: { include: { family: true } } },
-      }))?.members.map((m) => ({ id: m.familyId, name: m.family.name, role: m.role })) ?? []
-    : []
+  const [family, userWithFamilies, searchAssets, searchAccounts] = ctx
+    ? await Promise.all([
+        prisma.familySpace.findUnique({ where: { id: ctx.familyId } }),
+        ctx.userId
+          ? prisma.user.findUnique({
+              where: { id: ctx.userId },
+              include: { members: { include: { family: true } } },
+            })
+          : Promise.resolve(null),
+        scopedDb(prisma, ctx).asset.findMany({
+          where: { cls: { not: 'CASH' } },
+          select: { id: true, symbol: true, name: true },
+          orderBy: { name: 'asc' },
+          take: 200,
+        }),
+        scopedDb(prisma, ctx).account.findMany({
+          select: { id: true, name: true, currency: true },
+          orderBy: { createdAt: 'asc' },
+          take: 80,
+        }),
+      ])
+    : [null, null, [], []]
+  const myFamilies: FamilyOption[] = userWithFamilies?.members.map((m) => ({
+    id: m.familyId,
+    name: m.family.name,
+    role: m.role,
+  })) ?? []
 
   const today = new Date()
   const dateStr = today.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })
@@ -75,6 +93,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           families={myFamilies}
           currentFamilyId={ctx?.familyId}
           canWrite={Boolean(ctx && ctx.role !== 'VIEWER')}
+          searchAssets={searchAssets}
+          searchAccounts={searchAccounts}
         >
           {children}
         </AppShell>

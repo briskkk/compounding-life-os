@@ -45,14 +45,28 @@ function newRequestKey(): string {
   return `web:${random}`
 }
 
+export interface TxFormPrefill {
+  accountId?: string
+  assetId?: string
+  type?: TxType
+  date?: string
+  quantity?: string
+  price?: string
+  amount?: string
+  fee?: string
+  note?: string
+}
+
 export function TxForm({
   accounts,
   assets,
   holdings = {},
   initialAccountId,
   initialAssetId,
+  prefill,
   lockAccount = false,
   layout = 'compact',
+  onSuccess,
 }: {
   accounts: { id: string; name: string; currency: string; settlementAccountId: string | null; settlementAccountName: string | null }[]
   assets: {
@@ -73,18 +87,22 @@ export function TxForm({
   holdings?: Record<string, HoldingInfo>
   initialAccountId?: string
   initialAssetId?: string
+  prefill?: TxFormPrefill
   lockAccount?: boolean
   layout?: 'compact' | 'wide'
+  onSuccess?: () => void
 }) {
   const navigateAfterWrite = useNavigateAfterWrite()
-  const requestedAsset = assets.find((asset) => asset.id === initialAssetId)
-  const firstAccount = accounts.find((account) => account.id === initialAccountId)
+  const effectiveInitialAccountId = prefill?.accountId ?? initialAccountId
+  const effectiveInitialAssetId = prefill?.assetId ?? initialAssetId
+  const requestedAsset = assets.find((asset) => asset.id === effectiveInitialAssetId)
+  const firstAccount = accounts.find((account) => account.id === effectiveInitialAccountId)
     ?? accounts.find((account) => account.currency === requestedAsset?.currency)
     ?? accounts[0]
-  const initialAsset = assets.find((asset) => asset.id === initialAssetId && asset.currency === firstAccount?.currency)
+  const initialAsset = assets.find((asset) => asset.id === effectiveInitialAssetId && asset.currency === firstAccount?.currency)
     ?? assets.find((asset) => asset.currency === firstAccount?.currency && asset.cls !== 'CASH')
     ?? assets.find((asset) => asset.currency === firstAccount?.currency)
-  const defaultType: TxType = requestedAsset?.cls === 'CASH' ? 'DEPOSIT' : 'BUY'
+  const defaultType: TxType = prefill?.type ?? (requestedAsset?.cls === 'CASH' ? 'DEPOSIT' : 'BUY')
   const [type, setType] = useState<TxType>(defaultType)
   const [accountId, setAccountId] = useState(firstAccount?.id ?? '')
   const [settle, setSettle] = useState(Boolean(firstAccount?.settlementAccountName))
@@ -97,11 +115,13 @@ export function TxForm({
   const requestKeyRef = useRef<string>(newRequestKey())
   const submittingRef = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
-  const [dateText, setDateText] = useState(fmtDate(new Date()))
-  const [qtyText, setQtyText] = useState('')
-  const [priceText, setPriceText] = useState('')
-  const [amountText, setAmountText] = useState('')
-  const [feeText, setFeeText] = useState('0')
+  const [dateText, setDateText] = useState(prefill?.date || fmtDate(new Date()))
+  const [qtyText, setQtyText] = useState(prefill?.quantity ?? '')
+  const [priceText, setPriceText] = useState(prefill?.price ?? '')
+  const [amountText, setAmountText] = useState(prefill?.amount ?? '')
+  const [feeText, setFeeText] = useState(prefill?.fee ?? '0')
+  const [continueEntry, setContinueEntry] = useState(false)
+  const [extraAssets, setExtraAssets] = useState<typeof assets>([])
   // 基金智能录入状态
   const [fundMode, setFundMode] = useState<'amount' | 'shares'>('amount')
   // 15:00 临界选择：前 = 按当日净值确认，后 = 按次一交易日净值确认（默认按当日）
@@ -112,13 +132,14 @@ export function TxForm({
   const [settleDateText, setSettleDateText] = useState('')
   const [settleTouched, setSettleTouched] = useState(false)
 
+  const allAssets = extraAssets.length > 0 ? [...assets, ...extraAssets] : assets
   const selectedAccount = accounts.find((account) => account.id === accountId)
-  const selectedAsset = assets.find((asset) => asset.id === assetId)
+  const selectedAsset = allAssets.find((asset) => asset.id === assetId)
   const isLongTermAsset = selectedAsset?.cls === 'HUAWEI_STOCK'
   const isFund = selectedAsset?.cls === 'FUND'
   const isFundPurchase = isFund && type === 'BUY'
   const isFundRedemption = isFund && type === 'SELL'
-  const compatibleAssets = assets.filter((asset) => asset.currency === selectedAccount?.currency)
+  const compatibleAssets = allAssets.filter((asset) => asset.currency === selectedAccount?.currency)
   const routesCash = selectedAsset?.cls === 'CASH'
     && selectedAccount?.settlementAccountId
     && selectedAccount.settlementAccountId !== selectedAccount.id
@@ -295,9 +316,15 @@ export function TxForm({
           ? pendingRedemption ? '赎回已登记，成交净值和金额待确认' : '申购已写入账本，净值与份额待官方确认'
           : isLongTermAsset ? '长期资产记录已保存' : '已写入账本，快照已重建'
       requestKeyRef.current = newRequestKey()
-      form.reset()
-      setType(defaultType)
-      setSettle(Boolean(selectedAccount?.settlementAccountName))
+      if (continueEntry) {
+        const noteInput = form.elements.namedItem('note') as HTMLInputElement | null
+        if (noteInput) noteInput.value = ''
+        setMsg({ ok: true, text: `${base}，可继续录入下一笔`, tone: res.warning ? 'warn' : 'ok' })
+      } else {
+        form.reset()
+        setType(defaultType)
+        setSettle(Boolean(selectedAccount?.settlementAccountName))
+      }
       setQtyText('')
       setPriceText('')
       setAmountText('')
@@ -309,6 +336,7 @@ export function TxForm({
       navigateAfterWrite(res.warning
         ? { message: base + '；' + res.warning, tone: 'warn' }
         : { message: base, tone: 'ok' })
+      if (!continueEntry) onSuccess?.()
     } else {
       setFieldErrors(res.fieldErrors ?? null)
       setMsg({ ok: false, text: res.error })
@@ -399,12 +427,24 @@ export function TxForm({
         {/* 资产选择器不使用 <label> 包裹（label 的激活行为会把第二次点击派发到浮层按钮，导致下拉闪开闪关） */}
         <div className="tx-form-asset">
           <span className="mb-1 block text-[13px] text-ink-faint">资产</span>
-          <AssetPicker assets={compatibleAssets} value={assetId} onChange={(next) => {
-            setAssetId(next)
-            setKnownRedemptionNav(false)
-            setPriceText('')
-            setSettleTouched(false)
-          }} />
+          <AssetPicker
+            assets={compatibleAssets}
+            value={assetId}
+            defaultCurrency={selectedAccount?.currency ?? 'CNY'}
+            onAssetCreated={(created) => {
+              setExtraAssets((prev) => [...prev, { ...created, fundPolicy: null }])
+              setAssetId(created.id)
+              setKnownRedemptionNav(false)
+              setPriceText('')
+              setSettleTouched(false)
+            }}
+            onChange={(next) => {
+              setAssetId(next)
+              setKnownRedemptionNav(false)
+              setPriceText('')
+              setSettleTouched(false)
+            }}
+          />
           {fieldErrors?.assetId && <span role="alert" className="mt-1 block text-[12px] text-danger">{fieldErrors.assetId}</span>}
         </div>
       </div>
@@ -504,6 +544,28 @@ export function TxForm({
             </div>
             {pendingRedemption && (
               <p className="mt-1 text-[13px] text-ink-dim">当前可卖 <span className="num">{fmtQty(availableShares)} 份</span></p>
+            )}
+            {type === 'SELL' && !pendingRedemption && holding != null && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px] text-ink-dim">
+                <span>可卖 <span className="num text-ink">{fmtQty(availableShares)}</span></span>
+                {availableShares > 1e-8 && (
+                  <>
+                    {([['1/4', 0.25], ['1/2', 0.5], ['全部', 1]] as const).map(([label, ratio]) => (
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={() => {
+                          const raw = ratio === 1 ? availableShares : Number((availableShares * ratio).toFixed(4))
+                          setQtyText(String(raw))
+                        }}
+                        className="rounded border border-line bg-panel2 px-2 py-0.5 text-[12px] text-ink-dim transition-colors hover:border-accent hover:text-accent"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -652,7 +714,7 @@ export function TxForm({
       </div>
 
       <Field label="备注" className="tx-form-note" fieldKey="note" error={fieldErrors?.note}>
-        <input name="note" className={inputCls} placeholder="可选" />
+        <input name="note" defaultValue={prefill?.note ?? ''} className={inputCls} placeholder="可选" />
       </Field>
       <div className="tx-form-footer">
         <div className="tx-form-feedback">
@@ -677,9 +739,20 @@ export function TxForm({
           )}
           <div className="tx-form-message"><FormMsg msg={msg} /></div>
         </div>
-        <button type="submit" disabled={pending || sellOvershoot || purchaseSuspended} className={cx(btnCls, 'tx-form-submit')}>
-          {pending ? '写入中…' : pendingRedemption ? '登记赎回' : isLongTermAsset ? '保存长期资产记录' : '写入账本'}
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-[13px] text-ink-dim">
+            <input
+              type="checkbox"
+              checked={continueEntry}
+              onChange={(e) => setContinueEntry(e.target.checked)}
+              className="accent-[#79bfff]"
+            />
+            连续录入
+          </label>
+          <button type="submit" disabled={pending || sellOvershoot || purchaseSuspended} className={cx(btnCls, 'tx-form-submit')}>
+            {pending ? '写入中…' : pendingRedemption ? '登记赎回' : isLongTermAsset ? '保存长期资产记录' : '写入账本'}
+          </button>
+        </div>
       </div>
     </form>
   )

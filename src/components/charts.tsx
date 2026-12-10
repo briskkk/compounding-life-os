@@ -621,10 +621,14 @@ export interface IntradayDatum {
   value: number
   /** 选中标的在该分钟的当日盈亏（人民币）；该标的此时没有分钟数据时为 null。 */
   assetPnl?: number | null
+  /** 对比大盘指数按组合同期本金折算的等效当日盈亏（人民币） */
+  benchmarkPnl?: number | null
+  /** 对比大盘指数在该分钟的当日涨跌幅（小数） */
+  benchmarkPct?: number | null
 }
 
-/** 当日盈亏 tooltip（含选中标的与组合市值） */
-function IntradayTooltip({ active, payload, label, assetName, estimated }: any) {
+/** 当日盈亏 tooltip（含选中标的、对比大盘与组合市值） */
+function IntradayTooltip({ active, payload, label, assetName, benchmarkName, estimated }: any) {
   if (!active || !payload?.length) return null
   const d = payload[0].payload as IntradayDatum
   return (
@@ -634,6 +638,15 @@ function IntradayTooltip({ active, payload, label, assetName, estimated }: any) 
         <span className="text-ink-dim">{estimated ? '当日盈亏（估算）' : '当日盈亏'}</span>
         <span className={`num ml-auto pl-3 ${d.pnl >= 0 ? 'text-up' : 'text-down'}`}>{fmtCNY(d.pnl, { sign: true })}</span>
       </div>
+      {benchmarkName && d.benchmarkPnl != null && (
+        <div className="flex items-center gap-2 py-0.5">
+          <span className="text-ink-dim">{benchmarkName}（等效）</span>
+          <span className="num ml-auto pl-3 text-info">
+            {fmtCNY(d.benchmarkPnl, { sign: true })}
+            {d.benchmarkPct != null ? ` (${fmtPct(d.benchmarkPct, { sign: true })})` : ''}
+          </span>
+        </div>
+      )}
       {assetName && d.assetPnl != null && (
         <div className="flex items-center gap-2 py-0.5">
           <span className="text-ink-dim">{assetName}</span>
@@ -661,11 +674,15 @@ export function IntradayChart({
   data,
   assetName,
   showAsset = false,
+  benchmarkName,
+  showBenchmark = false,
   estimated = false,
 }: {
   data: IntradayDatum[]
   assetName?: string
   showAsset?: boolean
+  benchmarkName?: string
+  showBenchmark?: boolean
   estimated?: boolean
 }) {
   const last = data.length > 0 ? data[data.length - 1].pnl : 0
@@ -673,7 +690,7 @@ export function IntradayChart({
   const assetLast = data.length > 0 ? data[data.length - 1].assetPnl : null
   const assetColor = assetLast == null ? C.info : pnlColor(assetLast)
   // 以当日盈亏极值定坐标上下限（含 0 轴），波动不再被总资产量级压平；
-  // 叠加标的时把它的极值也纳入，否则小仓位标的会被组合量级压成一条直线。
+  // 叠加标的或大盘基准时把它们的极值也纳入，否则容易被裁剪或压平。
   let lo = 0
   let hi = 0
   for (const d of data) {
@@ -682,6 +699,10 @@ export function IntradayChart({
     if (showAsset && d.assetPnl != null) {
       if (d.assetPnl < lo) lo = d.assetPnl
       if (d.assetPnl > hi) hi = d.assetPnl
+    }
+    if (showBenchmark && d.benchmarkPnl != null) {
+      if (d.benchmarkPnl < lo) lo = d.benchmarkPnl
+      if (d.benchmarkPnl > hi) hi = d.benchmarkPnl
     }
   }
   const span = hi - lo
@@ -702,9 +723,21 @@ export function IntradayChart({
           ticks={ticks}
           tickFormatter={(v: number) => fmtCNY(v, { compact: true })}
         />
-        <Tooltip content={<IntradayTooltip assetName={showAsset ? assetName : undefined} estimated={estimated} />} />
+        <Tooltip content={<IntradayTooltip assetName={showAsset ? assetName : undefined} benchmarkName={showBenchmark ? benchmarkName : undefined} estimated={estimated} />} />
         <ReferenceLine y={0} stroke={C.line} />
         <Area type="monotone" dataKey="pnl" name="当日盈亏" stroke={color} strokeWidth={2.25} fill={color} fillOpacity={0.07} dot={false} isAnimationActive={false} />
+        {showBenchmark && (
+          <Line
+            type="monotone"
+            dataKey="benchmarkPnl"
+            name={benchmarkName ?? '对比大盘'}
+            stroke={C.info}
+            strokeWidth={1.6}
+            strokeDasharray="4 4"
+            dot={false}
+            isAnimationActive={false}
+          />
+        )}
         {showAsset && (
           <Line
             type="monotone"

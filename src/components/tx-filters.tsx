@@ -10,6 +10,9 @@ export function TxFilters({
   types,
   account,
   type,
+  q = '',
+  from = '',
+  to = '',
   showHistory,
   hiddenHistoryCount,
   pageSize,
@@ -20,6 +23,9 @@ export function TxFilters({
   types: [string, string][]
   account: string
   type: string
+  q?: string
+  from?: string
+  to?: string
   showHistory: boolean
   hiddenHistoryCount: number
   pageSize: number
@@ -29,12 +35,27 @@ export function TxFilters({
   const historyParams = new URLSearchParams()
   if (account) historyParams.set('account', account)
   if (type && type !== 'REVERSAL') historyParams.set('type', type)
+  if (q) historyParams.set('q', q)
+  if (from) historyParams.set('from', from)
+  if (to) historyParams.set('to', to)
   if (batch) historyParams.set('batch', batch)
   if (date) historyParams.set('date', date)
   if (pageSize !== 50) historyParams.set('size', String(pageSize))
   if (!showHistory) historyParams.set('history', 'all')
   const historyQuery = historyParams.toString()
   const historyHref = historyQuery ? `/transactions?${historyQuery}` : '/transactions'
+
+  const exportParams = new URLSearchParams()
+  if (account) exportParams.set('account', account)
+  if (type) exportParams.set('type', type)
+  if (q) exportParams.set('q', q)
+  if (from) exportParams.set('from', from)
+  if (to) exportParams.set('to', to)
+  if (batch) exportParams.set('batch', batch)
+  if (date) exportParams.set('date', date)
+  const exportQuery = exportParams.toString()
+  const exportHref = exportQuery ? `/api/export/transactions?${exportQuery}` : '/api/export/transactions'
+  const hasFilters = Boolean(account || type || q || from || to || date)
 
   return (
     <form className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3" method="GET">
@@ -46,6 +67,14 @@ export function TxFilters({
           {date} 当日
         </span>
       )}
+      <input
+        type="search"
+        name="q"
+        defaultValue={q}
+        placeholder="搜标的 / 代码 / 备注…"
+        aria-label="搜索标的、代码或备注"
+        className={`${SELECT_CLS} w-44 text-ink placeholder:text-ink-faint`}
+      />
       <select
         name="account"
         defaultValue={account}
@@ -70,6 +99,29 @@ export function TxFilters({
           <option key={value} value={value}>{label}</option>
         ))}
       </select>
+      {!date && (
+        <div className="inline-flex items-center gap-1.5">
+          <input
+            type="date"
+            name="from"
+            defaultValue={from}
+            aria-label="开始日期"
+            title="开始日期"
+            className={`${SELECT_CLS} w-36 text-[13px]`}
+            onChange={(e) => e.currentTarget.form?.requestSubmit()}
+          />
+          <span className="text-[12px] text-ink-faint">至</span>
+          <input
+            type="date"
+            name="to"
+            defaultValue={to}
+            aria-label="结束日期"
+            title="结束日期"
+            className={`${SELECT_CLS} w-36 text-[13px]`}
+            onChange={(e) => e.currentTarget.form?.requestSubmit()}
+          />
+        </div>
+      )}
       <select
         name="size"
         defaultValue={pageSize}
@@ -84,7 +136,7 @@ export function TxFilters({
       <button type="submit" className="min-h-11 rounded-lg border border-line bg-panel2 px-4 text-[14px] text-ink-dim transition-colors hover:text-ink">
         筛选
       </button>
-      {(account || type || date) && (
+      {hasFilters && (
         <Link href="/transactions" className="text-[13px] text-ink-faint transition-colors hover:text-ink">
           清除
         </Link>
@@ -97,8 +149,8 @@ export function TxFilters({
           ? '退出冲正筛选'
           : showHistory ? '隐藏冲正历史' : `显示冲正历史${hiddenHistoryCount > 0 ? `（${hiddenHistoryCount}）` : ''}`}
       </Link>
-      <a href="/api/export/transactions" className="text-[13px] text-ink-faint transition-colors hover:text-accent" download>
-        ↓ 导出 CSV
+      <a href={exportHref} className="text-[13px] text-ink-faint transition-colors hover:text-accent" download>
+        {hasFilters ? '↓ 导出当前筛选 CSV' : '↓ 导出 CSV'}
       </a>
     </form>
   )

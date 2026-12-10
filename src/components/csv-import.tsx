@@ -15,8 +15,12 @@ import {
   type CsvColumnMapping,
   type CsvRowResult,
 } from '@/lib/csv'
+import { TX_TYPE_LABEL } from '@/lib/labels'
+import type { TxType } from '@/lib/engine/types'
 import { FormMsg, btnCls, btnGhostCls } from './fields'
-import { fmtCNY } from '@/lib/format'
+import { cx, fmtCNY } from '@/lib/format'
+
+const PREVIEW_PAGE_SIZE = 50
 
 export function CsvImport({
   accounts,
@@ -33,6 +37,9 @@ export function CsvImport({
   const [mapping, setMapping] = useState<CsvColumnMapping>({})
   const [sourceName, setSourceName] = useState('')
   const [preview, setPreview] = useState<CsvRowResult[]>([])
+  const [filterMode, setFilterMode] = useState<'all' | 'error' | 'ok'>('all')
+  const [previewPage, setPreviewPage] = useState(1)
+  const [dragging, setDragging] = useState(false)
   const [editingRow, setEditingRow] = useState<number | null>(null)
   const [excludedRows, setExcludedRows] = useState<Set<number>>(new Set())
   const [settle, setSettle] = useState(false)
@@ -62,6 +69,8 @@ export function CsvImport({
         setMapping(suggested)
         setRawRows(mapped)
         setPreview(parseCsvRows(mapped, lookup()))
+        setFilterMode('all')
+        setPreviewPage(1)
         setEditingRow(null)
         setExcludedRows(new Set())
         setMsg(null)
@@ -79,8 +88,8 @@ export function CsvImport({
     if (res.ok && res.data) {
       const d = res.data
       const flashText = d.duplicateBatch
-          ? `该文件已导入，本次未重复写入（批次 ${d.batchId.slice(0, 8)}）`
-          : `导入 ${d.imported} 条成功${d.duplicates > 0 ? `，跳过 ${d.duplicates} 条重复` : ''}${d.failed > 0 ? `，${d.failed} 条失败（行号：${d.errors.map((e) => e.row).join(', ')}）` : ''}；金额 ${fmtCNY(d.totalAmount)}，费用 ${fmtCNY(d.totalFees)}（批次 ${d.batchId.slice(0, 8)}）${res.warning ? `；${res.warning}` : ''}`
+        ? `该文件已导入，本次未重复写入（批次 ${d.batchId.slice(0, 8)}）`
+        : `导入 ${d.imported} 条成功${d.duplicates > 0 ? `，跳过 ${d.duplicates} 条重复` : ''}${d.failed > 0 ? `，${d.failed} 条失败（行号：${d.errors.map((e) => e.row).join(', ')}）` : ''}；金额 ${fmtCNY(d.totalAmount)}，费用 ${fmtCNY(d.totalFees)}（批次 ${d.batchId.slice(0, 8)}）${res.warning ? `；${res.warning}` : ''}`
       setMsg({ ok: !d.duplicateBatch && d.failed === 0 && !res.warning, text: flashText })
       setPreview([])
       setRawRows([])
@@ -88,6 +97,8 @@ export function CsvImport({
       setHeaders([])
       setMapping({})
       setSourceName('')
+      setFilterMode('all')
+      setPreviewPage(1)
       if (fileRef.current) fileRef.current.value = ''
       navigateAfterWrite({ message: flashText, tone: d.duplicateBatch || d.failed > 0 || res.warning ? 'warn' : 'ok' })
     } else if (!res.ok) {
@@ -96,7 +107,7 @@ export function CsvImport({
   }
 
   function downloadTemplate() {
-    const blob = new Blob(['﻿' + CSV_TEMPLATE], { type: 'text/csv;charset=utf-8' })
+    const blob = new Blob(['\uFEFF' + CSV_TEMPLATE], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
@@ -106,13 +117,23 @@ export function CsvImport({
   }
 
   const okCount = preview.filter((r) => r.ok).length
+  const errorCount = preview.length - okCount
   const selectedCount = preview.filter((row) => row.ok && !excludedRows.has(row.row)).length
+  const filteredPreview = filterMode === 'error'
+    ? preview.filter((r) => !r.ok)
+    : filterMode === 'ok'
+      ? preview.filter((r) => r.ok)
+      : preview
+  const totalPreviewPages = Math.max(1, Math.ceil(filteredPreview.length / PREVIEW_PAGE_SIZE))
+  const safePage = Math.min(previewPage, totalPreviewPages)
+  const visiblePreview = filteredPreview.slice((safePage - 1) * PREVIEW_PAGE_SIZE, safePage * PREVIEW_PAGE_SIZE)
 
   function remap(next: CsvColumnMapping) {
     const mapped = applyCsvMapping(sourceRows, next)
     setMapping(next)
     setRawRows(mapped)
     setPreview(parseCsvRows(mapped, lookup()))
+    setPreviewPage(1)
     setExcludedRows(new Set())
   }
 
@@ -122,22 +143,54 @@ export function CsvImport({
     setPreview(parseCsvRows(next, lookup()))
   }
 
+  function previewSummary(r: CsvRowResult): string {
+    if (!r.ok || !r.tx) return r.errors.join('；')
+    const raw = rawRows[r.row - 1] ?? {}
+    const typeLabel = TX_TYPE_LABEL[r.tx.type as TxType] ?? r.tx.type
+    const parts = [
+      raw.date || '',
+      raw.account || '',
+      raw.symbol ? raw.symbol.toUpperCase() : '',
+      typeLabel,
+      fmtCNY(Number(r.tx.amount)),
+    ].filter(Boolean)
+    return parts.join(' · ')
+  }
+
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2">
-        <label className={btnGhostCls + ' cursor-pointer'}>
-          选择 CSV 文件
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".csv,text/csv"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0]
-              if (f) onFile(f)
-            }}
-          />
-        </label>
+      <div
+        onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault()
+          setDragging(false)
+          const f = e.dataTransfer.files?.[0]
+          if (f) onFile(f)
+        }}
+        className={cx(
+          'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed px-4 py-3 transition-colors',
+          dragging ? 'border-accent bg-accent/10' : 'border-line bg-panel2/30',
+        )}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <label className={btnGhostCls + ' cursor-pointer'}>
+            选择 CSV 文件
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                if (f) onFile(f)
+              }}
+            />
+          </label>
+          <span className="text-xs text-ink-faint">
+            {sourceName ? `已载入：${sourceName}` : '或直接将 CSV 文件拖拽到此处'}
+          </span>
+        </div>
         <button type="button" onClick={downloadTemplate} className="text-xs text-ink-faint underline-offset-2 hover:text-ink hover:underline">
           下载模板
         </button>
@@ -151,7 +204,52 @@ export function CsvImport({
               {CSV_FIELDS.map((field) => <label key={field} className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2 text-[12px] text-ink-faint"><span>{CSV_FIELD_LABEL[field]}</span><select value={mapping[field] ?? ''} onChange={(event) => remap({ ...mapping, [field]: event.target.value || undefined })} className="min-h-10 rounded-md border border-line bg-panel px-2 text-[13px] text-ink"><option value="">不导入</option>{headers.map((header) => <option key={header} value={header}>{header}</option>)}</select></label>)}
             </div>
           </details>
-          <div className="max-h-56 overflow-auto rounded border border-line">
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1 rounded-lg border border-line bg-panel2/40 p-1 text-[12px]" role="group" aria-label="预览筛选">
+              {([
+                ['all', `全部 (${preview.length})`],
+                ['error', `仅看错误 (${errorCount})`],
+                ['ok', `仅看有效 (${okCount})`],
+              ] as const).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={filterMode === mode}
+                  onClick={() => { setFilterMode(mode); setPreviewPage(1) }}
+                  className={cx(
+                    'rounded-md px-2.5 py-1 transition-colors',
+                    filterMode === mode ? 'bg-accent text-bg font-medium' : 'text-ink-dim hover:text-ink',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {totalPreviewPages > 1 && (
+              <div className="flex items-center gap-2 text-[12px] text-ink-faint">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPreviewPage((p) => Math.max(1, p - 1))}
+                  className="rounded border border-line px-2 py-1 text-ink-dim hover:text-ink disabled:opacity-40"
+                >
+                  上一页
+                </button>
+                <span className="num">第 {safePage} / {totalPreviewPages} 页</span>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPreviewPages}
+                  onClick={() => setPreviewPage((p) => Math.min(totalPreviewPages, p + 1))}
+                  className="rounded border border-line px-2 py-1 text-ink-dim hover:text-ink disabled:opacity-40"
+                >
+                  下一页
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="max-h-72 overflow-auto rounded border border-line">
             <table className="w-full text-[13px]">
               <thead className="sticky top-0 bg-panel2">
                 <tr className="text-left text-ink-faint">
@@ -163,19 +261,20 @@ export function CsvImport({
                 </tr>
               </thead>
               <tbody className="divide-y divide-line/60">
-                {preview.slice(0, 50).map((r) => (
+                {visiblePreview.map((r) => (
                   <tr key={r.row}>
                     <td className="num px-2 py-1.5 text-ink-faint">{r.row}</td>
                     <td className="px-2 py-1.5"><input type="checkbox" checked={r.ok && !excludedRows.has(r.row)} disabled={!r.ok} onChange={(event) => setExcludedRows((current) => { const next = new Set(current); if (event.target.checked) next.delete(r.row); else next.add(r.row); return next })} className="accent-[#79bfff]" /></td>
                     <td className="px-2 py-1.5">{r.ok ? <span className="text-info">✓</span> : <span className="text-amber">✗</span>}</td>
-                    <td className="px-2 py-1.5 text-ink-dim">
-                      {r.ok
-                        ? `${r.tx!.type} · ${fmtCNY(Number(r.tx!.amount))}`
-                        : r.errors.join('；')}
-                    </td>
+                    <td className="px-2 py-1.5 text-ink-dim">{previewSummary(r)}</td>
                     <td className="px-2 py-1.5 text-right"><button type="button" onClick={() => setEditingRow(editingRow === r.row ? null : r.row)} className="text-[12px] text-accent">{editingRow === r.row ? '收起' : '检查 / 修正'}</button></td>
                   </tr>
                 ))}
+                {visiblePreview.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-3 py-4 text-center text-xs text-ink-faint">当前筛选下无记录</td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -189,7 +288,7 @@ export function CsvImport({
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs text-ink-faint">
               共 {preview.length} 行，<span className="text-info">{okCount} 有效</span>，已选择 {selectedCount} 条
-              {preview.length - okCount > 0 && <span className="text-amber">，{preview.length - okCount} 将被跳过</span>}
+              {errorCount > 0 && <span className="text-amber">，{errorCount} 将被跳过</span>}
             </span>
             <button type="button" onClick={commit} disabled={pending || selectedCount === 0} className={btnCls}>
               {pending ? '导入中…' : `确认导入 ${selectedCount} 条`}
@@ -204,7 +303,7 @@ export function CsvImport({
 
       <FormMsg msg={msg} />
       <p className="text-[12px] leading-relaxed text-ink-faint">
-        支持字段映射、逐行修正与重复识别。时间可选；A股默认10:00，明确时间保留，基金按15:00区分净值日。
+        支持拖拽上传、字段映射、错误筛选、全量分页与逐行修正。时间可选；A股默认10:00，明确时间保留，基金按15:00区分净值日。
       </p>
     </div>
   )
