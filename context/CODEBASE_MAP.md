@@ -186,7 +186,7 @@ Route Handlers：
 - `scripts/ops/backup.ts`、`scripts/ops/restore.ts`、`scripts/ops/restore-user-data.ts`、`deploy/server-backup.sh`：数据保护。
 - `scripts/db/migrate-to-postgres.ts`：SQLite → PostgreSQL 搬迁。
 - `scripts/db/verify-postgres-rls.sql`：PostgreSQL 非超级角色的跨家庭读/更新/写入拒绝契约（CI PostgreSQL 16）。
-- `deploy/`、`Dockerfile`、`docker-compose.yml`：部署与更新。
+- `deploy/`（含 `Dockerfile`、`docker-compose.yml` 及运维脚本）：部署与更新。
 
 ## 测试索引
 

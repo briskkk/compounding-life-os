@@ -1,7 +1,12 @@
-# 便捷启动（非必需，根 Dockerfile 可独立运行）
+# 便捷启动：从仓库根目录运行 docker compose -f deploy/docker-compose.yml up -d --build
+# 显式固定项目名，确保数据卷（family-wealth-os_fwos-data）与容器名（family-wealth-os-app-1）保持不变
+name: family-wealth-os
+
 services:
   app:
-    build: .
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
     ports:
       - "3000:3000"
     environment:

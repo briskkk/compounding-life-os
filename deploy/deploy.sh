@@ -12,7 +12,7 @@ echo "==> 拉取最新代码"
 git pull --ff-only || echo "    (无 git 或无需更新, 跳过)"
 
 echo "==> 重新构建并启动"
-docker compose up -d --build
+docker compose -f deploy/docker-compose.yml up -d --build
 
 echo "==> 清理悬空镜像"
 docker image prune -f
@@ -27,6 +27,6 @@ for i in $(seq 1 30); do
 done
 
 echo "==> 当前容器状态"
-docker compose ps
+docker compose -f deploy/docker-compose.yml ps
 
 echo "==> 部署完成! 访问 https://你的域名 查看"

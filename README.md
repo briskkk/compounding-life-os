@@ -211,10 +211,10 @@ npm run dev
 ### Docker Compose 一键部署
 
 ```bash
-docker compose up -d --build
+docker compose -f deploy/docker-compose.yml up -d --build
 
 # 仅在首次初始化空白工作区时执行
-docker compose exec app npm run db:init
+docker compose -f deploy/docker-compose.yml exec app npm run db:init
 ```
 
 SQLite 数据库保存在持久化卷 `fwos-data` 中。你可以在界面「设置 → 数据」中一键备份，或执行 `npm run db:backup` 创建在线一致快照并复制到容器外异地留存。

@@ -20,8 +20,8 @@ fi
 cd "$PROJECT_DIR"
 
 # 容器运行时走 docker compose exec;直接运行时用本地 npx tsx
-if docker compose ps app 2>/dev/null | grep -q "Up"; then
-  docker compose exec -T -e REFRESH_SLOT="$REFRESH_SLOT" app npx tsx scripts/ops/refresh-prices-local.ts
+if docker compose -f deploy/docker-compose.yml ps app 2>/dev/null | grep -q "Up"; then
+  docker compose -f deploy/docker-compose.yml exec -T -e REFRESH_SLOT="$REFRESH_SLOT" app npx tsx scripts/ops/refresh-prices-local.ts
 else
   REFRESH_SLOT="$REFRESH_SLOT" npx tsx scripts/ops/refresh-prices-local.ts
 fi

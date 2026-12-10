@@ -3,7 +3,8 @@ import path from 'node:path'
 
 // `npm run test:e2e` 会先生成独立的 .next-e2e，并使用专用种子数据库。
 export default defineConfig({
-  testDir: './e2e',
+  testDir: '../e2e',
+  outputDir: path.resolve(__dirname, '../.next-e2e/test-results'),
   timeout: 30_000,
   // 所有规格共享同一隔离种子家庭；串行执行避免跨规格写入互相污染。
   workers: 1,
@@ -30,7 +31,7 @@ export default defineConfig({
       name: 'app',
       testMatch: /.*\.spec\.ts/,
       dependencies: ['auth-setup'],
-      use: { storageState: 'e2e/.auth/state.json' },
+      use: { storageState: path.resolve(__dirname, '../e2e/.auth/state.json') },
     },
   ],
 })

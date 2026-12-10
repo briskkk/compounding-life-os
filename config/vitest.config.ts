@@ -1,9 +1,13 @@
+import path from 'node:path'
 import { defineConfig } from 'vitest/config'
 
+const root = path.resolve(import.meta.dirname, '..')
+
 export default defineConfig({
+  root,
   resolve: {
     alias: {
-      '@': new URL('./src', import.meta.url).pathname,
+      '@': path.join(root, 'src'),
     },
   },
   test: {
