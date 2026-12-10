@@ -11,11 +11,12 @@ async function expandHistorySection(page: Page, title: '收益率曲线' | '收�
   await expect(details).toHaveJSProperty('open', true)
 }
 
-test('全局导航：六项任务、定投搜索与侧栏收起', async ({ page }) => {
+test('全局导航：七项任务、定投搜索与侧栏收起', async ({ page }) => {
   await page.goto('/')
 
   const navigation = page.getByRole('navigation', { name: '主导航' })
-  await expect(navigation.getByRole('link')).toHaveCount(6)
+  await expect(navigation.getByRole('link')).toHaveCount(7)
+  await expect(navigation.getByRole('link', { name: '市场温度', exact: true })).toHaveAttribute('href', '/thermometer')
   await expect(navigation.getByRole('link', { name: '记录', exact: true })).toBeVisible()
 
   await page.keyboard.press('Control+K')

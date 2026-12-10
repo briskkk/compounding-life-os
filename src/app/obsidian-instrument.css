@@ -400,8 +400,13 @@ body {
 
 .terminal-main .overview-entry-action { min-height: 32px; padding: 5px 12px; }
 
-/* 桌面端四域二级导航已迁移至左侧手风琴菜单，主内容区不再重复显示（数据治理视图及窄屏 ≤1180px 保留） */
+/* 桌面端四域二级导航已迁移至左侧手风琴菜单，主内容区不再重复显示（数据治理视图及窄屏 ≤1180px 保留）。
+   侧栏展开时只保留手风琴里的同名地标，避免窄屏抽屉和页内页签同时暴露两份「资产视图」。 */
 .terminal-main .workflow-domain-nav:not([aria-label='数据治理视图']) {
+  display: none;
+}
+
+.terminal-frame.is-mobile-open .terminal-main .workflow-domain-nav:not([aria-label='数据治理视图']) {
   display: none;
 }
 

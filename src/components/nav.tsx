@@ -162,7 +162,7 @@ function NavInner({ mobile = false, hidden = false }: { mobile?: boolean; hidden
                   )}
                 </div>
                 {isExpanded && link.children && (
-                  <div className="terminal-subnav" role="group" aria-label={`${link.label}子菜单`}>
+                  <nav className="terminal-subnav" aria-label={link.subNavLabel ?? `${link.label}子菜单`}>
                     {link.children.map((child) => {
                       const childActive = child.match(pathname, viewParam)
                       return (
@@ -177,7 +177,7 @@ function NavInner({ mobile = false, hidden = false }: { mobile?: boolean; hidden
                         </PendingNavLink>
                       )
                     })}
-                  </div>
+                  </nav>
                 )}
               </div>
             )
