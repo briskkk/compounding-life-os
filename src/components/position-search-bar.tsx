@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 
-const CONTROL_CLS = 'min-h-10 rounded-lg border border-line bg-panel2 px-3 text-[13px] text-ink-dim outline-none transition-colors focus:border-accent'
+const CONTROL_CLS = 'min-h-8 rounded-md border border-line bg-panel2 px-2.5 text-[12px] text-ink-dim outline-none transition-colors focus:border-accent'
 
 export function PositionSearchBar({
   accounts,
@@ -30,7 +30,7 @@ export function PositionSearchBar({
   const resetHref = resetParams.toString() ? `/positions?${resetParams}` : '/positions'
 
   return (
-    <form method="GET" action="/positions" className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
+    <form method="GET" action="/positions" className="flex flex-wrap items-center gap-1.5">
       {group && <input type="hidden" name="group" value={group} />}
       {sort && <input type="hidden" name="sort" value={sort} />}
       <input
@@ -39,7 +39,7 @@ export function PositionSearchBar({
         defaultValue={q}
         placeholder="搜标的 / 代码…"
         aria-label="搜索持仓标的或代码"
-        className={`${CONTROL_CLS} w-44 text-ink placeholder:text-ink-faint`}
+        className={`${CONTROL_CLS} w-36 text-ink placeholder:text-ink-faint`}
       />
       <select
         name="account"
@@ -64,17 +64,14 @@ export function PositionSearchBar({
         <option value="gain">仅看盈利</option>
         <option value="loss">仅看亏损</option>
       </select>
-      <button type="submit" className="min-h-10 rounded-lg border border-line bg-panel2 px-3 text-[13px] text-ink-dim hover:text-ink">
+      <button type="submit" className="min-h-8 rounded-md border border-line bg-panel2 px-2.5 text-[12px] text-ink-dim hover:text-ink">
         筛选
       </button>
       {hasFilter && (
         <Link href={resetHref} className="text-[12px] text-ink-faint hover:text-ink">
-          清除 ×
+          清除 ({matched}/{total}) ×
         </Link>
       )}
-      <span className="num ml-auto text-[12px] text-ink-faint">
-        {hasFilter ? `匹配 ${matched} / ${total} 项` : `共 ${total} 项`}
-      </span>
     </form>
   )
 }

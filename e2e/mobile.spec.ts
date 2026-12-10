@@ -114,9 +114,9 @@ test('手机收益历史：紧凑周期、日历约数不重叠且可查看精�
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/positions/returns')
   await page.getByLabel('选择收益周期', { exact: true }).selectOption('THIS_MONTH')
-  const assetsNav = page.getByRole('navigation', { name: '资产视图' })
-  const calendarLink = assetsNav.getByRole('link', { name: '资金日历' })
-  const { x, width } = (await calendarLink.boundingBox())!
+  const watchNav = page.getByRole('navigation', { name: '看盘视图' })
+  const returnsLink = watchNav.getByRole('link', { name: '收益历史' })
+  const { x, width } = (await returnsLink.boundingBox())!
   expect(x + width).toBeLessThanOrEqual(390)
   const metrics = page.getByLabel('本月收益摘要', { exact: true })
   await expect(metrics).toBeVisible()

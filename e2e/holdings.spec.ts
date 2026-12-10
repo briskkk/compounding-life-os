@@ -9,7 +9,7 @@ test('资产域：持仓默认表格优先，二级视图保持路由与证据',
   await page.goto('/positions')
 
   const nav = page.getByRole('navigation', { name: '资产视图' })
-  await expect(nav.getByRole('link')).toHaveCount(6)
+  await expect(nav.getByRole('link')).toHaveCount(4)
   await expect(nav.getByRole('link', { name: /持仓明细/ })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('heading', { level: 1, name: '资产' })).toBeVisible()
   await expect(page.getByRole('region', { name: '资产概况' })).toContainText('可投资资产')
@@ -387,7 +387,7 @@ test('看盘页：可投资组合估值保留，收益历史由资产承接', as
   await expect(page.getByRole('region', { name: '近 30 日表现' })).toHaveCount(0)
   await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '复盘' }).click()
   await expect(page.getByRole('navigation', { name: '复盘视图' }).getByRole('link', { name: '收益历史', exact: true })).toHaveCount(0)
-  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '看盘' }).click()
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '看盘', exact: true }).click()
   await expect(page.getByRole('navigation', { name: '看盘视图' }).getByRole('link', { name: '收益历史' })).toHaveAttribute('href', '/positions/returns')
   await expect(page.locator('#history-chart, #history-calendar')).toHaveCount(0)
 })

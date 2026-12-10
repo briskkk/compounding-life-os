@@ -206,11 +206,21 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
           bodyClassName="p-0"
           right={(
             <div className="flex flex-wrap items-center gap-2">
+              <PositionSearchBar
+                accounts={accounts.map((a) => ({ id: a.id, name: a.name }))}
+                group={activeGroup ?? undefined}
+                sort={activeSort}
+                q={searchQuery}
+                account={filterAccount}
+                pnl={filterPnl}
+                matched={rows.length}
+                total={rawRows.length}
+              />
               <a
                 href={`/api/export/positions?${exportParams}`}
                 download
                 title="导出当前筛选与排序的持仓，跨账户合并，不含在途资金"
-                className="inline-flex min-h-10 items-center rounded-lg border border-line px-3 text-[13px] text-ink-dim hover:border-accent hover:text-accent"
+                className="inline-flex min-h-8 items-center rounded-md border border-line px-2.5 text-[12px] text-ink-dim hover:border-accent hover:text-accent"
               >
                 导出持仓 CSV
               </a>
@@ -222,16 +232,6 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
             </div>
           )}
         >
-          <PositionSearchBar
-            accounts={accounts.map((a) => ({ id: a.id, name: a.name }))}
-            group={activeGroup ?? undefined}
-            sort={activeSort}
-            q={searchQuery}
-            account={filterAccount}
-            pnl={filterPnl}
-            matched={rows.length}
-            total={rawRows.length}
-          />
           {rows.length === 0 ? (
             activeGroup || searchQuery || filterAccount || filterPnl
               ? <Empty action={{ href: `/positions?sort=${activeSort}`, label: '查看全部持仓' }}>当前筛选下暂无持仓</Empty>

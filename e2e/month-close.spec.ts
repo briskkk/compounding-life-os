@@ -44,10 +44,15 @@ test('月结中心：首屏先回答能否结账与缺哪些证据', async ({ pa
   await expect(page.getByText('待对账差额')).toHaveCount(0)
   await expect(page.getByText('区间最大回撤')).toHaveCount(0)
 
-  // 缺口入口与四步卡片指向同一批既有工作流
+  // 缺口入口与四步卡片指向同一批既有工作流（附带月结向导上下文参数）
   for (const link of await gaps.getByRole('link').all()) {
     const href = await link.getAttribute('href')
-    expect(['/health', '/reconciliation', `/investment-plans?month=2026-07`, '/review?period=THIS_MONTH&month=2026-07']).toContain(href)
+    expect([
+      '/health?from=month-close&month=2026-07',
+      '/reconciliation?from=month-close&month=2026-07',
+      '/investment-plans?month=2026-07&from=month-close',
+      '/review?period=THIS_MONTH&month=2026-07&from=month-close',
+    ]).toContain(href)
   }
 
   // 缺口清单只列「待处理」步骤：同一份状态在下方四步卡片里必须一致（避免两处状态各说各话）

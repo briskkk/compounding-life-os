@@ -17,7 +17,7 @@ test('看盘可以前后翻交易日，历史收益与收益日历一致', async
   await expect(dates.getByLabel('选择看盘日期')).toHaveValue(priorDate)
   await expect(page.getByLabel('搜索标的名称或代码')).toHaveValue('ETF')
   await expect(page.getByLabel('手机当日估值', { exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: '主要指数' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '主要指数' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 
   const result = await page.request.get(`/api/mobile/returns-calendar?month=${priorDate.slice(0, 7)}`)

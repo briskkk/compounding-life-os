@@ -147,7 +147,7 @@ test('看盘页：首屏是今日工作台', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '看盘', level: 1 })).toBeVisible()
   const today = page.getByRole('region', { name: '组合当日盈亏' })
   await expect(today.getByTestId('watch-today-pnl')).toBeVisible()
-  await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '看盘' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '看盘', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('navigation', { name: '投资视图' })).toHaveCount(0)
   const groups = page.getByRole('region', { name: '分组当日表现' })
   await expect(groups).toBeVisible()
@@ -172,7 +172,7 @@ test('看盘页：首屏是今日工作台', async ({ page }) => {
 
 test('收益历史：支持预设周期、自定义日期、曲线与收益日历', async ({ page }) => {
   await page.goto('/positions/returns')
-  await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '看盘' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '看盘', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByLabel('看盘视图').getByRole('link', { name: '收益历史' })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByLabel('复盘视图')).toHaveCount(0)
   await expect(page.getByRole('group', { name: '收益查询周期' }).getByRole('button')).toHaveText(['本周', '本月', '今年', '全部', '自定义'])
