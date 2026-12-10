@@ -1,0 +1,640 @@
+// 市场温度计服务端数据采集与分层缓存：
+// 1. Yahoo Finance 日线：VXN（纳指100恐慌）、VIX（标普500恐慌）、GVZ（黄金波动率）、
+//    10Y美债收益率、美元指数，以及美/港主流宽基指数近 1 年日 K。
+// 2. CNN Fear & Greed Index：美股恐贪综合指数、7 大子指标与近 1 年历史曲线。
+// 3. 蛋卷指数估值（danjuanapp）：A 股/港股宽基 PE/PB 历史百分位与股息率（日频缓存 6 小时）。
+// 4. 东财日 K：A 股宽基与上金所 Au99.99 近 1 年收盘价。
+// 任意外部源失败均独立降级，不阻塞页面、不伪造数据。
+
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { eastmoneyKlineProvider } from './eastmoney-kline'
+import { providerChain, simulatedProvider } from './index'
+
+const execFileAsync = promisify(execFile)
+
+const BROWSER_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+
+export interface DailyClosePoint {
+  date: string
+  close: number
+}
+
+export interface MarketDailySnapshot {
+  symbol: string
+  label: string
+  latest: number | null
+  prevClose: number | null
+  changePct: number | null
+  asOf: string | null
+  points: DailyClosePoint[]
+  source: string
+  error?: string
+}
+
+export interface CnnSubIndicator {
+  key: string
+  label: string
+  score: number | null
+  rating: string | null
+  latestValue: number | null
+}
+
+export interface CnnFearGreedData {
+  score: number | null
+  rating: string | null
+  previousClose: number | null
+  previous1Week: number | null
+  previous1Month: number | null
+  previous1Year: number | null
+  updatedAt: string | null
+  history: Array<{ date: string; score: number }>
+  indicators: CnnSubIndicator[]
+  source: 'CNN' | 'SYNTHETIC_FALLBACK' | 'UNAVAILABLE'
+  error?: string
+}
+
+export interface IndexValuationItem {
+  code: string
+  name: string
+  pe: number | null
+  pePercentile: number | null // 0..1
+  pb: number | null
+  pbPercentile: number | null // 0..1
+  dividendYield: number | null // 0..1
+  roe: number | null
+  evaType: 'low' | 'mid' | 'high' | null
+  updatedAt: string | null
+}
+
+export interface GlobalMarketThermometerRaw {
+  fetchedAt: string
+  simulated: boolean
+  gauges: {
+    vxn: MarketDailySnapshot
+    vix: MarketDailySnapshot
+    gvz: MarketDailySnapshot
+    tnx: MarketDailySnapshot
+    dxy: MarketDailySnapshot
+  }
+  cnn: CnnFearGreedData
+  indices: Record<string, MarketDailySnapshot>
+  valuations: Record<string, IndexValuationItem>
+  valuationSource: 'DANJUAN' | 'UNAVAILABLE'
+}
+
+// ── 进程级分层缓存（兼容 next dev 热更） ──────────────────────────────────────
+
+interface CacheSlot<T> {
+  at: number
+  value: T
+}
+
+interface ThermometerCacheState {
+  snapshot?: CacheSlot<GlobalMarketThermometerRaw>
+  valuations?: CacheSlot<{ map: Record<string, IndexValuationItem>; source: 'DANJUAN' | 'UNAVAILABLE' }>
+  pending?: Promise<GlobalMarketThermometerRaw>
+}
+
+const globalForThermometer = globalThis as unknown as { __portfolioThermometerCache?: ThermometerCacheState }
+const cacheState: ThermometerCacheState = globalForThermometer.__portfolioThermometerCache ?? {}
+globalForThermometer.__portfolioThermometerCache = cacheState
+
+const SNAPSHOT_TTL_MS = 15 * 60 * 1000 // 15 分钟
+const VALUATION_TTL_MS = 6 * 60 * 60 * 1000 // 6 小时
+
+async function fetchJsonWithCurlFallback<T>(url: string, headers: Record<string, string>, timeoutMs = 8000): Promise<T> {
+  try {
+    const res = await fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(timeoutMs),
+      cache: 'no-store',
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return (await res.json()) as T
+  } catch {
+    const curlArgs = ['-sS', '--max-time', String(Math.ceil(timeoutMs / 1000))]
+    for (const [k, v] of Object.entries(headers)) {
+      curlArgs.push('-H', `${k}: ${v}`)
+    }
+    curlArgs.push(url)
+    const { stdout } = await execFileAsync('curl', curlArgs, { maxBuffer: 8 * 1024 * 1024 })
+    return JSON.parse(stdout) as T
+  }
+}
+
+// ── 1. Yahoo Finance 1Y 日线 ──────────────────────────────────────────────────
+
+interface YahooChartJson {
+  chart?: {
+    result?: Array<{
+      meta?: {
+        regularMarketPrice?: number
+        regularMarketTime?: number
+        previousClose?: number
+        chartPreviousClose?: number
+      }
+      timestamp?: number[]
+      indicators?: {
+        quote?: Array<{
+          close?: Array<number | null>
+        }>
+      }
+    }>
+  }
+}
+
+export function parseYahooDailySnapshot(
+  json: YahooChartJson,
+  symbol: string,
+  label: string,
+): MarketDailySnapshot {
+  const result = json.chart?.result?.[0]
+  const timestamps = result?.timestamp ?? []
+  const closes = result?.indicators?.quote?.[0]?.close ?? []
+  const byDate = new Map<string, number>()
+
+  for (let i = 0; i < Math.min(timestamps.length, closes.length); i++) {
+    const c = closes[i]
+    const ts = timestamps[i]
+    if (c == null || !Number.isFinite(c) || c <= 0 || !Number.isFinite(ts)) continue
+    const date = new Date(ts * 1000).toISOString().slice(0, 10)
+    byDate.set(date, c)
+  }
+
+  const points: DailyClosePoint[] = [...byDate.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, close]) => ({ date, close }))
+
+  const meta = result?.meta
+  const metaPrice = typeof meta?.regularMarketPrice === 'number' && Number.isFinite(meta.regularMarketPrice) && meta.regularMarketPrice > 0
+    ? meta.regularMarketPrice
+    : null
+  const latest = metaPrice ?? (points.length > 0 ? points[points.length - 1].close : null)
+  const prevFromPoints = points.length >= 2 ? points[points.length - 2].close : null
+  const prevClose =
+    (typeof meta?.previousClose === 'number' && Number.isFinite(meta.previousClose) && meta.previousClose > 0
+      ? meta.previousClose
+      : null) ?? prevFromPoints
+
+  const changePct = latest != null && prevClose != null && prevClose > 0 ? latest / prevClose - 1 : null
+  const asOf =
+    typeof meta?.regularMarketTime === 'number' && meta.regularMarketTime > 0
+      ? new Date(meta.regularMarketTime * 1000).toISOString()
+      : points.length > 0
+        ? `${points[points.length - 1].date}T00:00:00.000Z`
+        : null
+
+  return {
+    symbol,
+    label,
+    latest,
+    prevClose,
+    changePct,
+    asOf,
+    points,
+    source: 'YAHOO',
+  }
+}
+
+async function fetchYahooDaily(symbol: string, label: string): Promise<MarketDailySnapshot> {
+  try {
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=1y`
+    const json = await fetchJsonWithCurlFallback<YahooChartJson>(url, { 'User-Agent': BROWSER_UA }, 8000)
+    const parsed = parseYahooDailySnapshot(json, symbol, label)
+    if (parsed.latest == null && parsed.points.length === 0) {
+      throw new Error('无有效收盘数据')
+    }
+    return parsed
+  } catch (err) {
+    return {
+      symbol,
+      label,
+      latest: null,
+      prevClose: null,
+      changePct: null,
+      asOf: null,
+      points: [],
+      source: 'YAHOO',
+      error: err instanceof Error ? err.message : '数据获取失败',
+    }
+  }
+}
+
+// ── 2. 东财 A 股宽基与黄金日 K ────────────────────────────────────────────────
+
+async function fetchEastmoneyDaily(symbol: string, label: string): Promise<MarketDailySnapshot> {
+  try {
+    const to = new Date()
+    const from = new Date(to.getTime() - 400 * 86_400_000)
+    const bars = await eastmoneyKlineProvider.history(symbol, from, to, symbol === 'AU9999' ? 'AUTO' : 'EXCHANGE')
+    const points = bars
+      .filter((b) => Number.isFinite(b.close) && b.close > 0)
+      .map((b) => ({ date: b.date.toISOString().slice(0, 10), close: b.close }))
+      .sort((a, b) => a.date.localeCompare(b.date))
+    const latest = points.length > 0 ? points[points.length - 1].close : null
+    const prevClose = points.length >= 2 ? points[points.length - 2].close : null
+    return {
+      symbol,
+      label,
+      latest,
+      prevClose,
+      changePct: latest != null && prevClose != null && prevClose > 0 ? latest / prevClose - 1 : null,
+      asOf: points.length > 0 ? `${points[points.length - 1].date}T00:00:00.000Z` : null,
+      points,
+      source: 'EASTMONEY',
+    }
+  } catch (err) {
+    return {
+      symbol,
+      label,
+      latest: null,
+      prevClose: null,
+      changePct: null,
+      asOf: null,
+      points: [],
+      source: 'EASTMONEY',
+      error: err instanceof Error ? err.message : '数据获取失败',
+    }
+  }
+}
+
+// ── 3. CNN Fear & Greed Index ─────────────────────────────────────────────────
+
+interface CnnGraphPayload {
+  fear_and_greed?: {
+    score?: number
+    rating?: string
+    timestamp?: string
+    previous_close?: number
+    previous_1_week?: number
+    previous_1_month?: number
+    previous_1_year?: number
+  }
+  fear_and_greed_historical?: {
+    data?: Array<{ x?: number; y?: number; rating?: string }>
+  }
+  [key: string]: unknown
+}
+
+const CNN_SUB_SPECS: Array<{ key: string; label: string }> = [
+  { key: 'market_momentum_sp500', label: '标普500动量（vs 125日均线）' },
+  { key: 'stock_price_strength', label: '股价强度（52周新高/新低）' },
+  { key: 'stock_price_breadth', label: '市场广度（成交量广度）' },
+  { key: 'put_call_options', label: '期权情绪（Put/Call 比率）' },
+  { key: 'market_volatility_vix', label: '波动率情绪（VIX vs 50日均线）' },
+  { key: 'safe_haven_demand', label: '避险需求（20日股债收益差）' },
+  { key: 'junk_bond_demand', label: '垃圾债利差（信用风险偏好）' },
+]
+
+export function parseCnnFearGreed(payload: CnnGraphPayload): CnnFearGreedData {
+  const fg = payload.fear_and_greed
+  const score = typeof fg?.score === 'number' && Number.isFinite(fg.score) ? Math.round(fg.score * 10) / 10 : null
+  const rawHist = payload.fear_and_greed_historical?.data ?? []
+  const byDate = new Map<string, number>()
+  for (const pt of rawHist) {
+    if (typeof pt.x !== 'number' || typeof pt.y !== 'number' || !Number.isFinite(pt.y)) continue
+    const d = new Date(pt.x).toISOString().slice(0, 10)
+    byDate.set(d, Math.round(pt.y * 10) / 10)
+  }
+  const history = [...byDate.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, s]) => ({ date, score: s }))
+
+  const indicators: CnnSubIndicator[] = CNN_SUB_SPECS.map((spec) => {
+    const node = payload[spec.key] as {
+      score?: number
+      rating?: string
+      data?: Array<{ y?: number }>
+    } | undefined
+    const lastData = Array.isArray(node?.data) && node.data.length > 0 ? node.data[node.data.length - 1] : null
+    return {
+      key: spec.key,
+      label: spec.label,
+      score: typeof node?.score === 'number' && Number.isFinite(node.score) ? Math.round(node.score * 10) / 10 : null,
+      rating: typeof node?.rating === 'string' ? node.rating : null,
+      latestValue: typeof lastData?.y === 'number' && Number.isFinite(lastData.y) ? lastData.y : null,
+    }
+  })
+
+  return {
+    score,
+    rating: typeof fg?.rating === 'string' ? fg.rating : null,
+    previousClose: typeof fg?.previous_close === 'number' ? Math.round(fg.previous_close * 10) / 10 : null,
+    previous1Week: typeof fg?.previous_1_week === 'number' ? Math.round(fg.previous_1_week * 10) / 10 : null,
+    previous1Month: typeof fg?.previous_1_month === 'number' ? Math.round(fg.previous_1_month * 10) / 10 : null,
+    previous1Year: typeof fg?.previous_1_year === 'number' ? Math.round(fg.previous_1_year * 10) / 10 : null,
+    updatedAt: typeof fg?.timestamp === 'string' ? fg.timestamp : null,
+    history,
+    indicators,
+    source: score != null ? 'CNN' : 'UNAVAILABLE',
+  }
+}
+
+async function fetchCnnFearGreed(): Promise<CnnFearGreedData> {
+  try {
+    const payload = await fetchJsonWithCurlFallback<CnnGraphPayload>(
+      'https://production.dataviz.cnn.io/index/fearandgreed/graphdata',
+      {
+        'User-Agent': BROWSER_UA,
+        Accept: 'application/json, text/plain, */*',
+        Referer: 'https://edition.cnn.com/',
+      },
+      7000,
+    )
+    const parsed = parseCnnFearGreed(payload)
+    if (parsed.score == null) throw new Error('CNN 恐贪分值缺失')
+    return parsed
+  } catch (err) {
+    return {
+      score: null,
+      rating: null,
+      previousClose: null,
+      previous1Week: null,
+      previous1Month: null,
+      previous1Year: null,
+      updatedAt: null,
+      history: [],
+      indicators: [],
+      source: 'UNAVAILABLE',
+      error: err instanceof Error ? err.message : 'CNN 接口暂不可达',
+    }
+  }
+}
+
+// ── 4. 蛋卷指数估值（PE / PB 百分位） ─────────────────────────────────────────
+
+interface DanjuanPayload {
+  data?: {
+    items?: Array<{
+      index_code?: string
+      name?: string
+      pe?: number
+      pe_percentile?: number
+      pb?: number
+      pb_percentile?: number
+      yeild?: number
+      roe?: number
+      eva_type?: string
+      ts?: number
+    }>
+  }
+}
+
+const DANJUAN_CODE_MAP: Record<string, string> = {
+  SH000300: 'sh000300',
+  CSI000300: 'sh000300',
+  SH000905: 'sh000905',
+  CSI000905: 'sh000905',
+  SZ399006: 'sz399006',
+  SH000688: 'sh000688',
+  CSI000922: 'sh000922',
+  SH000922: 'sh000922',
+  HSI: '^HSI',
+  HSTECH: '^HSTECH',
+  NDX: '^NDX',
+  SP500: '^GSPC',
+}
+
+export function parseDanjuanValuations(payload: DanjuanPayload): Record<string, IndexValuationItem> {
+  const map: Record<string, IndexValuationItem> = {}
+  for (const item of payload.data?.items ?? []) {
+    const rawCode = (item.index_code ?? '').toUpperCase()
+    const mapped = DANJUAN_CODE_MAP[rawCode]
+    if (!mapped) continue
+    const eva = item.eva_type === 'low' || item.eva_type === 'mid' || item.eva_type === 'high' ? item.eva_type : null
+    map[mapped] = {
+      code: rawCode,
+      name: item.name ?? rawCode,
+      pe: typeof item.pe === 'number' && Number.isFinite(item.pe) ? item.pe : null,
+      pePercentile: typeof item.pe_percentile === 'number' && Number.isFinite(item.pe_percentile) ? item.pe_percentile : null,
+      pb: typeof item.pb === 'number' && Number.isFinite(item.pb) ? item.pb : null,
+      pbPercentile: typeof item.pb_percentile === 'number' && Number.isFinite(item.pb_percentile) ? item.pb_percentile : null,
+      dividendYield: typeof item.yeild === 'number' && Number.isFinite(item.yeild) ? item.yeild : null,
+      roe: typeof item.roe === 'number' && Number.isFinite(item.roe) ? item.roe : null,
+      evaType: eva,
+      updatedAt: typeof item.ts === 'number' && item.ts > 0 ? new Date(item.ts).toISOString() : null,
+    }
+  }
+  return map
+}
+
+async function fetchDanjuanValuations(force = false): Promise<{
+  map: Record<string, IndexValuationItem>
+  source: 'DANJUAN' | 'UNAVAILABLE'
+}> {
+  if (!force && cacheState.valuations && Date.now() - cacheState.valuations.at < VALUATION_TTL_MS) {
+    return cacheState.valuations.value
+  }
+  try {
+    const payload = await fetchJsonWithCurlFallback<DanjuanPayload>(
+      'https://danjuanapp.com/djapi/index_eva/dj',
+      { 'User-Agent': BROWSER_UA, Accept: 'application/json' },
+      7000,
+    )
+    const map = parseDanjuanValuations(payload)
+    const value = { map, source: Object.keys(map).length > 0 ? ('DANJUAN' as const) : ('UNAVAILABLE' as const) }
+    cacheState.valuations = { at: Date.now(), value }
+    return value
+  } catch {
+    return cacheState.valuations?.value ?? { map: {}, source: 'UNAVAILABLE' }
+  }
+}
+
+// ── 模拟环境数据（仅在 MARKET_PROVIDER=simulated / E2E 下使用） ───────────────
+
+function buildSimulatedPoints(base: number, drift: number, days = 220): DailyClosePoint[] {
+  const out: DailyClosePoint[] = []
+  const now = Date.now()
+  for (let i = days; i >= 0; i--) {
+    const date = new Date(now - i * 86_400_000).toISOString().slice(0, 10)
+    const wave = Math.sin(i / 14) * base * 0.06
+    const close = Math.max(1, Math.round((base + drift * (days - i) / days + wave) * 100) / 100)
+    out.push({ date, close })
+  }
+  return out
+}
+
+function buildSimulatedRaw(): GlobalMarketThermometerRaw {
+  const nowIso = new Date().toISOString()
+  const makeSnap = (symbol: string, label: string, latest: number, prev: number, base: number, drift: number): MarketDailySnapshot => {
+    const points = buildSimulatedPoints(base, drift)
+    points[points.length - 1] = { date: nowIso.slice(0, 10), close: latest }
+    return {
+      symbol,
+      label,
+      latest,
+      prevClose: prev,
+      changePct: prev > 0 ? latest / prev - 1 : 0,
+      asOf: nowIso,
+      points,
+      source: 'SIMULATED',
+    }
+  }
+  const cnnHist = buildSimulatedPoints(45, -18, 180).map((p) => ({
+    date: p.date,
+    score: Math.min(95, Math.max(8, Math.round(p.close))),
+  }))
+  return {
+    fetchedAt: nowIso,
+    simulated: true,
+    gauges: {
+      vxn: makeSnap('^VXN', '纳斯达克100恐慌指数 (VXN)', 36.4, 33.1, 22, 14),
+      vix: makeSnap('^VIX', '标普500恐慌指数 (VIX)', 28.6, 26.2, 18, 10),
+      gvz: makeSnap('^GVZ', '黄金波动率指数 (GVZ)', 19.2, 18.5, 16, 3),
+      tnx: makeSnap('^TNX', '10年期美债收益率', 4.32, 4.28, 4.1, 0.2),
+      dxy: makeSnap('DX-Y.NYB', '美元指数 (DXY)', 104.5, 104.1, 102, 2.5),
+    },
+    cnn: {
+      score: 21,
+      rating: 'extreme fear',
+      previousClose: 26,
+      previous1Week: 34,
+      previous1Month: 52,
+      previous1Year: 64,
+      updatedAt: nowIso,
+      history: cnnHist,
+      indicators: [
+        { key: 'market_momentum_sp500', label: '标普500动量（vs 125日均线）', score: 24, rating: 'extreme fear', latestValue: 5620 },
+        { key: 'stock_price_strength', label: '股价强度（52周新高/新低）', score: 18, rating: 'extreme fear', latestValue: -4.2 },
+        { key: 'stock_price_breadth', label: '市场广度（成交量广度）', score: 22, rating: 'extreme fear', latestValue: -320 },
+        { key: 'put_call_options', label: '期权情绪（Put/Call 比率）', score: 19, rating: 'extreme fear', latestValue: 1.12 },
+        { key: 'market_volatility_vix', label: '波动率情绪（VIX vs 50日均线）', score: 16, rating: 'extreme fear', latestValue: 28.6 },
+        { key: 'safe_haven_demand', label: '避险需求（20日股债收益差）', score: 25, rating: 'fear', latestValue: -3.1 },
+        { key: 'junk_bond_demand', label: '垃圾债利差（信用风险偏好）', score: 28, rating: 'fear', latestValue: 2.05 },
+      ],
+      source: 'CNN',
+    },
+    indices: {
+      '^NDX': makeSnap('^NDX', '纳斯达克100', 18420, 18790, 20500, -2100),
+      '^GSPC': makeSnap('^GSPC', '标普500', 5580, 5645, 5900, -320),
+      '^SOX': makeSnap('^SOX', '费城半导体', 4420, 4560, 5200, -780),
+      sh000300: makeSnap('sh000300', '沪深300', 3860, 3825, 3650, 210),
+      sh000905: makeSnap('sh000905', '中证500', 5480, 5430, 5200, 280),
+      sz399006: makeSnap('sz399006', '创业板指', 2110, 2145, 2050, 60),
+      sh000688: makeSnap('sh000688', '科创50', 965, 952, 850, 115),
+      sh000922: makeSnap('sh000922', '中证红利', 5320, 5290, 5100, 220),
+      '^HSI': makeSnap('^HSI', '恒生指数', 19450, 19620, 18200, 1250),
+      '^HSTECH': makeSnap('^HSTECH', '恒生科技', 4320, 4390, 3900, 420),
+      AU9999: makeSnap('AU9999', '黄金 Au99.99', 642.5, 638.0, 545, 97.5),
+    },
+    valuations: {
+      sh000300: { code: 'SH000300', name: '沪深300', pe: 12.4, pePercentile: 0.36, pb: 1.32, pbPercentile: 0.24, dividendYield: 0.031, roe: 0.106, evaType: 'low', updatedAt: nowIso },
+      sh000905: { code: 'SH000905', name: '中证500', pe: 23.1, pePercentile: 0.31, pb: 1.72, pbPercentile: 0.19, dividendYield: 0.019, roe: 0.074, evaType: 'low', updatedAt: nowIso },
+      sz399006: { code: 'SZ399006', name: '创业板指', pe: 31.8, pePercentile: 0.28, pb: 3.95, pbPercentile: 0.34, dividendYield: 0.011, roe: 0.124, evaType: 'low', updatedAt: nowIso },
+      sh000688: { code: 'SH000688', name: '科创50', pe: 46.2, pePercentile: 0.58, pb: 4.1, pbPercentile: 0.48, dividendYield: 0.008, roe: 0.088, evaType: 'mid', updatedAt: nowIso },
+      sh000922: { code: 'CSI000922', name: '中证红利', pe: 7.4, pePercentile: 0.42, pb: 0.78, pbPercentile: 0.35, dividendYield: 0.052, roe: 0.105, evaType: 'low', updatedAt: nowIso },
+      '^HSI': { code: 'HSI', name: '恒生指数', pe: 9.2, pePercentile: 0.25, pb: 0.98, pbPercentile: 0.22, dividendYield: 0.041, roe: 0.106, evaType: 'low', updatedAt: nowIso },
+    },
+    valuationSource: 'DANJUAN',
+  }
+}
+
+// ── 主入口：并行拉取全部情绪与宽基数据 ────────────────────────────────────────
+
+async function loadAllFresh(force: boolean): Promise<GlobalMarketThermometerRaw> {
+  if (providerChain().every((p) => p === simulatedProvider)) {
+    return buildSimulatedRaw()
+  }
+
+  const [
+    vxn, vix, gvz, tnx, dxy,
+    cnnRaw,
+    ndx, gspc, sox, hsi, hstechPrimary,
+    hs300, zz500, cyb, kc50, dividend, gold,
+    valResult,
+  ] = await Promise.all([
+    fetchYahooDaily('^VXN', '纳斯达克100恐慌指数 (VXN)'),
+    fetchYahooDaily('^VIX', '标普500恐慌指数 (VIX)'),
+    fetchYahooDaily('^GVZ', '黄金波动率指数 (GVZ)'),
+    fetchYahooDaily('^TNX', '10年期美债收益率'),
+    fetchYahooDaily('DX-Y.NYB', '美元指数 (DXY)'),
+    fetchCnnFearGreed(),
+    fetchYahooDaily('^NDX', '纳斯达克100'),
+    fetchYahooDaily('^GSPC', '标普500'),
+    fetchYahooDaily('^SOX', '费城半导体'),
+    fetchYahooDaily('^HSI', '恒生指数'),
+    fetchYahooDaily('^HSTECH', '恒生科技'),
+    fetchEastmoneyDaily('sh000300', '沪深300'),
+    fetchEastmoneyDaily('sh000905', '中证500'),
+    fetchEastmoneyDaily('sz399006', '创业板指'),
+    fetchEastmoneyDaily('sh000688', '科创50'),
+    fetchEastmoneyDaily('sh000922', '中证红利'),
+    fetchEastmoneyDaily('AU9999', '黄金 Au99.99'),
+    fetchDanjuanValuations(force),
+  ])
+
+  const hstech = hstechPrimary.latest != null ? hstechPrimary : await fetchYahooDaily('3033.HK', '恒生科技')
+
+  // 若 CNN 接口暂不可达，利用 VIX + VXN + 标普500 动量构造透明降级情绪分
+  let cnn = cnnRaw
+  if (cnn.score == null && (vix.latest != null || vxn.latest != null)) {
+    const vixTemp = vix.latest != null ? Math.max(0, Math.min(100, 100 - ((vix.latest - 12) / 28) * 100)) : null
+    const vxnTemp = vxn.latest != null ? Math.max(0, Math.min(100, 100 - ((vxn.latest - 15) / 30) * 100)) : null
+    let spMomentum: number | null = null
+    if (gspc.latest != null && gspc.points.length >= 60) {
+      const slice = gspc.points.slice(-125)
+      const ma = slice.reduce((s, p) => s + p.close, 0) / slice.length
+      if (ma > 0) {
+        const dev = (gspc.latest - ma) / ma
+        spMomentum = Math.max(0, Math.min(100, ((dev + 0.15) / 0.3) * 100))
+      }
+    }
+    const parts = [vixTemp, vxnTemp, spMomentum].filter((v): v is number => v != null)
+    if (parts.length > 0) {
+      const score = Math.round((parts.reduce((s, v) => s + v, 0) / parts.length) * 10) / 10
+      const rating =
+        score < 25 ? 'extreme fear' : score < 45 ? 'fear' : score <= 55 ? 'neutral' : score <= 75 ? 'greed' : 'extreme greed'
+      cnn = {
+        ...cnnRaw,
+        score,
+        rating,
+        updatedAt: new Date().toISOString(),
+        source: 'SYNTHETIC_FALLBACK',
+      }
+    }
+  }
+
+  return {
+    fetchedAt: new Date().toISOString(),
+    simulated: false,
+    gauges: { vxn, vix, gvz, tnx, dxy },
+    cnn,
+    indices: {
+      '^NDX': ndx,
+      '^GSPC': gspc,
+      '^SOX': sox,
+      sh000300: hs300,
+      sh000905: zz500,
+      sz399006: cyb,
+      sh000688: kc50,
+      sh000922: dividend,
+      '^HSI': hsi,
+      '^HSTECH': hstech,
+      AU9999: gold,
+    },
+    valuations: valResult.map,
+    valuationSource: valResult.source,
+  }
+}
+
+export async function loadGlobalMarketThermometer(options?: { force?: boolean }): Promise<GlobalMarketThermometerRaw> {
+  const force = options?.force === true
+  if (!force && cacheState.snapshot && Date.now() - cacheState.snapshot.at < SNAPSHOT_TTL_MS) {
+    return cacheState.snapshot.value
+  }
+  if (!force && cacheState.pending) {
+    return cacheState.pending
+  }
+  const req = loadAllFresh(force)
+    .then((value) => {
+      cacheState.snapshot = { at: Date.now(), value }
+      return value
+    })
+    .finally(() => {
+      cacheState.pending = undefined
+    })
+  cacheState.pending = req
+  return req
+}

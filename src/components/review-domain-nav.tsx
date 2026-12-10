@@ -12,7 +12,7 @@ import {
   type ReviewWorkspaceContext,
 } from '@/lib/review-workspace'
 
-export type ReviewDomainView = 'month-close' | 'cyclical' | 'group-review' | 'history' | 'decisions'
+export type ReviewDomainView = 'month-close' | 'cyclical' | 'group-review' | 'history' | 'parallel' | 'behavior' | 'decisions'
 
 // 只保留模式名：二级入口本身要能一眼读完，周期与范围身份由页面内的上下文条承担，
 // 避免入口文字与页面里的范围标签（例如「成立以来」）在可访问名称上重复。
@@ -21,6 +21,8 @@ const REVIEW_DOMAIN_VIEWS: Array<{ key: ReviewDomainView; label: string }> = [
   { key: 'cyclical', label: '周期复盘' },
   { key: 'group-review', label: '分组复盘' },
   { key: 'history', label: '长期复盘' },
+  { key: 'parallel', label: '平行宇宙' },
+  { key: 'behavior', label: '行为体检' },
   { key: 'decisions', label: '决策库' },
 ]
 
@@ -67,6 +69,10 @@ function reviewDomainHref(view: ReviewDomainView, context: ReviewWorkspaceContex
       return `/review/groups${reviewQueryString(performance ?? month)}`
     case 'history':
       return `/review/history${reviewQueryString({ ...(carried.month ? { month: carried.month } : {}), ...(context.scope ? { scope: context.scope } : {}) })}`
+    case 'parallel':
+      return `/review/parallel${reviewQueryString(carried.month ? { month: carried.month } : {})}`
+    case 'behavior':
+      return `/review/behavior${reviewQueryString(carried.month ? { month: carried.month } : {})}`
     case 'decisions':
       return `/review/decisions${reviewQueryString(carried.month ? { month: carried.month } : {})}`
   }

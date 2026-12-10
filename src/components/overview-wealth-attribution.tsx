@@ -28,7 +28,6 @@ function cutoffDateFor(endDate: string, period: AttributionPeriod): string {
 }
 
 function findBasePoint(series: AttributionSeriesPoint[], cutoff: string): AttributionSeriesPoint {
-  // 选取不晚于截止日的最近快照；若账本起步晚于截止日，则回退到最早快照
   let candidate = series[0]
   for (const point of series) {
     if (point.date <= cutoff) candidate = point
@@ -57,8 +56,6 @@ export function OverviewWealthAttribution({
     const netInflow = latest.contributions - base.contributions
     const investmentGain = delta - netInflow
     const absSum = Math.abs(netInflow) + Math.abs(investmentGain)
-    const samePositive = netInflow >= 0 && investmentGain >= 0 && absSum > 0
-    const sameNegative = netInflow <= 0 && investmentGain <= 0 && absSum > 0
     const inflowShare = absSum > 0 ? Math.abs(netInflow) / absSum : 0
     const gainShare = absSum > 0 ? Math.abs(investmentGain) / absSum : 0
     return {
@@ -70,8 +67,6 @@ export function OverviewWealthAttribution({
       deltaPct,
       netInflow,
       investmentGain,
-      samePositive,
-      sameNegative,
       inflowShare,
       gainShare,
       absSum,
@@ -81,26 +76,28 @@ export function OverviewWealthAttribution({
   if (!model) return null
 
   const periodLabel = PERIODS.find((p) => p.key === period)?.label ?? ''
-  const splitCaption = model.samePositive
-    ? `净投入占 ${fmtPct(model.inflowShare)} · 投资与估值占 ${fmtPct(model.gainShare)}`
-    : model.sameNegative
-      ? `净流出与估值回撤同向影响`
-      : model.netInflow > 0 && model.investmentGain < 0
-        ? `净投入正在对冲同期估值回撤`
-        : model.investmentGain > 0 && model.netInflow < 0
-          ? `投资收益正在弥补同期净流出`
-          : '区间内无显著资金与估值变化'
 
   return (
-    <section className="overview-compact-panel overview-attribution-strip" aria-labelledby="overview-attribution-title">
-      <div className="overview-attribution-head">
-        <div className="overview-attribution-title-row">
-          <h2 id="overview-attribution-title">周期财富变化归因</h2>
-          <span className={cx('clo-tag num', model.delta >= 0 ? 'is-up' : 'is-down')} data-tone={model.delta >= 0 ? 'up' : 'down'}>
-            {periodLabel}净变动 {fmtCNY(model.delta, { sign: true })}
+    <div className="overview-attribution-ribbon" aria-label="周期财富变化归因">
+      <div className="overview-attribution-inline">
+        <div className="overview-attribution-summary">
+          <span className="overview-attribution-kicker">{periodLabel}净资产变动</span>
+          <strong className={cx('num', model.delta >= 0 ? 'text-up' : 'text-down')}>
+            {fmtCNY(model.delta, { sign: true })}
             {model.deltaPct != null ? ` (${fmtPct(model.deltaPct, { sign: true })})` : ''}
-          </span>
+          </strong>
         </div>
+
+        <div className="overview-attribution-flow num" title={`起止日期：${fmtDate(model.startDate)} 至 ${fmtDate(model.endDate)}`}>
+          <span><small>期初</small> {fmtCNY(model.startNetWorth)}</span>
+          <i>+</i>
+          <span><small>净投入</small> <b className="text-info">{fmtCNY(model.netInflow, { sign: true })}</b></span>
+          <i>+</i>
+          <span><small>投资收益</small> <b className={model.investmentGain >= 0 ? 'text-up' : 'text-down'}>{fmtCNY(model.investmentGain, { sign: true })}</b></span>
+          <i>=</i>
+          <span><small>当前</small> <b>{fmtCNY(model.endNetWorth)}</b></span>
+        </div>
+
         <div className="overview-curve-tabs" role="group" aria-label="财富归因周期">
           {PERIODS.map((item) => (
             <button
@@ -115,40 +112,12 @@ export function OverviewWealthAttribution({
         </div>
       </div>
 
-      <div className="overview-attribution-equation">
-        <div className="overview-attr-box">
-          <span>期初净资产（{fmtDate(model.startDate)}）</span>
-          <strong className="num">{fmtCNY(model.startNetWorth)}</strong>
-        </div>
-        <i aria-hidden="true">+</i>
-        <div className="overview-attr-box is-inflow">
-          <span>同期净投入（攒出来的钱）</span>
-          <strong className="num">{fmtCNY(model.netInflow, { sign: true })}</strong>
-        </div>
-        <i aria-hidden="true">+</i>
-        <div className={cx('overview-attr-box', model.investmentGain >= 0 ? 'is-gain-up' : 'is-gain-down')}>
-          <span>投资与估值变动（赚出来的钱）</span>
-          <strong className={cx('num', model.investmentGain >= 0 ? 'text-up' : 'text-down')}>
-            {fmtCNY(model.investmentGain, { sign: true })}
-          </strong>
-        </div>
-        <i aria-hidden="true">=</i>
-        <div className="overview-attr-box is-end">
-          <span>当前净资产（{fmtDate(model.endDate)}）</span>
-          <strong className="num">{fmtCNY(model.endNetWorth)}</strong>
-        </div>
-      </div>
-
       {model.absSum > 0 && (
-        <div className="overview-attribution-bar-row">
-          <span>增长动力拆分</span>
-          <div className="overview-attribution-bar" aria-hidden="true">
-            <i className="is-inflow" style={{ width: `${Math.round(model.inflowShare * 100)}%` }} />
-            <i className={model.investmentGain >= 0 ? 'is-up' : 'is-down'} style={{ width: `${Math.round(model.gainShare * 100)}%` }} />
-          </div>
-          <span className="num overview-attribution-caption">{splitCaption}</span>
+        <div className="overview-attribution-edge-bar" aria-hidden="true">
+          <i className="is-inflow" style={{ width: `${Math.round(model.inflowShare * 100)}%` }} />
+          <i className={model.investmentGain >= 0 ? 'is-up' : 'is-down'} style={{ width: `${Math.round(model.gainShare * 100)}%` }} />
         </div>
       )}
-    </section>
+    </div>
   )
 }

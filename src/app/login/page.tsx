@@ -2,12 +2,12 @@
 
 // 登录页：POST /api/auth/login，成功设置会话后进入应用
 import { useState, type FormEvent } from 'react'
-import Link from 'next/link'
-import { inputCls, btnCls } from '@/components/fields'
+import { AuthModeTabs } from '@/components/auth-mode-tabs'
 
 export default function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
 
@@ -36,47 +36,84 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="mx-auto flex min-h-[55vh] w-full max-w-sm flex-col justify-center gap-7">
-      <div>
-        <h1 className="mt-3 text-3xl font-medium tracking-tight text-ink">登录</h1>
-        <p className="mt-2 text-sm text-ink-faint">使用家庭账号登录，数据按家庭隔离</p>
+    <div className="auth-card-body">
+      <AuthModeTabs active="login" />
+
+      <div className="auth-heading">
+        <h1 className="auth-title">登录</h1>
       </div>
-      <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[13px] text-ink-dim">邮箱</span>
+
+      <form onSubmit={submit} className="auth-form" noValidate>
+        <div className="auth-field-group">
+          <label htmlFor="login-email" className="auth-label">邮箱</label>
           <input
+            id="login-email"
             type="email"
             required
             autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className={inputCls}
+            className="auth-input"
             placeholder="you@example.com"
           />
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[13px] text-ink-dim">密码</span>
-          <input
-            type="password"
-            required
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className={inputCls}
-          />
-        </label>
-        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-        <button type="submit" disabled={pending} className={btnCls}>
-          {pending ? '登录中…' : '登录'}
-        </button>
+        </div>
+
+        <div className="auth-field-group">
+          <label htmlFor="login-password" className="auth-label">密码</label>
+          <div className="auth-password-wrap">
+            <input
+              id="login-password"
+              type={showPassword ? 'text' : 'password'}
+              required
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="auth-input auth-input-password"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              className="auth-password-toggle"
+              aria-pressed={showPassword}
+              title={showPassword ? '隐藏明文' : '显示明文'}
+            >
+              {showPassword ? '隐藏' : '显示'}
+            </button>
+          </div>
+        </div>
+
+        {error && (
+          <div role="alert" className="auth-alert">
+            <span className="auth-alert-dot" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="auth-actions">
+          <button type="submit" disabled={pending} className="auth-submit">
+            {pending ? '登录中…' : '登录'}
+          </button>
+        </div>
       </form>
-      <p className="text-sm text-ink-faint">
-        没有账号？<Link href="/register" className="text-accent hover:underline">注册</Link>
-      </p>
-      <p className="text-xs leading-relaxed text-ink-faint">
-        首次使用请先运行 <code className="rounded bg-panel2 px-1.5 py-0.5">npm run db:init</code> 创建 Owner 账号，
-        或对已有数据运行 <code className="rounded bg-panel2 px-1.5 py-0.5">npm run auth:set-password</code> 设置密码。
-      </p>
+
+      <details className="auth-cli">
+        <summary className="auth-cli-summary">
+          <span>首次部署或重置密码</span>
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+            <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </summary>
+        <div className="auth-cli-list">
+          <div className="auth-cli-row">
+            <span>创建初始账号</span>
+            <code className="auth-cli-code">npm run db:init</code>
+          </div>
+          <div className="auth-cli-row">
+            <span>重置已有密码</span>
+            <code className="auth-cli-code">npm run auth:set-password</code>
+          </div>
+        </div>
+      </details>
     </div>
   )
 }

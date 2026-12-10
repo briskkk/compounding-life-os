@@ -1,0 +1,508 @@
+/* 市场温度计独立工作台样式（严格沿用 Obsidian Instrument / Compound Life 语义变量） */
+
+.thermo-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.thermo-header-bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.thermo-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.thermo-updated-at {
+  color: var(--color-ink-faint);
+  font-size: var(--font-size-micro);
+}
+
+.thermo-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel);
+  color: var(--color-ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 140ms var(--inst-ease), background-color 140ms var(--inst-ease);
+}
+
+.thermo-refresh-btn:hover:not(:disabled) {
+  border-color: var(--inst-line-strong);
+  background: var(--color-panel2);
+}
+
+.thermo-refresh-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* 极端恐慌 / 过热警示横幅 */
+.thermo-alert-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--color-info) 40%, var(--color-line));
+  background: color-mix(in srgb, var(--color-info) 8%, var(--color-panel));
+  flex-wrap: wrap;
+}
+
+.thermo-alert-banner.is-overheated {
+  border-color: color-mix(in srgb, var(--color-up) 40%, var(--color-line));
+  background: color-mix(in srgb, var(--color-up) 8%, var(--color-panel));
+}
+
+.thermo-alert-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.thermo-alert-copy strong {
+  font-size: 13.5px;
+  color: var(--color-ink);
+}
+
+.thermo-alert-copy span {
+  font-size: 12.5px;
+  color: var(--color-ink-dim);
+}
+
+/* 第 1 层：全球 4 大恐慌/情绪仪表盘卡片 */
+.thermo-gauges-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.thermo-gauge-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  background: var(--color-panel);
+}
+
+.thermo-gauge-card.is-extreme-fear {
+  border-color: color-mix(in srgb, var(--color-info) 52%, var(--color-line));
+  background: color-mix(in srgb, var(--color-info) 4%, var(--color-panel));
+}
+
+.thermo-gauge-card.is-extreme-greed {
+  border-color: color-mix(in srgb, var(--color-up) 46%, var(--color-line));
+  background: color-mix(in srgb, var(--color-up) 4%, var(--color-panel));
+}
+
+.thermo-gauge-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.thermo-gauge-head h2 {
+  font-size: 13.5px;
+  margin: 0;
+}
+
+.thermo-gauge-head small {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-ink-faint);
+  font-size: 11.5px;
+}
+
+.thermo-dial-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.thermo-dial-svg {
+  width: 156px;
+  height: 88px;
+  overflow: visible;
+}
+
+.thermo-dial-value {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--color-ink);
+}
+
+.thermo-dial-sub {
+  font-size: 12px;
+  color: var(--color-ink-dim);
+}
+
+.thermo-gauge-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-line);
+  font-size: 11.5px;
+}
+
+.thermo-gauge-stats div {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  color: var(--color-ink-dim);
+}
+
+.thermo-gauge-stats b {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.thermo-gauge-hint {
+  color: var(--color-ink-faint);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.thermo-cnn-toggle {
+  margin-top: 4px;
+  padding: 5px 8px;
+  border: 1px dashed var(--color-line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-ink-dim);
+  font-size: 11.5px;
+  cursor: pointer;
+  text-align: center;
+}
+
+.thermo-cnn-toggle:hover {
+  border-color: var(--inst-line-strong);
+  color: var(--color-ink);
+}
+
+/* CNN 7 维子指标抽屉 */
+.thermo-cnn-subgrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.thermo-cnn-subcard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel2);
+}
+
+.thermo-cnn-subcard span {
+  font-size: 12px;
+  color: var(--color-ink-dim);
+}
+
+.thermo-cnn-subcard-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.thermo-cnn-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--color-line);
+  overflow: hidden;
+}
+
+.thermo-cnn-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+/* 市场温度 × 持仓对照矩阵 */
+.thermo-matrix-holdings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.thermo-holding-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel2);
+  color: var(--color-ink-dim);
+  font-size: 11.5px;
+  text-decoration: none;
+}
+
+.thermo-holding-chip:hover {
+  border-color: var(--inst-accent-line);
+  color: var(--color-ink);
+}
+
+/* 宽基红绿灯 */
+.thermo-light-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.thermo-light-dot::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-ink-faint);
+}
+
+.thermo-light-dot.is-green::before { background: #16a34a; }
+.thermo-light-dot.is-yellow::before { background: #d97706; }
+.thermo-light-dot.is-red::before { background: #dc2626; }
+
+/* Phase 2 双栏：现金弹药试算器 × 自定义纪律规则 */
+.thermo-tools-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 14px;
+}
+
+.thermo-sim-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.thermo-sim-input {
+  width: 150px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-size: 13px;
+}
+
+.thermo-preset-pill {
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel2);
+  color: var(--color-ink-dim);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.thermo-preset-pill:hover {
+  border-color: var(--inst-line-strong);
+  color: var(--color-ink);
+}
+
+.thermo-sim-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.thermo-sim-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 11px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel2);
+}
+
+.thermo-sim-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.thermo-sim-row small {
+  color: var(--color-ink-faint);
+  font-size: 11.5px;
+}
+
+.thermo-sim-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-line);
+  font-size: 12px;
+  color: var(--color-ink-dim);
+  flex-wrap: wrap;
+}
+
+/* 自定义纪律表格 */
+.thermo-rules-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.thermo-rules-table th,
+.thermo-rules-table td {
+  padding: 7px 6px;
+  border-bottom: 1px solid var(--color-line);
+  text-align: left;
+}
+
+.thermo-rules-table th {
+  color: var(--color-ink-faint);
+  font-weight: 500;
+  font-size: 11.5px;
+}
+
+.thermo-rule-num {
+  width: 62px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-size: 12px;
+  text-align: right;
+}
+
+.thermo-rules-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.thermo-save-btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--inst-accent-line);
+  border-radius: var(--radius-sm);
+  background: var(--inst-accent-soft);
+  color: var(--color-ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.thermo-save-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+}
+
+.thermo-save-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* 1 年历史走势图 */
+.thermo-chart-wrap {
+  width: 100%;
+  height: 270px;
+}
+
+.thermo-chart-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--color-ink-faint);
+}
+
+.thermo-chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.thermo-chart-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+/* 快捷记一笔链接 */
+.thermo-action-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  color: var(--color-ink-dim);
+  font-size: 11.5px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.thermo-action-link:hover {
+  border-color: var(--inst-accent-line);
+  color: var(--color-ink);
+}
+
+@media (max-width: 1280px) {
+  .thermo-gauges-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .thermo-cnn-subgrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1080px) {
+  .thermo-tools-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .thermo-gauges-grid,
+  .thermo-cnn-subgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

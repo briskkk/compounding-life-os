@@ -27,10 +27,14 @@ const PAGE_NAMES: [string, string][] = [
   ['/positions/returns', '收益历史'],
   ['/positions', '持仓'],
   ['/watch', '看盘'],
+  ['/thermometer', '市场温度'],
   ['/review/groups', '分组复盘'],
   ['/review/history', '长期复盘'],
+  ['/review/parallel', '平行宇宙'],
+  ['/review/behavior', '行为体检'],
   ['/review/decisions', '交易决策'],
   ['/review', '复盘'],
+  ['/goals/stress', '压力实验室'],
   ['/goals', '目标'],
   ['/accounts', '账户'],
   ['/health/market', '行情质量'],
@@ -59,7 +63,11 @@ export function BreadcrumbEntity({ name }: { name: string }) {
 }
 
 const WORKFLOW_LINKS: Array<{ href: string; label: string; icon: TerminalIconName; aliases: string }> = [
-  { href: '/goals', label: '目标测算', icon: 'target', aliases: '目标 复利 FIRE 财务自由 退休' },
+  { href: '/thermometer', label: '市场温度计', icon: 'thermometer', aliases: '温度计 恐慌指数 纳斯达克 VXN VIX CNN 恐贪 红绿灯 现金弹药 抄底' },
+  { href: '/goals', label: '目标与复利飞轮', icon: 'target', aliases: '目标 复利 飞轮 里程碑 FIRE 财务自由 退休' },
+  { href: '/goals/stress', label: '黑天鹅压力实验室', icon: 'shield', aliases: '压力测试 危机 熊市 回撤 安全垫 黑天鹅' },
+  { href: '/review/parallel', label: '平行宇宙回测', icon: 'review', aliases: '平行宇宙 基准对比 择时 Alpha 回测' },
+  { href: '/review/behavior', label: '投资行为体检', icon: 'activity', aliases: '行为体检 卖飞 逃顶 买入温度 持有期胜率' },
   { href: '/investment-plans', label: '定投核对', icon: 'repeat', aliases: '定投 计划执行 定投计划' },
   { href: '/month-close', label: '月结中心', icon: 'review', aliases: '月结 结账 月度复盘' },
   { href: '/fund-confirmations', label: '基金确认', icon: 'ledger', aliases: '份额确认 净值确认 确认基金 待确认' },
@@ -266,12 +274,26 @@ export function AppShell({
   if (!authenticated) {
     return (
       <div className="auth-frame">
-        <header className="auth-brand">
-          <BrandMark size={30} />
-          <div><strong>{brandName}</strong><small>个人投资与财富工作台</small></div>
-          <ThemeToggle initialTheme={initialTheme} />
-        </header>
-        <main id="main-content" className="auth-main">{children}</main>
+        <section className="auth-stage" aria-hidden="true">
+          <img className="auth-stage-photo is-light" src="/images/auth-arch-light.jpg" alt="" />
+          <img className="auth-stage-photo is-dark" src="/images/auth-arch-dark.jpg" alt="" />
+          <div className="auth-stage-scrim" />
+          <div className="auth-stage-brand">
+            <BrandMark size={30} />
+            <strong>{brandName}</strong>
+          </div>
+        </section>
+        <section className="auth-panel">
+          <header className="auth-panel-top">
+            <div className="auth-mobile-brand">
+              <BrandMark size={28} />
+              <strong>{brandName}</strong>
+            </div>
+            <ThemeToggle initialTheme={initialTheme} />
+          </header>
+          <main id="main-content" className="auth-main">{children}</main>
+          <div className="auth-panel-spacer" aria-hidden="true" />
+        </section>
       </div>
     )
   }
@@ -290,7 +312,7 @@ export function AppShell({
       <aside className="terminal-sidebar" id="terminal-sidebar" ref={sidebar}>
         <div className="terminal-brand">
           <BrandMark size={30} />
-          <div className="terminal-brand-copy"><strong>{brandName}</strong><small>{familyName ?? '家庭空间'}</small></div>
+          <div className="terminal-brand-copy"><strong>{brandName}</strong></div>
           <button type="button" className="terminal-icon-button terminal-collapse" onClick={toggleCollapsed} aria-label={collapsed ? '展开侧栏' : '收起侧栏'} title={collapsed ? '展开侧栏' : '收起侧栏'}>
             <TerminalIcon name="panel" />
           </button>

@@ -1,15 +1,23 @@
 import { getSession } from '@/lib/session'
-import { loadEngineState, loadGoals, loadSavingsOverview, type GoalView } from '@/lib/queries'
+import { loadEngineState, loadGoals, loadHouseholdWealthSeries, loadSavingsOverview, type GoalView } from '@/lib/queries'
 import { Empty, ReadOnlyNotice, SetupScreen, Tag } from '@/components/ui'
 import { ProjectionChart, SavingsRateChart, type ProjectionDatum } from '@/components/charts'
 import { GoalForm } from '@/components/goal-form'
 import { GoalEditDialog } from '@/components/goal-edit-dialog'
 import { GoalScenarioLab } from '@/components/goal-scenario-lab'
+import { GoalDomainNav } from '@/components/goal-domain-nav'
+import { GoalFlywheel } from '@/components/goal-flywheel'
 import { SavingsCheckIn } from '@/components/savings-check-in'
 import { fmtCNY, fmtDate, fmtMonth, fmtPct } from '@/lib/format'
 import { FIRE_SIMS_DEFAULT } from '@/lib/engine/projection'
 import { HashOpenDetails } from '@/components/hash-open-details'
 import { summarizeValuationDate } from '@/lib/engine/watch-market'
+import {
+  computeCompoundingCurve,
+  computeFreedomLevels,
+  computeLedgerPace,
+  computeWealthMilestones,
+} from '@/lib/engine/compounding-flywheel'
 
 export const dynamic = 'force-dynamic'
 
@@ -58,9 +66,19 @@ export default async function GoalsPage() {
   ])
   const savingsEvidenceReady = savings.recordedMonths >= 3
   const sustainable = savingsEvidenceReady ? Math.max(0, savings.sustainableMonthlySavings) : 0
-  const goals = await loadGoals(ctx, state, {
-    sustainableMonthlySavings: savingsEvidenceReady ? sustainable : undefined,
-  })
+  const [goals, wealthSeries] = await Promise.all([
+    loadGoals(ctx, state, {
+      sustainableMonthlySavings: savingsEvidenceReady ? sustainable : undefined,
+    }),
+    loadHouseholdWealthSeries(ctx, state),
+  ])
+  const ledgerSnapshots = wealthSeries.map((p) => ({
+    date: p.date,
+    netWorth: p.netWorth,
+    contributions: p.contributions,
+  }))
+  const ledgerPace = computeLedgerPace(ledgerSnapshots)
+  const milestones = computeWealthMilestones(ledgerSnapshots)
   const primary = goals[0] ?? null
   const now = new Date()
   const readOnly = ctx.role === 'VIEWER'
@@ -77,7 +95,9 @@ export default async function GoalsPage() {
   const excluded = state.valued.filter((position) => Math.abs(position.value) > 0.005 && Math.abs(position.investable) <= 0.005)
   const excludedValue = excluded.reduce((sum, position) => sum + position.value, 0)
   const savingsEvidence = savings.recordedMonths < 3
-    ? { label: '证据不足', tone: 'amber' as const, detail: `${savings.recordedMonths} 个月记录，至少需要 3 个月` }
+    ? ledgerPace.monthsCovered >= 3
+      ? { label: '账本实投参考', tone: 'info' as const, detail: `近 ${ledgerPace.monthsCovered} 月账本净投入均值 ${fmtCNY(ledgerPace.monthlyAverage)} / 月` }
+      : { label: '证据不足', tone: 'amber' as const, detail: `${savings.recordedMonths} 个月记录，至少需要 3 个月` }
     : savings.recordedMonths < 6
       ? { label: '初步参考', tone: 'info' as const, detail: `${savings.recordedMonths} 个月记录` }
       : { label: '证据较充分', tone: 'down' as const, detail: `${savings.recordedMonths} 个月记录` }
@@ -118,6 +138,8 @@ export default async function GoalsPage() {
         {!primary && <Tag tone="amber">尚未保存目标</Tag>}
       </header>
 
+      <GoalDomainNav active="goals" />
+
       {readOnly && <ReadOnlyNotice what="可以查看目标测算、情景假设与高级压力测试，但不能新建、修改或保存目标" />}
 
       {primary && finalPoint ? (
@@ -145,6 +167,28 @@ export default async function GoalsPage() {
             <p className="goal-summary-caption">当前资本相当于今日目标的 {fmtPct(primary.projection.fundedRatio)}</p>
             {primary.capitalScopeAdjusted && <p className="goal-scope-warning">退休目标已改用家庭净资产；保存后可同步修正口径。</p>}
           </section>
+
+          {/* 复利飞轮：账本真实投入节奏、本金 vs 复利拐点、5 级自由台阶与历史里程碑 */}
+          <GoalFlywheel
+            ledgerPace={ledgerPace}
+            plannedMonthly={primary.monthlyContribution}
+            trajectory={computeCompoundingCurve({
+              currentCapital: primary.current,
+              monthlyContribution: primary.monthlyContribution,
+              annualReturn: primary.expectedReturn,
+              horizonYears: Math.max(8, Math.min(20, Math.ceil(primary.monthsLeft / 12))),
+              startYear: now.getFullYear(),
+            })}
+            levels={computeFreedomLevels({
+              currentCapital: primary.current,
+              targetAmount: primary.targetAmount,
+              annualSpend: primary.annualSpend,
+              monthlyContribution: primary.monthlyContribution,
+              annualReturn: primary.expectedReturn,
+              startYear: now.getFullYear(),
+            })}
+            milestones={milestones}
+          />
 
           {/* 决策流：先给结论，再让用户就地调整投入看时间怎么变；试算不写库。 */}
           <GoalScenarioLab

@@ -4,6 +4,7 @@ import { type NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { getSession } from '@/lib/session'
 import { DEFAULT_RANGE_VALUES, parsePreferences, type UserPreferences } from '@/lib/preferences'
+import { normalizeDisciplineRules } from '@/lib/engine/market-thermometer'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -29,7 +30,11 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ ok: false, error: '默认收益区间无效' }, { status: 400 })
   }
   const user = await prisma.user.findUnique({ where: { id: ctx.userId }, select: { preferences: true } })
-  const merged: UserPreferences = { ...parsePreferences(user?.preferences ?? null), ...body }
+  const nextBody: Partial<UserPreferences> = { ...body }
+  if (body.thermometerRules !== undefined) {
+    nextBody.thermometerRules = normalizeDisciplineRules(body.thermometerRules)
+  }
+  const merged: UserPreferences = { ...parsePreferences(user?.preferences ?? null), ...nextBody }
   await prisma.user.update({ where: { id: ctx.userId }, data: { preferences: JSON.stringify(merged) } })
   return NextResponse.json({ ok: true, preferences: merged })
 }

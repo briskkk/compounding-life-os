@@ -445,8 +445,8 @@ test('导航：⌘K 支持 ↑↓/Enter，面包屑可点击并显示实体名',
   // 侧栏：主导航按家庭任务收敛，低频治理入口由命令面板承载
   await expect(page.getByRole('region', { name: '家庭工作台' })).toBeVisible()
   await page.goto('/transactions/imports')
-  await expect(page.getByRole('navigation', { name: '主导航' }).locator('a[aria-current="page"]')).toHaveCount(1)
-  await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '记录' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: '主导航' }).locator('.terminal-nav-item[aria-current="page"]')).toHaveCount(1)
+  await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '记录', exact: true })).toHaveAttribute('aria-current', 'page')
 })
 
 test('目标测算：作为一级任务保留，并可从命令面板进入', async ({ page }) => {
