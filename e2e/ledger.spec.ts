@@ -29,12 +29,18 @@ test('资产流水录入：日期提示存在时首行输入框仍对齐', async
           form.locator('.tx-form-account > select'),
           form.getByRole('combobox', { name: '资产' }).locator('..'),
         ]
-        const boxes = await Promise.all(controls.map((control) => control.boundingBox()))
-        expect(boxes.every((box) => box != null)).toBe(true)
-        const tops = boxes.map((box) => box!.y)
-        const bottoms = boxes.map((box) => box!.y + box!.height)
-        expect(Math.max(...tops) - Math.min(...tops), `${symbol} ${theme} @${width} 顶部对齐`).toBeLessThanOrEqual(1)
-        expect(Math.max(...bottoms) - Math.min(...bottoms), `${symbol} ${theme} @${width} 底部对齐`).toBeLessThanOrEqual(1)
+        await expect.poll(async () => {
+          const boxes = await Promise.all(controls.map((control) => control.boundingBox()))
+          if (boxes.some((box) => box == null)) return Number.POSITIVE_INFINITY
+          const tops = boxes.map((box) => box!.y)
+          return Math.max(...tops) - Math.min(...tops)
+        }, { message: `${symbol} ${theme} @${width} 顶部对齐` }).toBeLessThanOrEqual(1)
+        await expect.poll(async () => {
+          const boxes = await Promise.all(controls.map((control) => control.boundingBox()))
+          if (boxes.some((box) => box == null)) return Number.POSITIVE_INFINITY
+          const bottoms = boxes.map((box) => box!.y + box!.height)
+          return Math.max(...bottoms) - Math.min(...bottoms)
+        }, { message: `${symbol} ${theme} @${width} 底部对齐` }).toBeLessThanOrEqual(1)
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1)
       }
       await page.setViewportSize({ width: 1440, height: 900 })
