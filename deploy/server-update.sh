@@ -56,8 +56,8 @@ git reset --hard "origin/$BRANCH"
 log "    已对齐到 $(git rev-parse --short HEAD)"
 
 # ---------- 3. 重建并启动容器 ----------
-log "==> 重新构建并启动 (docker compose up -d --build, 约 3-8 分钟)"
-docker compose up -d --build
+log "==> 重新构建并启动 (docker compose -f deploy/docker-compose.yml up -d --build, 约 3-8 分钟)"
+docker compose -f deploy/docker-compose.yml up -d --build
 
 # 等待容器可 exec (构建+入口脚本期间)
 for i in $(seq 1 30); do
@@ -102,7 +102,7 @@ if ! flock -n 9; then
   echo "[$(date)] 已有行情任务运行中，跳过 $REFRESH_SLOT"
   exit 0
 fi
-docker compose exec -T -e REFRESH_SLOT="$REFRESH_SLOT" app npx tsx scripts/refresh-prices-local.ts
+docker compose -f deploy/docker-compose.yml exec -T -e REFRESH_SLOT="$REFRESH_SLOT" app npx tsx scripts/ops/refresh-prices-local.ts
 EOF
   chmod +x "$PROJECT_DIR/deploy/server-refresh.sh"
 

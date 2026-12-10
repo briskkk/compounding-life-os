@@ -1,0 +1,24 @@
+# 便捷启动：从仓库根目录运行 docker compose -f deploy/docker-compose.yml up -d --build
+# 显式固定项目名，确保数据卷（family-wealth-os_fwos-data）与容器名（family-wealth-os-app-1）保持不变
+name: family-wealth-os
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      # 行情源优先级链（可用 simulated 覆盖回模拟源）
+      MARKET_PROVIDER: ${MARKET_PROVIDER:-tencent,sge-daily,eastmoney-kline,eastmoney-fund,sina}
+      # 域名已备案并启用 HTTPS(certbot)：登录会话 cookie 的 Secure 属性自动为 true，
+      # 故不再设置 DISABLE_SECURE_COOKIE（之前纯 HTTP 下为兼容而临时关闭）。
+    volumes:
+      - fwos-data:/app/prisma
+      - fwos-product-information:/app/.cache/product-information
+    restart: unless-stopped
+
+volumes:
+  fwos-data:
+  fwos-product-information:

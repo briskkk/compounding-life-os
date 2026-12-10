@@ -5,7 +5,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const CSS_FILES = ['src/app/globals.css', 'src/app/decisions.css', 'src/app/themes.css', 'src/app/compound-workspace.css', 'src/app/obsidian-instrument.css', 'src/app/mobile-workspace.css']
+const CSS_FILES = ['src/styles/globals.css', 'src/styles/decisions.css', 'src/styles/themes.css', 'src/styles/compound-workspace.css', 'src/styles/obsidian-instrument.css', 'src/styles/mobile-workspace.css']
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
@@ -91,7 +91,7 @@ describe('设计 token：字号下限', () => {
   })
 
   it('最小一级字号有 token 且被使用', () => {
-    const theme = readFileSync('src/app/globals.css', 'utf8')
+    const theme = readFileSync('src/styles/globals.css', 'utf8')
     expect(theme).toContain('--font-size-micro: 12px')
     expect(theme.match(/var\(--font-size-micro\)/g)?.length ?? 0).toBeGreaterThan(20)
   })
@@ -102,10 +102,10 @@ describe('展示格式：金额走统一格式化', () => {
   // 因此 toLocaleString 允许出现在下列文件；新增文件即失败，需要先确认它不是金额展示。
   const LOCALE_ALLOWED = new Set([
     'src/app/layout.tsx',
-    'src/components/charts.tsx',
-    'src/components/fund-confirmation-card.tsx',
-    'src/components/goal-scenario-lab.tsx',
-    'src/components/savings-check-in.tsx',
+    'src/components/ui/charts.tsx',
+    'src/components/transactions/fund-confirmation-card.tsx',
+    'src/components/goals/goal-scenario-lab.tsx',
+    'src/components/goals/savings-check-in.tsx',
   ])
 
   it('界面代码里不出现裸 ¥ 拼接（金额必须走 fmtCNY）', () => {

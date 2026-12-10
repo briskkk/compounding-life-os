@@ -137,6 +137,6 @@ Family Wealth OS 的移动端客户端,独立新建项目(不在本仓库开发)
 
 ## 10. 参考资料
 
-- 认证与移动端方案:`context/PLAN_AUTH_MOBILE.md`
+- 认证与移动端方案（历史归档）:`docs/archive/PLAN_AUTH_MOBILE.md`
 - 需求基线第 8/9 条:`context/PRODUCT_REQUIREMENTS.md`
 - 引擎与口径:与网页共用 `src/lib/engine/*`,APP 不重算

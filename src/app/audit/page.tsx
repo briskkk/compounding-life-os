@@ -4,10 +4,10 @@ import { getSession } from '@/lib/session'
 import { prisma } from '@/lib/db'
 import { scopedDb } from '@/lib/scoped'
 import { verifyChain } from '@/lib/audit'
-import { Empty, PageHeader, Panel, SetupScreen, Tag } from '@/components/ui'
+import { Empty, PageHeader, Panel, SetupScreen, Tag } from '@/components/ui/ui'
 import { fmtDateTime } from '@/lib/format'
-import { TableScroll } from '@/components/table-scroll'
-import { GovernanceNav } from '@/components/governance-nav'
+import { TableScroll } from '@/components/ui/table-scroll'
+import { GovernanceNav } from '@/components/layout/governance-nav'
 
 export const dynamic = 'force-dynamic'
 

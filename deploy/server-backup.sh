@@ -11,7 +11,7 @@ docker exec \
   -e BACKUP_DATABASE_PATH=/app/prisma/dev.db \
   -e BACKUP_DIR="$CONTAINER_BACKUP_DIR" \
   -e BACKUP_KEEP=1 \
-  "$APP_CONTAINER" npx tsx scripts/backup.ts
+  "$APP_CONTAINER" npx tsx scripts/ops/backup.ts
 
 container_file="$(docker exec "$APP_CONTAINER" sh -c "find '$CONTAINER_BACKUP_DIR' -maxdepth 1 -name 'fwos-*.db' -type f | head -n 1")"
 if [ -z "$container_file" ]; then

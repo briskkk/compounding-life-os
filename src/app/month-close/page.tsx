@@ -1,6 +1,6 @@
 import Link from 'next/link'
-import { ReviewDomainNav } from '@/components/review-domain-nav'
-import { PageHeader, SetupScreen } from '@/components/ui'
+import { ReviewDomainNav } from '@/components/layout/review-domain-nav'
+import { PageHeader, SetupScreen } from '@/components/ui/ui'
 import { prisma } from '@/lib/db'
 import { buildInvestmentPlanMonth } from '@/lib/engine/investment-plan'
 import { buildMonthClose, type MonthCloseStep, type MonthCloseStepStatus } from '@/lib/engine/month-close'

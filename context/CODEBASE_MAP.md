@@ -1,7 +1,7 @@
 ---
 status: canonical
 owner: project-maintainers
-last_verified: 2026-11-30
+last_verified: 2026-12-10
 ---
 
 # 代码地图
@@ -30,16 +30,16 @@ last_verified: 2026-11-30
 
 全局前端壳层：
 
-- `src/components/app-shell.tsx`：认证后桌面工作区、可收起/移动抽屉侧栏、顶栏上下文、主题/家庭/行情入口与 `⌘/Ctrl + K` 页面及二级工作流搜索；支持操作词别名、弹窗焦点约束与关闭后焦点归还。
-- `src/components/nav.tsx`：六项家庭任务一级导航；低频治理通过数据状态、上下文与搜索到达，活动页使用 `aria-current` 标记。
-- `src/components/governance-nav.tsx`、`src/app/governance-workspace.css`：数据健康、行情质量、账户对账、审计之间的二级导航、异常提示与窄屏布局。
-- `src/components/holding-filter-bar.tsx`、`src/lib/engine/watch-filter.ts`：看盘实时估值表的搜索 / 大类 / 未计入筛选条与筛选取值解析（解析必须是纯模块，`'use client'` 导出无法被服务端组件调用）。
-- `src/components/sort-header.tsx`、`src/components/position-sort-header.tsx`、`src/lib/engine/holding-sort.ts`：看盘与持仓共用的列头排序控件；排序键、升降序切换、`aria-sort` 与无障碍文案的唯一来源都在引擎里（持仓页按 URL 服务端排序，看盘页客户端排序）。
-- `src/components/position-table-scroll.tsx`：持仓宽表的溢出检测、左右按钮和固定资产列，复用 `table-scroll.tsx` 并与 `valuation-toggle.tsx` 共用工具栏；金额、排序与表格行仍由服务端装配。
-- `src/components/mobile-position-list.tsx`、`src/app/mobile-workspace.css`：640px 以下持仓同源列表、看盘实时列表及分组表重排、手机常用导航与收益周期/日历适配；核心金额完整，日格约数保留精确详情，正式手机验收范围见 ADR-051。
+- `src/components/layout/app-shell.tsx`：认证后桌面工作区、可收起/移动抽屉侧栏、顶栏上下文、主题/家庭/行情入口与 `⌘/Ctrl + K` 页面及二级工作流搜索；支持操作词别名、弹窗焦点约束与关闭后焦点归还。
+- `src/components/layout/nav.tsx`：六项家庭任务一级导航；低频治理通过数据状态、上下文与搜索到达，活动页使用 `aria-current` 标记。
+- `src/components/layout/governance-nav.tsx`、`src/styles/governance-workspace.css`：数据健康、行情质量、账户对账、审计之间的二级导航、异常提示与窄屏布局。
+- `src/components/watch/holding-filter-bar.tsx`、`src/lib/engine/watch-filter.ts`：看盘实时估值表的搜索 / 大类 / 未计入筛选条与筛选取值解析（解析必须是纯模块，`'use client'` 导出无法被服务端组件调用）。
+- `src/components/ui/sort-header.tsx`、`src/components/positions/position-sort-header.tsx`、`src/lib/engine/holding-sort.ts`：看盘与持仓共用的列头排序控件；排序键、升降序切换、`aria-sort` 与无障碍文案的唯一来源都在引擎里（持仓页按 URL 服务端排序，看盘页客户端排序）。
+- `src/components/positions/position-table-scroll.tsx`：持仓宽表的溢出检测、左右按钮和固定资产列，复用 `table-scroll.tsx` 并与 `valuation-toggle.tsx` 共用工具栏；金额、排序与表格行仍由服务端装配。
+- `src/components/positions/mobile-position-list.tsx`、`src/styles/mobile-workspace.css`：640px 以下持仓同源列表、看盘实时列表及分组表重排、手机常用导航与收益周期/日历适配；核心金额完整，日格约数保留精确详情，正式手机验收范围见 ADR-051。
 - `src/lib/engine/intraday.ts`：`buildIntradayCurves` 返回组合曲线与逐标的当日盈亏序列（看盘行 ↔ 曲线联动），`buildPortfolioCurve` 是它的薄包装。
-- `src/components/terminal-icon.tsx`：壳层和主导航共用的线性 SVG 图标集。
-- `src/app/globals.css`、`src/app/themes.css`、`src/app/compound-workspace.css`：Compound Life 中性工作台、主题与共享控件；`layout.tsx` 导入本地托管的 Inter Variable 与 Noto Sans SC Variable 字体；财务方向、估值和告警继续使用各自的语义色。视觉约定见 [design.md](../design.md)。
+- `src/components/ui/terminal-icon.tsx`：壳层和主导航共用的线性 SVG 图标集。
+- `src/styles/globals.css`、`src/styles/themes.css`、`src/styles/compound-workspace.css`、`src/styles/obsidian-instrument.css`：Compound Life / Obsidian Instrument 工作台、双主题与共享控件；`layout.tsx` 导入本地托管的 Inter Variable、Noto Sans SC Variable 与 JetBrains Mono 字体；财务方向、估值和告警继续使用各自的语义色。视觉约定见 [DESIGN.md](../docs/design/DESIGN.md)。
 - `src/lib/colors.ts`：Recharts 与构成图使用的 JS 色板，通过 CSS 变量读取信息、分类及涨跌语义色，分类不借用盈利色。
 
 Route Handlers：
@@ -60,7 +60,7 @@ Route Handlers：
 - `src/app/api/desktop/glance/route.ts`：真实用户会话的轻量摘要。净资产取引擎状态；`dayPnl`、百分比、覆盖和 `asOfDate` 与看盘 `selectTradingDay` 同一市场交易日。契约见 `docs/desktop/API.md`。
 - `src/app/api/desktop/tasks/route.ts`：真实用户会话的总览待办，附用户/家庭 scope；不加载持仓或行情。
 - `src/app/api/desktop/daily-report/route.ts`、`src/lib/engine/daily-report.ts`、`src/lib/services/daily-report-series.ts`：真实会话投资日报。汇总复用 glance 的市场交易日收益；正收益榜和分钟曲线仍按报价场次，末点须与汇总对上。契约见 `docs/desktop/API.md`。
-- `src/app/api/creator/v1/daily-snapshots/route.ts`、`src/lib/creator-export-contract.ts`、`src/lib/engine/creator-snapshot.ts`、`src/lib/services/creator-export.ts`：独立导出配置/可撤销只读凭证、固定账户可投资范围、北京日期的正式历史日终重放与稳定内容版本；缺证据 pending。契约与虚构联调响应见 `docs/creator-daily-snapshots.md`，默认关闭，无财务写入。
+- `src/app/api/creator/v1/daily-snapshots/route.ts`、`src/lib/creator-export-contract.ts`、`src/lib/engine/creator-snapshot.ts`、`src/lib/services/creator-export.ts`：独立导出配置/可撤销只读凭证、固定账户可投资范围、北京日期的正式历史日终重放与稳定内容版本；缺证据 pending。契约与虚构联调响应见 `docs/specs/creator-daily-snapshots.md`，默认关闭，无财务写入。
 - `src/app/watch/daily/page.tsx`：旧网页日报链接跳至看盘；日报展示和图片生成由客户端提供（ADR-048）。
 - `src/app/api/mobile/returns-calendar/route.ts`：与 Web 看盘同源的日/月/年收益日历、估值缺口和当日流水。
 - `src/app/api/transactions/route.ts`：移动端流水幂等写入（`Idempotency-Key`）与游标分页列表。
@@ -93,10 +93,10 @@ Route Handlers：
 - `src/lib/queries.ts`：页面 View Model 装配、实时估值、目标与家庭净资产序列。看盘由 `src/lib/services/watch-data.ts` 装配持仓与行情，交易日组合收益由 `trading-day-performance.ts` 的 `selectTradingDay` 提供，桌面 glance 复用同一函数。
 - `src/lib/review-data.ts`：复盘页 View Model；历史价格/汇率、同源组合/资产日曲线、在途资金、基准与已保存记录装配。
 - `src/lib/review-workspace.ts`：复盘域 URL 上下文纯函数（月份/日期/范围/步骤解析与非法值回落），供复盘二级入口与页面共用。
-- `src/components/review-domain-nav.tsx`：复盘域二级入口（月结中心 / 周期复盘 / 分组复盘 / 长期复盘 / 决策库），把当前周期上下文带到目标页面。
+- `src/components/layout/review-domain-nav.tsx`：复盘域二级入口（月结中心 / 周期复盘 / 分组复盘 / 长期复盘 / 决策库），把当前周期上下文带到目标页面。
 - `src/lib/group-performance.ts`、`src/lib/engine/group-performance.ts`、`performance-scope.ts`：按当前资产分类选择历史账本与资产日序列，合并为分类收益；标签可能重叠。
-- `src/components/strategy-groups.tsx`、`src/lib/engine/strategy-groups.ts`：看盘热力图使用市场交易日的持仓贡献，组合总额与分组贡献的差额单列。
-- `src/components/asset-classification-editor.tsx`、`strategy-target-editor.tsx`、`performance-scope-picker.tsx`：结构页直接分组、自定义目标编辑和组合收益筛选。
+- `src/components/watch/strategy-groups.tsx`、`src/lib/engine/strategy-groups.ts`：看盘热力图使用市场交易日的持仓贡献，组合总额与分组贡献的差额单列。
+- `src/components/positions/asset-classification-editor.tsx`、`strategy-target-editor.tsx`、`performance-scope-picker.tsx`：结构页直接分组、自定义目标编辑和组合收益筛选。
 - `src/lib/snapshots.ts`：从首笔流水完整回放财富序列；日格按北京日历日切分、快照终点取北京今天（ADR-027）；`rebuildSnapshots` 支持按 `affectedSince` 增量重建，异常超长日期显式拒绝而不静默截断。`src/lib/engine/portfolio-day.ts` 是北京归属日的唯一判定（美股 +1、实时窗口与昨收基线）。
 - `src/lib/services/trading-day-performance.ts`、`src/lib/engine/trading-day.ts`：组合收益、复盘、看盘顶部和桌面 glance 共用市场交易日读模型，按原始 PriceBar 和投影账本回放。`selectTradingDay` 是看盘与 glance 的当日点。财富序列与逐资产收益使用 `src/lib/engine/ledger.ts` 的同一逐日估值回放。
 - `src/lib/services/trading-day-positions.ts`、`src/lib/services/trading-day-transactions.ts`：按同一交易日计算账户和持仓盈亏，查询家庭作用域内的日历流水。
@@ -127,13 +127,13 @@ Route Handlers：
 ### 数据健康与组合计划
 
 - `src/app/health/page.tsx`：家庭数据质量检查队列、安全修复、行情任务时间线与基金确认闭环。
-- `src/app/reconciliation/page.tsx`、`src/components/reconciliation-form.tsx`：外部账户余额与账本派生余额的追加式核对凭证。
+- `src/app/reconciliation/page.tsx`、`src/components/governance/reconciliation-form.tsx`：外部账户余额与账本派生余额的追加式核对凭证。
 - `src/lib/engine/data-settlement.ts`：区分实时估值和可复核快照。看盘把异常放在对应数字旁，详细证据进入数据健康和估值明细。
 - `src/app/allocation/page.tsx`、`src/lib/engine/allocation-drift.ts`、`strategy-allocation.ts`：资产大类与自定义组合目标、容忍带及事实性偏离计算。
 - `src/app/accounts/page.tsx` 的 `calendar` 视图、`src/lib/engine/cash-calendar.ts`：**只合并账本实际发生的买入/卖出与赎回在途到账**；定投计划节点与手工资金计划都不进日历（计划不是流水）。资金计划的维护（列表、新建、移除）在账户概览。
 - `src/app/investment-plans/page.tsx`、`src/lib/engine/investment-plan.ts`：工作日/每周/每月计划节点与同币种有效 BUY 的月度核对，区分已录、用户已核对未买、待核对与未到期；计划节点不自动写账本或收益。
-- `src/components/allocation-target-editor.tsx`、`cash-plan-form.tsx`：受权限与审计保护的计划写入界面。
-- `src/components/investment-plan-form.tsx`：定投计划创建与结束；候选资产、账户和币种服务端复核。
+- `src/components/planning/allocation-target-editor.tsx`、`cash-plan-form.tsx`：受权限与审计保护的计划写入界面。
+- `src/components/planning/investment-plan-form.tsx`：定投计划创建与结束；候选资产、账户和币种服务端复核。
 - `src/components/investment-plan-quick-entry.tsx`、`src/lib/actions.ts` 的 `recordInvestmentPlanBuys`：同日已买申购走交易写服务和现金结算，明确未买只留 `InvestmentPlanDayReview` 计划层证据；`revokeInvestmentPlanNoBuyReview` 可撤销核对，不新建第二账本。
 - `src/lib/engine/month-close.ts`：基于既有证据推导月结四步状态，不保存第二余额或结账标记。
 
@@ -181,12 +181,12 @@ Route Handlers：
 - `prisma/migrations/20260911190000_add_investment_plans/`：定投策略与候选资产关系表。
 - `prisma/migrations/20260915193000_add_investment_plan_day_reviews/`：可撤销的计划日未买入核对证据表。
 - `prisma/rls.sql`：PostgreSQL 原生 RLS。
-- `scripts/check-schema-sync.ts`：双 schema + RLS 清单一致性检查（CI 门禁）。
-- `scripts/init-empty.ts`：空白工作区初始化。
-- `scripts/backup.ts`、`restore.ts`、`restore-user-data.ts`、`deploy/server-backup.sh`：数据保护。
-- `scripts/migrate-to-postgres.ts`：SQLite → PostgreSQL 搬迁。
-- `scripts/verify-postgres-rls.sql`：PostgreSQL 非超级角色的跨家庭读/更新/写入拒绝契约（CI PostgreSQL 16）。
-- `deploy/`、`Dockerfile`、`docker-compose.yml`：部署与更新。
+- `scripts/db/check-schema-sync.ts`：双 schema + RLS 清单一致性检查（CI 门禁）。
+- `scripts/db/init-empty.ts`：空白工作区初始化。
+- `scripts/ops/backup.ts`、`scripts/ops/restore.ts`、`scripts/ops/restore-user-data.ts`、`deploy/server-backup.sh`：数据保护。
+- `scripts/db/migrate-to-postgres.ts`：SQLite → PostgreSQL 搬迁。
+- `scripts/db/verify-postgres-rls.sql`：PostgreSQL 非超级角色的跨家庭读/更新/写入拒绝契约（CI PostgreSQL 16）。
+- `deploy/`（含 `Dockerfile`、`docker-compose.yml` 及运维脚本）：部署与更新。
 
 ## 测试索引
 
@@ -202,7 +202,7 @@ Route Handlers：
 - `src/test/investment-plan.test.ts`：定投节点、账本核对、账户过滤和结束边界。
 - `src/test/month-close.test.ts`：估值、待确认基金、活跃账户、定投进度和复盘状态的月结规则。
 - `src/app/corporate-actions/`、`src/lib/services/corporate-actions.ts`：公司行动证据包、生成流水与整体冲正。
-- `src/app/transactions/imports/`、`src/components/csv-import.tsx`：导入列映射、逐行修正、语义去重与批次追溯。
+- `src/app/transactions/imports/`、`src/components/transactions/csv-import.tsx`：导入列映射、逐行修正、语义去重与批次追溯。
 - `src/app/fund-operations/`、`src/lib/engine/fund-policy.ts`：基金费率、暂停窗口和分红方式入口。
 - `src/app/health/market/`、`src/lib/market/quality.ts`：持久化来源质量与跨源价差核验。
 - `e2e/*.spec.ts`：主页面、账户、持仓、流水、复盘与 API。

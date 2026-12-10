@@ -17,8 +17,8 @@ import {
   type ThermometerPricePoint,
   type TradeMarkerInput,
 } from '@/lib/engine/market-thermometer'
-import { SetupScreen } from '@/components/ui'
-import { ThermometerWorkspace } from '@/components/thermometer-workspace'
+import { SetupScreen } from '@/components/ui/ui'
+import { ThermometerWorkspace } from '@/components/watch/thermometer-workspace'
 import './thermometer.css'
 
 export const dynamic = 'force-dynamic'

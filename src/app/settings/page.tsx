@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation'
 import { prisma } from '@/lib/db'
 import { getSession } from '@/lib/session'
 import { parsePreferences } from '@/lib/preferences'
-import { SettingsForm } from '@/components/settings-form'
+import { SettingsForm } from '@/components/governance/settings-form'
 
 export const dynamic = 'force-dynamic'
 

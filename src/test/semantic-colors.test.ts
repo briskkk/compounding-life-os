@@ -5,8 +5,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-const DARK = 'src/app/globals.css'
-const LIGHT = 'src/app/themes.css'
+const DARK = 'src/styles/globals.css'
+const LIGHT = 'src/styles/themes.css'
 /** 只用做圆点/描边的颜色（非正文）按 3:1 检查 */
 const GRAPHIC_ONLY = new Set(['--color-up', '--color-down'])
 
@@ -72,9 +72,9 @@ describe('状态语义不得再用涨跌色', () => {
   const STATUS_FILES: Array<[string, string[]]> = [
     ['src/app/audit/page.tsx', ['text-down', 'text-up', 'tone="down"', 'tone="up"']],
     ['src/app/reconciliation/page.tsx', ['text-down']],
-    ['src/components/csv-import.tsx', ['text-up']],
-    ['src/components/settings-form.tsx', ['text-down']],
-    ['src/components/valuation-source.tsx', ['bg-down']],
+    ['src/components/transactions/csv-import.tsx', ['text-up']],
+    ['src/components/governance/settings-form.tsx', ['text-down']],
+    ['src/components/ui/valuation-source.tsx', ['bg-down']],
   ]
 
   it.each(STATUS_FILES)('%s 不再用涨跌色表达状态', (file, banned) => {

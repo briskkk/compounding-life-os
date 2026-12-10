@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
-import { ReviewDomainNav } from '@/components/review-domain-nav'
-import { DecisionLibraryClient } from '@/components/decision-library-client'
+import { ReviewDomainNav } from '@/components/layout/review-domain-nav'
+import { DecisionLibraryClient } from '@/components/review/decision-library-client'
 import { getDecisionLibraryPageData } from '@/lib/decision-library-data'
 
 export const dynamic = 'force-dynamic'

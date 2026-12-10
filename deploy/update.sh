@@ -41,7 +41,7 @@ rsync -az \
   ./ "$SERVER:$REMOTE_DIR/"
 
 echo "==> [4/4] 服务器重新构建并启动"
-ssh "${SSH_OPTS[@]}" "$SERVER" "cd $REMOTE_DIR && docker compose up -d --build && docker image prune -f"
+ssh "${SSH_OPTS[@]}" "$SERVER" "cd $REMOTE_DIR && docker compose -f deploy/docker-compose.yml up -d --build && docker image prune -f"
 
 echo "==> 等待服务就绪..."
 READY=0
@@ -53,6 +53,6 @@ for i in $(seq 1 30); do
   fi
   sleep 2
 done
-[ "$READY" = "1" ] || echo "    ⚠️  30s 内未就绪, 请登录服务器查 docker compose logs app"
+[ "$READY" = "1" ] || echo "    ⚠️  30s 内未就绪, 请登录服务器查 docker compose -f deploy/docker-compose.yml logs app"
 
 echo "==> 完成! 公网访问: http://111.229.116.222"

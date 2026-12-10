@@ -1,14 +1,14 @@
 ---
 status: canonical
 owner: project-maintainers
-last_verified: 2026-08-05
+last_verified: 2026-12-10
 ---
 
 # 项目上下文索引
 
 本目录是 Family Wealth OS 的模型无关项目记忆。它提供统一认知基线，但不替代对任务相关代码的实际阅读。
 
-Web 视觉与双主题适配见仓库根目录的 [design.md](../design.md)。
+Web 视觉与双主题规范见 [docs/design/DESIGN.md](../docs/design/DESIGN.md)。
 
 ## 启动顺序
 
