@@ -33,9 +33,14 @@ Use two-space indentation, single quotes, no semicolons, and trailing commas in 
 
 Vitest discovers `src/test/**/*.test.ts`; use descriptive, behavior-oriented names. Playwright specs use `e2e/*.spec.ts` for routes and workflows. There is no fixed coverage threshold, but behavioral changes should cover success paths and important edge cases. For UI or API changes, run `npm test`, `npm run build`, and `npm run test:e2e`.
 
+**Mandatory E2E Pre-Flight Rules (UI / Navigation / Route / Layout changes)**:
+- Before committing any change touching navigation, routes/query params, button labels, or above-the-fold layout height, search `e2e/*.spec.ts` for impacted routes/labels and run the affected Playwright specs locally (e.g., `npx playwright test e2e/holdings.spec.ts e2e/terminal.spec.ts`) in addition to `npm test` and `npm run build`.
+- Write resilient E2E assertions: prefer `{ exact: true }` for nav/button locators that share prefixes (e.g., `看盘` vs `今日看盘`), and assert URL `pathname` + key params rather than brittle full-href string equality when optional context params may be appended.
+
 ## Commit & Pull Request Guidelines
 
-History uses Conventional Commit prefixes, currently `feat:`, followed by a concise description. Continue with forms such as `fix: preserve cash settlement on reversal`. Keep commits narrowly scoped. Pull requests should explain user and data-model impact, link issues, list verification commands, and include screenshots for visual changes. Call out migrations, environment variables, and backup considerations.
+- **Branch & PR Workflow (Default)**: Do **not** push feature, UI, navigation, or API changes directly to `main`. Create a scoped feature/fix branch from latest `origin/main`, push the branch, open a GitHub Pull Request (`gh pr create`), and merge via Squash Merge only after CI (unit tests, build, and full E2E suite) passes (prefer `gh pr merge --auto --squash` when auto-merge is enabled). Direct pushes to `main` are reserved only for trivial typo/docs-only fixes when explicitly requested by the user.
+- History uses Conventional Commit prefixes, currently `feat:`, followed by a concise description. Continue with forms such as `fix: preserve cash settlement on reversal`. Keep commits narrowly scoped. Pull requests should explain user and data-model impact, link issues, list verification commands, and include screenshots for visual changes. Call out migrations, environment variables, and backup considerations.
 
 ## Security & Configuration
 
