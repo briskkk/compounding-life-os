@@ -14,10 +14,14 @@ export function historyPresetOf(value: string | undefined | null) {
   return HISTORY_RANGE_OPTIONS.find((item) => item.value === value)?.value
 }
 
+import type { ThermometerDisciplineRules } from '@/lib/engine/market-thermometer'
+
 // 用户偏好：存于 User.preferences（JSON 字符串），结构与解析
 export interface UserPreferences {
   /** 资产页历史收益默认区间（PerformancePreset 键） */
   defaultRange?: string
+  /** 市场温度计自定义纪律规则（阈值、定投倍数与目标权益仓位） */
+  thermometerRules?: ThermometerDisciplineRules
 }
 
 export const DEFAULT_RANGE_VALUES = [

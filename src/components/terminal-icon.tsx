@@ -17,6 +17,7 @@ export type TerminalIconName =
   | 'chevron'
   | 'refresh'
   | 'close'
+  | 'thermometer'
 
 const paths: Record<TerminalIconName, ReactNode> = {
   grid: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
@@ -35,6 +36,7 @@ const paths: Record<TerminalIconName, ReactNode> = {
   chevron: <path d="m9 18 6-6-6-6" />,
   refresh: <><path d="M20 11a8 8 0 1 0-2.3 6" /><path d="M20 4v7h-7" /></>,
   close: <path d="m6 6 12 12M18 6 6 18" />,
+  thermometer: <><path d="M14 14.76V5a2 2 0 1 0-4 0v9.76a4 4 0 1 0 4 0Z" /><path d="M12 11v6" /></>,
 }
 
 export function TerminalIcon({ name, ...props }: { name: TerminalIconName } & SVGProps<SVGSVGElement>) {

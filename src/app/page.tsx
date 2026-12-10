@@ -204,55 +204,56 @@ async function HouseholdOverview({ ctx, statePromise }: { ctx: FamilyCtx; stateP
         </section>
       )}
 
-      {/* Row 1: 通栏 6 格仪器 KPI 仪表条 */}
-      <section className="instrument-kpi-strip" aria-label="家庭资产摘要">
-        <div className="instrument-kpi-cell is-hero">
-          <ScopeLabel scope="TOTAL_ASSETS" />
-          <strong className="num" data-testid="overview-total-assets">{fmtCNY(householdAssets)}</strong>
-          <small>含在途资金 · 未扣负债</small>
-        </div>
-        <div className="instrument-kpi-cell">
-          <ScopeLabel scope="NET_WORTH" />
-          <strong className="num" data-testid="overview-net-worth">{fmtCNY(state.netWorth)}</strong>
-          <small>含房产与长期资产</small>
-        </div>
-        <div className="instrument-kpi-cell">
-          <span>可投资资产</span>
-          <strong className="num">{fmtCNY(state.investable)}</strong>
-          <small>{mergedHoldings.length} 项持仓 · {accounts.length} 账户</small>
-        </div>
-        <div className="instrument-kpi-cell">
-          <span>持仓未实现盈亏</span>
-          <strong className={totalUnrealized >= 0 ? 'num text-up' : 'num text-down'}>
-            {fmtCNY(totalUnrealized, { sign: true })}
-          </strong>
-          <small className={totalUnrealized >= 0 ? 'num text-up' : 'num text-down'}>
-            {totalUnrealizedPct != null ? fmtPct(totalUnrealizedPct, { sign: true }) : '—'}
-          </small>
-        </div>
-        <div className="instrument-kpi-cell" data-testid="overview-liabilities">
-          <Link href="/accounts">家庭负债 →</Link>
-          <strong className="num">{fmtCNY(state.liabilitiesTotal)}</strong>
-          <small className="num">负债率 {fmtPct(householdAssets > 0 ? state.liabilitiesTotal / householdAssets : null)}</small>
-        </div>
-        <div className="instrument-kpi-cell">
-          <Link href="/month-close">待核对队列 →</Link>
-          <strong className={pendingTaskCount > 0 ? 'num text-amber' : 'num'}>
-            {pendingTaskCount} 项
-          </strong>
-          <small>{pendingTaskCount > 0 ? '基金确认 / 定投 / 对账' : '当前已全部核对'}</small>
-        </div>
-      </section>
+      {/* Band 1: 统一顶部财富总控台（6 格 KPI + 底部一体化周期归因条，减少分块感） */}
+      <div className="overview-command-deck">
+        <section className="instrument-kpi-strip" aria-label="家庭资产摘要">
+          <div className="instrument-kpi-cell is-hero">
+            <ScopeLabel scope="TOTAL_ASSETS" />
+            <strong className="num" data-testid="overview-total-assets">{fmtCNY(householdAssets)}</strong>
+            <small>含在途资金 · 未扣负债</small>
+          </div>
+          <div className="instrument-kpi-cell">
+            <ScopeLabel scope="NET_WORTH" />
+            <strong className="num" data-testid="overview-net-worth">{fmtCNY(state.netWorth)}</strong>
+            <small>含房产与长期资产</small>
+          </div>
+          <div className="instrument-kpi-cell">
+            <span>可投资资产</span>
+            <strong className="num">{fmtCNY(state.investable)}</strong>
+            <small>{mergedHoldings.length} 项持仓 · {accounts.length} 账户</small>
+          </div>
+          <div className="instrument-kpi-cell">
+            <span>持仓未实现盈亏</span>
+            <strong className={totalUnrealized >= 0 ? 'num text-up' : 'num text-down'}>
+              {fmtCNY(totalUnrealized, { sign: true })}
+            </strong>
+            <small className={totalUnrealized >= 0 ? 'num text-up' : 'num text-down'}>
+              {totalUnrealizedPct != null ? fmtPct(totalUnrealizedPct, { sign: true }) : '—'}
+            </small>
+          </div>
+          <div className="instrument-kpi-cell" data-testid="overview-liabilities">
+            <Link href="/accounts">家庭负债 →</Link>
+            <strong className="num">{fmtCNY(state.liabilitiesTotal)}</strong>
+            <small className="num">负债率 {fmtPct(householdAssets > 0 ? state.liabilitiesTotal / householdAssets : null)}</small>
+          </div>
+          <div className="instrument-kpi-cell">
+            <Link href="/month-close">待核对队列 →</Link>
+            <strong className={pendingTaskCount > 0 ? 'num text-amber' : 'num'}>
+              {pendingTaskCount} 项
+            </strong>
+            <small>{pendingTaskCount > 0 ? '基金确认 / 定投 / 对账' : '当前已全部核对'}</small>
+          </div>
+        </section>
 
-      {/* Row 1.5: 周期财富变化归因（本月 / 近30日 / 今年以来） */}
-      <OverviewWealthAttribution
-        series={series.map((point) => ({
-          date: point.date,
-          netWorth: point.netWorth,
-          contributions: point.contributions,
-        }))}
-        currentNetWorth={state.netWorth}
-      />
+        <OverviewWealthAttribution
+          series={series.map((point) => ({
+            date: point.date,
+            netWorth: point.netWorth,
+            contributions: point.contributions,
+          }))}
+          currentNetWorth={state.netWorth}
+        />
+      </div>
 
       {/* Row 2: 净资产走势 × 主目标进度（双卡自然等高，零死区空白） */}
       <div className="overview-cockpit-deck">

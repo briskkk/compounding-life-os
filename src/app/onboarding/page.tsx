@@ -3,7 +3,6 @@
 // 引导页：已登录但未加入任何家庭 —— 凭邀请码加入家庭，或创建新家庭
 import { useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
-import { inputCls, btnCls, btnGhostCls } from '@/components/fields'
 import { cx } from '@/lib/format'
 
 export default function OnboardingPage() {
@@ -65,37 +64,61 @@ export default function OnboardingPage() {
   }
 
   return (
-    <div className="mx-auto flex min-h-[60vh] w-full max-w-sm flex-col justify-center gap-8">
-      <div>
-        <h1 className="mt-3 text-3xl font-medium tracking-tight text-ink">加入你的家庭</h1>
-        <p className="mt-2 text-sm text-ink-faint">凭 OWNER 发出的邀请码加入家庭，或创建自己的家庭</p>
+    <div className="auth-card-body">
+      <div className="auth-heading">
+        <h1 className="auth-title">加入你的家庭</h1>
+        <p className="auth-subtitle">凭邀请码加入家庭，或创建自己的家庭</p>
       </div>
 
-      <form onSubmit={joinFamily} className="flex flex-col gap-3" noValidate>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[13px] text-ink-dim">邀请码</span>
-          <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="8 位邀请码" className={inputCls} />
-        </label>
-        <button type="submit" disabled={pending != null} className={btnCls}>{pending === 'join' ? '加入中…' : '加入家庭'}</button>
+      <form onSubmit={joinFamily} className="auth-form" noValidate>
+        <div className="auth-field-group">
+          <label htmlFor="onboarding-code" className="auth-label">邀请码</label>
+          <input
+            id="onboarding-code"
+            value={code}
+            onChange={(e) => setCode(e.target.value.toUpperCase())}
+            placeholder="8 位邀请码"
+            className="auth-input num"
+          />
+        </div>
+        <button type="submit" disabled={pending != null} className="auth-submit">
+          {pending === 'join' ? '加入中…' : '加入家庭'}
+        </button>
       </form>
 
-      <div className="flex items-center gap-3 text-[12px] text-ink-faint">
-        <span className="h-px flex-1 bg-line" />
-        或者
-        <span className="h-px flex-1 bg-line" />
+      <div className="auth-divider">
+        <span />
+        <span>或者</span>
+        <span />
       </div>
 
-      <form onSubmit={createFamily} className="flex flex-col gap-3" noValidate>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[13px] text-ink-dim">家庭名称</span>
-          <input value={familyName} maxLength={30} onChange={(e) => setFamilyName(e.target.value)} placeholder="如：我的家庭财富空间" className={inputCls} />
-        </label>
-        <button type="submit" disabled={pending != null} className={btnCls}>{pending === 'create' ? '创建中…' : '创建家庭（你将成为 OWNER）'}</button>
+      <form onSubmit={createFamily} className="auth-form" noValidate>
+        <div className="auth-field-group">
+          <label htmlFor="onboarding-family" className="auth-label">家庭名称</label>
+          <input
+            id="onboarding-family"
+            value={familyName}
+            maxLength={30}
+            onChange={(e) => setFamilyName(e.target.value)}
+            placeholder="如：我的家庭空间"
+            className="auth-input"
+          />
+        </div>
+        <button type="submit" disabled={pending != null} className="auth-submit">
+          {pending === 'create' ? '创建中…' : '创建家庭（你将成为 OWNER）'}
+        </button>
       </form>
 
-      {notice && <p role="alert" className={cx('text-sm', notice.ok ? 'text-accent' : 'text-danger')}>{notice.text}</p>}
+      {notice && (
+        <div role="alert" className={cx('auth-alert', notice.ok && 'is-ok')}>
+          <span className="auth-alert-dot" aria-hidden="true" />
+          <span>{notice.text}</span>
+        </div>
+      )}
 
-      <button type="button" onClick={logout} className={btnGhostCls}>切换账号（登出）</button>
+      <button type="button" onClick={logout} className="auth-ghost">
+        切换账号（登出）
+      </button>
     </div>
   )
 }

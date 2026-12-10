@@ -3,8 +3,8 @@ import { expect, test } from '@playwright/test'
 const routes = [
   '/', '/positions', '/positions?view=composition', '/accounts', '/allocation',
   '/watch', '/positions/returns', '/review/groups', '/transactions', '/investment-plans',
-  '/transactions/imports', '/review', '/review/history', '/review/decisions',
-  '/month-close', '/goals', '/health', '/health/market', '/reconciliation',
+  '/transactions/imports', '/review', '/review/history', '/review/parallel', '/review/behavior', '/review/decisions',
+  '/month-close', '/goals', '/goals/stress', '/health', '/health/market', '/reconciliation',
   '/fund-confirmations', '/corporate-actions', '/fund-operations', '/audit', '/settings',
 ] as const
 
@@ -100,7 +100,7 @@ for (const route of routes) {
         expect(state.overflow, `${route} ${theme} @${width}px 溢出 ${state.overflow}px`).toBeLessThanOrEqual(1)
         expect(state.toolbarOverlap, `${route} ${theme} @${width}px 工具栏控件重叠`).toBe(false)
         expect(state.searchOffset, `${route} ${theme} @${width}px 搜索未在工作区居中`).toBeLessThanOrEqual(1)
-        expect(state.background).toBe(theme === 'light' ? '#eceff3' : '#080a0d')
+        expect(state.background).toBe(theme === 'light' ? '#f8f8f9' : '#09090b')
       }
     }
   })
