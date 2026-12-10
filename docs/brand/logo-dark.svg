@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 72" width="420" height="72" fill="none">
+  <defs>
+    <linearGradient id="cl-gold-dark" x1="12" y1="54" x2="54" y2="14" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#B8893A"/>
+      <stop offset="100%" stop-color="#F0C674"/>
+    </linearGradient>
+    <linearGradient id="cl-area-dark" x1="33" y1="18" x2="33" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E5B964" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#E5B964" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- Emblem -->
+  <rect x="6" y="8" width="56" height="56" rx="14" fill="#18181B" stroke="#2D2A24" stroke-width="1.5"/>
+  <path d="M18 47 C26 46, 33 41, 39 33 C43 27, 46 23, 50 19 L50 47 Z" fill="url(#cl-area-dark)"/>
+  <path d="M18 47 C26 46, 33 41, 39 33 C43 27, 46 23, 50 19" stroke="url(#cl-gold-dark)" stroke-width="2.75" stroke-linecap="round"/>
+  <circle cx="50" cy="19" r="3" fill="#F0C674"/>
+  <!-- Wordmark -->
+  <text x="78" y="37" fill="#FAFAFA" font-family="-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif" font-size="26" font-weight="700" letter-spacing="-0.03em">Compound Life</text>
+  <text x="79" y="56" fill="#A1A1AA" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans SC', sans-serif" font-size="13" font-weight="500" letter-spacing="0.08em">复利生活 · FAMILY WEALTH OS</text>
+</svg>
