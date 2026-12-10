@@ -24,13 +24,18 @@ export function parseUsFullCode(payload: string): string | null {
   return /^[A-Z0-9]+\.[A-Z]{1,3}$/i.test(full) ? `us${full}` : null
 }
 
+/** 从腾讯时间串解析交易所日期 YYYY-MM-DD（支持 YYYYMMDDhhmmss 或 YYYY-MM-DD hh:mm:ss）。 */
+export function parseTencentDate(raw: string | null | undefined): string | null {
+  const value = raw?.trim() ?? ''
+  const compact = value.match(/^(\d{4})(\d{2})(\d{2})\d{6}$/)
+  if (compact) return `${compact[1]}-${compact[2]}-${compact[3]}`
+  const separated = value.replaceAll('/', '-').match(/^(\d{4}-\d{2}-\d{2})[ T]\d{2}:\d{2}:\d{2}$/)
+  return separated?.[1] ?? null
+}
+
 /** 腾讯第 30 字段中的交易所时间，格式可能为 YYYYMMDDhhmmss 或 YYYY-MM-DD hh:mm:ss。 */
 export function parseTencentTradingDate(payload: string): string | null {
-  const raw = payload.split('~')[30]?.trim() ?? ''
-  const compact = raw.match(/^(\d{4})(\d{2})(\d{2})\d{6}$/)
-  if (compact) return `${compact[1]}-${compact[2]}-${compact[3]}`
-  const separated = raw.replaceAll('/', '-').match(/^(\d{4}-\d{2}-\d{2})[ T]\d{2}:\d{2}:\d{2}$/)
-  return separated?.[1] ?? null
+  return parseTencentDate(payload.split('~')[30])
 }
 
 async function resolveUsExchangeCode(code: string): Promise<string | null> {

@@ -96,7 +96,8 @@ export function marketQuoteFreshness(
   const today = `${parts.year}-${parts.month}-${parts.day}`
   const minutes = Number(parts.hour) * 60 + Number(parts.minute)
   const weekday = parts.weekday !== 'Sat' && parts.weekday !== 'Sun'
-  const morning = minutes >= 9 * 60 + 30 && minutes < 11 * 60 + 30
+  const morningEnd = market === 'HK' ? 12 * 60 : 11 * 60 + 30
+  const morning = minutes >= 9 * 60 + 30 && minutes < morningEnd
   const afternoonEnd = exchangeCloseMinutes(market, today) ?? 16 * 60
   const afternoon = minutes >= 13 * 60 && minutes < afternoonEnd
   const sessionDate = market === 'SGE' ? sgeSessionDate(receivedAt) : today

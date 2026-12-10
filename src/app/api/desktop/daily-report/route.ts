@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   try {
     const auth = await apiWriteAuthCtx(req)
     if (!auth.ctx?.userId) return desktopJson({ ok: false, error: 'User session required' }, 401)
-    const [state, scope] = await Promise.all([loadEngineState(auth.ctx), desktopScope(auth.ctx)])
+    const [state, scope] = await Promise.all([loadEngineState(auth.ctx, { freshQuotes: true }), desktopScope(auth.ctx)])
     const now = new Date()
     const [series, inputs] = await Promise.all([
       dailyReportSeries(state, now),

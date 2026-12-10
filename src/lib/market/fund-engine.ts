@@ -2,7 +2,7 @@
 import { estimateFund, estimateLinkedFund, estimateMinuteSeries, type InternalEstimate } from '@/lib/engine/fund-estimate'
 import { calibrationSamplesForConfidence, calibratedConfidencePct, summarizeCalibration } from '@/lib/engine/fund-calibrate'
 import { fundProfile, latestNav, fetchNavSeries, cnDayKey } from './fund-holdings'
-import { tencentProvider, tencentQuoteMany } from './tencent'
+import { parseTencentDate, tencentProvider, tencentQuoteMany } from './tencent'
 import { sinaProvider } from './sina'
 import { intradaySeries, tencentMinuteSeries, type IntradayPoint } from './intraday'
 import { parseSymbol, toTencentCode } from './symbols'
@@ -21,11 +21,33 @@ import { prisma } from '@/lib/db'
 /** 内部模型估值的置信度下限（%）：低于此值视为不可靠，不产出盘中估值 */
 export const CONFIDENCE_FLOOR = 50
 
-export async function stockChangePct(code: string): Promise<number | null> {
+export interface DatedStockChange {
+  changePct: number
+  tradingDate: string | null
+}
+
+/**
+ * 校验基金底层行情日期，避免把休市或已计入上期净值的旧涨跌当成今日变动：
+ * - A 股 / 港股 / 指数：必须等于当日且晚于上期净值日；
+ * - 美股（含海外代理 ETF）：必须晚于上期净值日且不晚于当日（防止把已入账的前夜涨跌重复计入）。
+ */
+export function isUnderlyingQuoteFresh(
+  code: string,
+  quoteTradingDate: string | null | undefined,
+  prevNavDay: string,
+  today: string,
+): boolean {
+  if (!quoteTradingDate) return false
+  const market = /^s[hz]\d{6}$/.test(code) ? 'INDEX' : parseSymbol(code, 'EXCHANGE').market
+  if (market === 'US') return quoteTradingDate > prevNavDay && quoteTradingDate <= today
+  return quoteTradingDate === today && quoteTradingDate > prevNavDay
+}
+
+async function stockChangeWithDate(code: string): Promise<DatedStockChange | null> {
   for (const p of [tencentProvider, sinaProvider]) {
     try {
       const q = await p.quote(code)
-      return q.changePct * 100
+      return { changePct: q.changePct * 100, tradingDate: q.tradingDate ?? null }
     } catch {
       /* 下一源 */
     }
@@ -33,8 +55,12 @@ export async function stockChangePct(code: string): Promise<number | null> {
   return null
 }
 
-/** 批量个股涨跌幅：一次腾讯请求（40/批），缺口新浪逐个补齐 */
-export async function stockChangesBatch(codes: string[]): Promise<Map<string, number>> {
+export async function stockChangePct(code: string): Promise<number | null> {
+  return (await stockChangeWithDate(code))?.changePct ?? null
+}
+
+/** 批量个股涨跌幅（附交易所日期）：一次腾讯请求（40/批），缺口新浪逐个补齐 */
+async function stockChangesBatchDated(codes: string[]): Promise<Map<string, DatedStockChange>> {
   const mapping = new Map<string, string>() // 腾讯代码（小写）→ 原始代码
   for (const code of codes) {
     // 指数等原始腾讯代码直接使用
@@ -45,23 +71,38 @@ export async function stockChangesBatch(codes: string[]): Promise<Map<string, nu
     const t = toTencentCode(parseSymbol(code))
     if (t) mapping.set(t.toLowerCase(), code)
   }
-  const out = new Map<string, number>()
+  const out = new Map<string, DatedStockChange>()
   try {
     const quotes = await tencentQuoteMany([...mapping.keys()])
     for (const [t, orig] of mapping) {
       const q = quotes.get(t)
-      if (q) out.set(orig, q.changePct * 100)
+      if (q) out.set(orig, { changePct: q.changePct * 100, tradingDate: parseTencentDate(q.exchangeTime) })
     }
   } catch {
     /* 批量失败 → 新浪逐个补 */
   }
   for (const orig of mapping.values()) {
     if (!out.has(orig)) {
-      const change = orig === INDEX_SYMBOL ? await (async () => { try { return (await sinaProvider.quote(orig)).changePct * 100 } catch { return null } })() : await stockChangePct(orig)
+      const change = orig === INDEX_SYMBOL
+        ? await (async () => {
+          try {
+            const q = await sinaProvider.quote(orig)
+            return { changePct: q.changePct * 100, tradingDate: q.tradingDate ?? null }
+          } catch {
+            return null
+          }
+        })()
+        : await stockChangeWithDate(orig)
       if (change != null) out.set(orig, change)
     }
   }
   return out
+}
+
+/** 批量个股涨跌幅：一次腾讯请求（40/批），缺口新浪逐个补齐 */
+export async function stockChangesBatch(codes: string[]): Promise<Map<string, number>> {
+  const dated = await stockChangesBatchDated(codes)
+  return new Map([...dated].map(([code, item]) => [code, item.changePct]))
 }
 
 export interface FundEstimateResult {
@@ -69,6 +110,8 @@ export interface FundEstimateResult {
   prevNav: number
   prevNavDate: Date
   reportDate: string
+  /** 底层最新有效行情的交易日（YYYY-MM-DD），防止跨市场休市时错标到今日 */
+  tradingDate?: string
 }
 
 const estimateCache = new Map<string, { at: number; result: FundEstimateResult }>()
@@ -111,18 +154,23 @@ export async function residualIndexFor(symbol: string, beforeDay = cnDayKey(new 
 export async function fundEstimate(symbol: string): Promise<FundEstimateResult | null> {
   const cached = estimateCache.get(symbol)
   if (cached && Date.now() - cached.at < ESTIMATE_TTL) return cached.result
+  const today = cnDayKey(new Date())
   try {
     const [profile, nav] = await Promise.all([fundProfile(symbol), latestNav(symbol)])
+    const prevNavDay = cnDayKey(nav.date)
 
     let estimate: InternalEstimate | null = null
+    let estimateTradingDate: string | undefined
 
     // 联接基金：目标 ETF 驱动（单目标高置信）
     if (profile.etfCode) {
-      const etfChange = await stockChangePct(profile.etfCode)
+      const etfQuote = await stockChangeWithDate(profile.etfCode)
+      const fresh = etfQuote != null && isUnderlyingQuoteFresh(profile.etfCode, etfQuote.tradingDate, prevNavDay, today)
+      if (fresh) estimateTradingDate = etfQuote.tradingDate ?? undefined
       estimate = estimateLinkedFund({
         etfCode: profile.etfCode,
         etfName: profile.etfName ?? profile.etfCode,
-        etfChangePct: etfChange,
+        etfChangePct: fresh ? etfQuote.changePct : null,
         weightPct: profile.equityRatioPct,
         prevNav: nav.nav,
       })
@@ -132,22 +180,32 @@ export async function fundEstimate(symbol: string): Promise<FundEstimateResult |
     if (estimate == null) {
       const qdii = QDII_INDEX_MAP[symbol]
       if (qdii) {
-        const indexChange = await stockChangePct(qdii.index)
+        const indexQuote = await stockChangeWithDate(qdii.index)
+        const fresh = indexQuote != null && isUnderlyingQuoteFresh(qdii.index, indexQuote.tradingDate, prevNavDay, today)
+        if (fresh) estimateTradingDate = indexQuote.tradingDate ?? undefined
         estimate = estimateLinkedFund({
           etfCode: qdii.index,
           etfName: qdii.name,
-          etfChangePct: indexChange,
+          etfChangePct: fresh ? indexQuote.changePct : null,
           weightPct: profile.equityRatioPct,
           prevNav: nav.nav,
         })
       }
     }
 
-    // 普通持仓驱动：重仓 A 股实时行情 + 残差指数
+    // 普通持仓驱动：重仓 A/H/美股实时行情 + 残差指数（仅采纳新鲜交易日的报价）
     if (estimate == null) {
       const codes = profile.holdings.map((h) => h.code)
       const residIndex = await residualIndexFor(symbol)
-      const changes = await stockChangesBatch([...codes, residIndex])
+      const dated = await stockChangesBatchDated([...codes, residIndex])
+      const changes = new Map<string, number>()
+      let latestDate: string | undefined
+      for (const [code, item] of dated) {
+        if (!isUnderlyingQuoteFresh(code, item.tradingDate, prevNavDay, today)) continue
+        changes.set(code, item.changePct)
+        if (item.tradingDate && (!latestDate || item.tradingDate > latestDate)) latestDate = item.tradingDate
+      }
+      estimateTradingDate = latestDate
       const indexChange = changes.get(residIndex) ?? 0
       estimate = estimateFund({
         holdings: profile.holdings,
@@ -165,13 +223,14 @@ export async function fundEstimate(symbol: string): Promise<FundEstimateResult |
       prevNav: nav.nav,
       prevNavDate: nav.date,
       reportDate: profile.reportDate,
+      tradingDate: estimateTradingDate,
     }
     estimateCache.set(symbol, { at: Date.now(), result })
     return result
   } catch {
     // 无持仓报文（FOF 等）：若名称能解析出登记过的指数、且代理行情一致，给一条**代理估值**。
     // 约束见 index-proxy.ts：不猜基准、代理不一致即放弃、置信度封顶、仓位是显式假设值。
-    const proxy = await estimateByIndexProxy(symbol)
+    const proxy = await estimateByIndexProxy(symbol, today)
     if (proxy) estimateCache.set(symbol, { at: Date.now(), result: proxy })
     return proxy
   }
@@ -181,11 +240,20 @@ export async function fundEstimate(symbol: string): Promise<FundEstimateResult |
  * 指数代理估值：只对**名称能匹配登记指数**的基金生效（当前登记标普500 / 纳斯达克100）。
  * 仓位是假设值（FOF 无披露），因此置信度封顶；任何一步不满足即返回 null（宁可「—」）。
  */
-async function estimateByIndexProxy(symbol: string): Promise<FundEstimateResult | null> {
+async function estimateByIndexProxy(symbol: string, today: string): Promise<FundEstimateResult | null> {
   const [name, nav] = await Promise.all([fundShortName(symbol), latestNav(symbol).catch(() => null)])
   const rule = resolveIndexProxy(name)
   if (!rule || !nav) return null
-  const changes = await stockChangesBatch(rule.proxies)
+  const prevNavDay = cnDayKey(nav.date)
+  const dated = await stockChangesBatchDated(rule.proxies)
+  const changes = new Map<string, number>()
+  let latestDate: string | undefined
+  for (const code of rule.proxies) {
+    const item = dated.get(code)
+    if (!item || !isUnderlyingQuoteFresh(code, item.tradingDate, prevNavDay, today)) continue
+    changes.set(code, item.changePct)
+    if (item.tradingDate && (!latestDate || item.tradingDate > latestDate)) latestDate = item.tradingDate
+  }
   const changePct = pickConsistentProxyChange(changes, rule.proxies)
   if (changePct == null) return null
   const linked = estimateLinkedFund({
@@ -203,6 +271,7 @@ async function estimateByIndexProxy(symbol: string): Promise<FundEstimateResult 
     prevNav: nav.nav,
     prevNavDate: nav.date,
     reportDate: '',
+    tradingDate: latestDate,
   }
 }
 

@@ -1,6 +1,7 @@
 // 东财基金净值源（场外基金，11/16 开头 6 位代码）
 // 报价优先级：官方盘中估值（FundValuationLast）→ 内部估值引擎 → 官方净值（T-1）
-import type { Bar, MarketDataProvider, QuoteData } from './provider'
+import type { Bar, MarketDataProvider, QuoteData, QuoteFreshness } from './provider'
+import { isChinaFundTradingDay } from '@/lib/engine/china-trading-calendar'
 import { parseSymbol } from './symbols'
 import { fundEstimate, CONFIDENCE_FLOOR } from './fund-engine'
 import { cnDayKey, fetchNavSeries, latestNav } from './fund-holdings'
@@ -100,17 +101,43 @@ export function gztimeToIso(gztime: string): string | null {
 }
 
 /**
+ * 官方盘中估值新鲜度（纯函数，可测试）：
+ * - 非今日或无估值时间 → STALE；
+ * - 距估值时间 ≤ 15 分钟 → LIVE；
+ * - 今日收盘后（≥ 15:00）或午休（11:30–13:00 且估值停在上午收盘附近 ≥ 11:15）→ CLOSED（盘后/午休定格，等晚间净值）；
+ * - 交易时段内超过 15 分钟未更新 → STALE。
+ */
+export function officialEstimateFreshness(officialAsOf: string | null, receivedAt: Date): QuoteFreshness {
+  if (officialAsOf == null) return 'STALE'
+  const asOfDate = new Date(officialAsOf)
+  if (!Number.isFinite(asOfDate.getTime())) return 'STALE'
+  const today = cnDayKey(receivedAt)
+  if (cnDayKey(asOfDate) !== today) return 'STALE'
+  const ageMs = receivedAt.getTime() - asOfDate.getTime()
+  if (ageMs >= 0 && ageMs <= 15 * 60_000) return 'LIVE'
+  const cnNow = new Date(receivedAt.getTime() + 8 * 3600_000)
+  const nowMinutes = cnNow.getUTCHours() * 60 + cnNow.getUTCMinutes()
+  if (nowMinutes >= 15 * 60) return 'CLOSED'
+  if (nowMinutes >= 11 * 60 + 30 && nowMinutes < 13 * 60) {
+    const cnAsOf = new Date(asOfDate.getTime() + 8 * 3600_000)
+    const asOfMinutes = cnAsOf.getUTCHours() * 60 + cnAsOf.getUTCMinutes()
+    if (asOfMinutes >= 11 * 60 + 15) return 'CLOSED'
+  }
+  return 'STALE'
+}
+
+/**
  * 盘中估值 / 盘后净值切换规则（纯函数，可测试）：
  * - 今日官方净值已公布 → 官方净值
  * - 交易日的 09:30 起、今日净值未公布 → 盘中估值（含收盘后至净值公布前的窗口，
  *   此时估值基于当日收盘价，是「今日盈亏」的最佳代理）
- * - 盘前（<09:30）与周末 → 最新官方净值（估值无新鲜输入）
+ * - 盘前（<09:30）、周末及中国法定休市日 → 最新官方净值（估值无新鲜输入）
  */
 export function shouldUseOfficialNav(navDate: Date, now: Date): boolean {
-  if (cnDayKey(navDate) >= cnDayKey(now)) return true
+  const today = cnDayKey(now)
+  if (cnDayKey(navDate) >= today) return true
+  if (!isChinaFundTradingDay(new Date(`${today}T00:00:00Z`))) return true
   const cn = new Date(now.getTime() + 8 * 3600_000)
-  const dow = cn.getUTCDay()
-  if (dow === 0 || dow === 6) return true
   const minutes = cn.getUTCHours() * 60 + cn.getUTCMinutes()
   return minutes < 9 * 60 + 30
 }
@@ -168,7 +195,6 @@ export const eastmoneyFundProvider: MarketDataProvider = {
     )
     if (channel === 'OFFICIAL' && officialEstimate) {
       const officialAsOf = officialEstimate.gztime != null ? gztimeToIso(officialEstimate.gztime) : null
-      const officialAgeMs = officialAsOf == null ? null : receivedAt.getTime() - new Date(officialAsOf).getTime()
       return {
         symbol,
         price: Math.round(officialEstimate.gsz! * 10000) / 10000,
@@ -179,9 +205,7 @@ export const eastmoneyFundProvider: MarketDataProvider = {
         tradingDate: officialAsOf ? cnDayKey(new Date(officialAsOf)) : undefined,
         source: 'EASTMONEY-ESTIMATE',
         kind: 'OFFICIAL_ESTIMATE',
-        freshness: officialAgeMs != null && officialAgeMs >= 0 && officialAgeMs <= 15 * 60_000
-          ? 'LIVE'
-          : 'STALE',
+        freshness: officialEstimateFreshness(officialAsOf, receivedAt),
       }
     }
     // 新浪估值通道（候选）：对东财没有估值的 QDII/FOF 也有返回。
@@ -210,7 +234,7 @@ export const eastmoneyFundProvider: MarketDataProvider = {
         changePct: modelEstimate.estimate.estimateReturnPct / 100,
         asOf: receivedAt.toISOString(),
         receivedAt: receivedAt.toISOString(),
-        tradingDate: cnDayKey(receivedAt),
+        tradingDate: modelEstimate.tradingDate ?? cnDayKey(receivedAt),
         source: 'FUND-ENGINE',
         kind: 'MODEL_ESTIMATE',
         freshness: 'UNKNOWN',
