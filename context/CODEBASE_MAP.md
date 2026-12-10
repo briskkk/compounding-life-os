@@ -32,14 +32,14 @@ last_verified: 2026-12-10
 
 - `src/components/app-shell.tsx`：认证后桌面工作区、可收起/移动抽屉侧栏、顶栏上下文、主题/家庭/行情入口与 `⌘/Ctrl + K` 页面及二级工作流搜索；支持操作词别名、弹窗焦点约束与关闭后焦点归还。
 - `src/components/nav.tsx`：六项家庭任务一级导航；低频治理通过数据状态、上下文与搜索到达，活动页使用 `aria-current` 标记。
-- `src/components/governance-nav.tsx`、`src/app/governance-workspace.css`：数据健康、行情质量、账户对账、审计之间的二级导航、异常提示与窄屏布局。
+- `src/components/governance-nav.tsx`、`src/styles/governance-workspace.css`：数据健康、行情质量、账户对账、审计之间的二级导航、异常提示与窄屏布局。
 - `src/components/holding-filter-bar.tsx`、`src/lib/engine/watch-filter.ts`：看盘实时估值表的搜索 / 大类 / 未计入筛选条与筛选取值解析（解析必须是纯模块，`'use client'` 导出无法被服务端组件调用）。
 - `src/components/sort-header.tsx`、`src/components/position-sort-header.tsx`、`src/lib/engine/holding-sort.ts`：看盘与持仓共用的列头排序控件；排序键、升降序切换、`aria-sort` 与无障碍文案的唯一来源都在引擎里（持仓页按 URL 服务端排序，看盘页客户端排序）。
 - `src/components/position-table-scroll.tsx`：持仓宽表的溢出检测、左右按钮和固定资产列，复用 `table-scroll.tsx` 并与 `valuation-toggle.tsx` 共用工具栏；金额、排序与表格行仍由服务端装配。
-- `src/components/mobile-position-list.tsx`、`src/app/mobile-workspace.css`：640px 以下持仓同源列表、看盘实时列表及分组表重排、手机常用导航与收益周期/日历适配；核心金额完整，日格约数保留精确详情，正式手机验收范围见 ADR-051。
+- `src/components/mobile-position-list.tsx`、`src/styles/mobile-workspace.css`：640px 以下持仓同源列表、看盘实时列表及分组表重排、手机常用导航与收益周期/日历适配；核心金额完整，日格约数保留精确详情，正式手机验收范围见 ADR-051。
 - `src/lib/engine/intraday.ts`：`buildIntradayCurves` 返回组合曲线与逐标的当日盈亏序列（看盘行 ↔ 曲线联动），`buildPortfolioCurve` 是它的薄包装。
 - `src/components/terminal-icon.tsx`：壳层和主导航共用的线性 SVG 图标集。
-- `src/app/globals.css`、`src/app/themes.css`、`src/app/compound-workspace.css`、`src/app/obsidian-instrument.css`：Compound Life / Obsidian Instrument 工作台、双主题与共享控件；`layout.tsx` 导入本地托管的 Inter Variable、Noto Sans SC Variable 与 JetBrains Mono 字体；财务方向、估值和告警继续使用各自的语义色。视觉约定见 [DESIGN.md](../docs/design/DESIGN.md)。
+- `src/styles/globals.css`、`src/styles/themes.css`、`src/styles/compound-workspace.css`、`src/styles/obsidian-instrument.css`：Compound Life / Obsidian Instrument 工作台、双主题与共享控件；`layout.tsx` 导入本地托管的 Inter Variable、Noto Sans SC Variable 与 JetBrains Mono 字体；财务方向、估值和告警继续使用各自的语义色。视觉约定见 [DESIGN.md](../docs/design/DESIGN.md)。
 - `src/lib/colors.ts`：Recharts 与构成图使用的 JS 色板，通过 CSS 变量读取信息、分类及涨跌语义色，分类不借用盈利色。
 
 Route Handlers：
@@ -181,11 +181,11 @@ Route Handlers：
 - `prisma/migrations/20260911190000_add_investment_plans/`：定投策略与候选资产关系表。
 - `prisma/migrations/20260915193000_add_investment_plan_day_reviews/`：可撤销的计划日未买入核对证据表。
 - `prisma/rls.sql`：PostgreSQL 原生 RLS。
-- `scripts/check-schema-sync.ts`：双 schema + RLS 清单一致性检查（CI 门禁）。
-- `scripts/init-empty.ts`：空白工作区初始化。
-- `scripts/backup.ts`、`restore.ts`、`restore-user-data.ts`、`deploy/server-backup.sh`：数据保护。
-- `scripts/migrate-to-postgres.ts`：SQLite → PostgreSQL 搬迁。
-- `scripts/verify-postgres-rls.sql`：PostgreSQL 非超级角色的跨家庭读/更新/写入拒绝契约（CI PostgreSQL 16）。
+- `scripts/db/check-schema-sync.ts`：双 schema + RLS 清单一致性检查（CI 门禁）。
+- `scripts/db/init-empty.ts`：空白工作区初始化。
+- `scripts/ops/backup.ts`、`scripts/ops/restore.ts`、`scripts/ops/restore-user-data.ts`、`deploy/server-backup.sh`：数据保护。
+- `scripts/db/migrate-to-postgres.ts`：SQLite → PostgreSQL 搬迁。
+- `scripts/db/verify-postgres-rls.sql`：PostgreSQL 非超级角色的跨家庭读/更新/写入拒绝契约（CI PostgreSQL 16）。
 - `deploy/`、`Dockerfile`、`docker-compose.yml`：部署与更新。
 
 ## 测试索引

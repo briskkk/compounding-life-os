@@ -19,8 +19,8 @@
  */
 import { PrismaClient } from '@prisma/client'
 import path from 'node:path'
-import { auditedTransaction, recordAudit, verifyChain } from '../src/lib/audit'
-import { rebuildSnapshots } from '../src/lib/snapshots'
+import { auditedTransaction, recordAudit, verifyChain } from '../../src/lib/audit'
+import { rebuildSnapshots } from '../../src/lib/snapshots'
 
 const APPLY = process.argv.includes('--apply')
 const DB_PATH = path.resolve('prisma/dev.db')

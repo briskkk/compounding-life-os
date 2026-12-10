@@ -102,7 +102,7 @@ if ! flock -n 9; then
   echo "[$(date)] 已有行情任务运行中，跳过 $REFRESH_SLOT"
   exit 0
 fi
-docker compose exec -T -e REFRESH_SLOT="$REFRESH_SLOT" app npx tsx scripts/refresh-prices-local.ts
+docker compose exec -T -e REFRESH_SLOT="$REFRESH_SLOT" app npx tsx scripts/ops/refresh-prices-local.ts
 EOF
   chmod +x "$PROJECT_DIR/deploy/server-refresh.sh"
 

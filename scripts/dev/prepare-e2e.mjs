@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const root = path.resolve(import.meta.dirname, '..')
+const root = path.resolve(import.meta.dirname, '../..')
 const schemaPath = path.join(root, 'prisma/schema.prisma')
 const e2eSchemaPath = path.join(root, 'prisma/schema.e2e.prisma')
 const databasePath = path.join(root, 'prisma/e2e.db')

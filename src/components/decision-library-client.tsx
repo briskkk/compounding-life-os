@@ -13,7 +13,7 @@ function toneClass(value: number | null): string {
 }
 
 // 卖出事件盈亏语义：橙 = 盈利（--color-up），绿 = 亏损（--color-down），无法判定用强调色
-// 柔和底色 --up-soft / --down-soft 定义在 src/app/decisions.css
+// 柔和底色 --up-soft / --down-soft 定义在 src/styles/decisions.css
 function soldToneStyle(soldAtProfit: boolean | null): CSSProperties {
   if (soldAtProfit === true) {
     return {

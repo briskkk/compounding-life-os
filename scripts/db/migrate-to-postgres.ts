@@ -14,7 +14,7 @@
  */
 // @ts-nocheck
 import { PrismaClient as SqliteClient } from '@prisma/client'
-import { PrismaClient as PgClient } from '../prisma/generated/pg'
+import { PrismaClient as PgClient } from '../../prisma/generated/pg'
 import path from 'node:path'
 
 const sqliteUrl = process.env.SQLITE_DATABASE_URL?.trim() || `file:${path.resolve('prisma/dev.db')}`

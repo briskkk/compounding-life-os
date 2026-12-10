@@ -1,7 +1,7 @@
 // Synthetic plugin integration examples. No database, network or private config access.
 import { writeFileSync } from 'node:fs'
-import { creatorProfileSchema } from '../src/lib/creator-export-contract'
-import { buildCreatorSnapshot, type CreatorSource } from '../src/lib/engine/creator-snapshot'
+import { creatorProfileSchema } from '../../src/lib/creator-export-contract'
+import { buildCreatorSnapshot, type CreatorSource } from '../../src/lib/engine/creator-snapshot'
 
 const profile = creatorProfileSchema.parse({
   slug: 'demo', enabled: true, familyId: 'fictional-family', authorizedByUserId: 'fictional-owner',

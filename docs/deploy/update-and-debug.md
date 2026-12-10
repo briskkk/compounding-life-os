@@ -87,7 +87,7 @@ bash deploy/server-update.sh
 ```
 脚本自动完成：检查环境 → 备份 `.env` → `git reset --hard origin/main`（服务器严格镜像远程）→ `docker compose up -d --build` → **强制同步最新 schema 到卷并执行 `db push`**（修复「schema 不同步导致 500」的根因）→ 重启容器 → 确保备份脚本/cron 仍在 → 健康检查。
 
-> ⚠️ **不要**只用裸 `git pull && docker compose up -d --build`（旧版 2.4 写法）。入口脚本 `scripts/docker-entrypoint.sh` 只在 `/app/prisma/schema.prisma` **不存在时**才从 `dist` 复制，而该文件位于 Docker 卷中、首次部署后永久保留 —— 裸更新会让新字段永远加不进库，页面报 `Application error: a server-side exception`（Digest 2410232802）。`server-update.sh` 已内置修复，千万别省。
+> ⚠️ **不要**只用裸 `git pull && docker compose up -d --build`（旧版 2.4 写法）。入口脚本 `scripts/ops/docker-entrypoint.sh` 只在 `/app/prisma/schema.prisma` **不存在时**才从 `dist` 复制，而该文件位于 Docker 卷中、首次部署后永久保留 —— 裸更新会让新字段永远加不进库，页面报 `Application error: a server-side exception`（Digest 2410232802）。`server-update.sh` 已内置修复，千万别省。
 
 ### 2.5 永久治本（可选）
 若要彻底摆脱每次脚本补 schema，把入口脚本里
@@ -168,7 +168,7 @@ ssh ubuntu@<SERVER_IP> 'sudo ufw status'          # 确认 22/80/443 开放
 | 公网打不开 / 502 | 容器没起来或 Nginx 反代失败 | `docker ps` 看容器状态；`docker compose logs app` 查启动报错；`sudo nginx -t` |
 | 改了代码不生效 | 忘了重建镜像 | 必须 `docker compose up -d --build`（不是 `restart`） |
 | 构建卡在拉 `node:22-alpine` | Docker Hub 限流 | 已配腾讯云镜像加速；若仍慢，查 `/etc/docker/daemon.json` 的 registry-mirrors |
-| 访问报 `Application error: a server-side exception`（日志 `PrismaClientKnownRequestError` P2022：某列 does not exist） | **代码更新后模型加了字段，但数据库缺列**。真凶：入口脚本 `scripts/docker-entrypoint.sh` 只在 `/app/prisma/schema.prisma` **不存在时**才从 `/app/schema.prisma.dist` 复制；而 `/app/prisma` 是挂载的 Docker 卷（你的真实数据库在那），里面已有一份**旧 schema**，于是 `prisma db push` 永远用旧 schema，新列永远加不进去 | **临时修复**（数据不丢，列可空时安全）：`docker exec family-wealth-os-app-1 cp /app/schema.prisma.dist /app/prisma/schema.prisma` 然后 `docker exec family-wealth-os-app-1 npx prisma db push --skip-generate --schema /app/prisma/schema.prisma`，最后 `docker restart family-wealth-os-app-1`。**根治**：把 entrypoint 的 `if [ ! -f ... ]; then cp ...; fi` 改成无条件 `cp /app/schema.prisma.dist /app/prisma/schema.prisma`，重建镜像——之后每次更新只要 schema 变了就自动同步（**走"服务器直连 GitHub"更新路线时尤其必须做**，否则每次 pull 新代码都会再 500）。验证列是否加上：`docker exec family-wealth-os-app-1 node -e "require('/app/node_modules/@prisma/client')" … \`PRAGMA table_info(表名)\``（require 必须绝对路径，否则在 /tmp 下找不到模块） |
+| 访问报 `Application error: a server-side exception`（日志 `PrismaClientKnownRequestError` P2022：某列 does not exist） | **代码更新后模型加了字段，但数据库缺列**。真凶：入口脚本 `scripts/ops/docker-entrypoint.sh` 只在 `/app/prisma/schema.prisma` **不存在时**才从 `/app/schema.prisma.dist` 复制；而 `/app/prisma` 是挂载的 Docker 卷（你的真实数据库在那），里面已有一份**旧 schema**，于是 `prisma db push` 永远用旧 schema，新列永远加不进去 | **临时修复**（数据不丢，列可空时安全）：`docker exec family-wealth-os-app-1 cp /app/schema.prisma.dist /app/prisma/schema.prisma` 然后 `docker exec family-wealth-os-app-1 npx prisma db push --skip-generate --schema /app/prisma/schema.prisma`，最后 `docker restart family-wealth-os-app-1`。**根治**：把 entrypoint 的 `if [ ! -f ... ]; then cp ...; fi` 改成无条件 `cp /app/schema.prisma.dist /app/prisma/schema.prisma`，重建镜像——之后每次更新只要 schema 变了就自动同步（**走"服务器直连 GitHub"更新路线时尤其必须做**，否则每次 pull 新代码都会再 500）。验证列是否加上：`docker exec family-wealth-os-app-1 node -e "require('/app/node_modules/@prisma/client')" … \`PRAGMA table_info(表名)\``（require 必须绝对路径，否则在 /tmp 下找不到模块） |
 | 应用读不到配置 | `.env` 没上传/权限错 | 服务器 `/opt/family-wealth-os/.env` 应存在且 `600`；`MARKET_PROVIDER` 等已设 |
 | 数据"丢了" | 误连了空库 / 卷被重建 | 先查 `/opt/backups/` 与卷内 `dev.db.bak-pre-*`；需要时按第 5 节恢复 |
 | 磁盘满 | 悬空镜像堆积 | `docker image prune -f`；检查 `/opt/backups` 是否过大 |

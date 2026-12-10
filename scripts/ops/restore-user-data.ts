@@ -6,8 +6,8 @@
 import { PrismaClient } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import { recordAudit } from '../src/lib/audit'
-import { rebuildSnapshots } from '../src/lib/snapshots'
+import { recordAudit } from '../../src/lib/audit'
+import { rebuildSnapshots } from '../../src/lib/snapshots'
 
 // 显式锚定当前项目目录的 dev.db，避免相对路径被解析到别处（本次事故根因）
 const prisma = new PrismaClient({ datasourceUrl: `file:${path.resolve('prisma/dev.db')}` })

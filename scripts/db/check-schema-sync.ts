@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-const root = path.resolve(__dirname, '..')
+const root = path.resolve(__dirname, '../..')
 
 function modelsOf(schemaPath: string): Map<string, string> {
   const text = fs.readFileSync(path.join(root, schemaPath), 'utf8')

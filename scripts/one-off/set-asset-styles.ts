@@ -9,9 +9,9 @@
  */
 import { PrismaClient } from '@prisma/client'
 import path from 'node:path'
-import { recordAudit, verifyChain } from '../src/lib/audit'
-import { ASSET_STYLE_LABEL } from '../src/lib/labels'
-import type { AssetStyle } from '../src/lib/engine/types'
+import { recordAudit, verifyChain } from '../../src/lib/audit'
+import { ASSET_STYLE_LABEL } from '../../src/lib/labels'
+import type { AssetStyle } from '../../src/lib/engine/types'
 
 const DB_PATH = path.resolve('prisma/dev.db')
 const prisma = new PrismaClient({ datasourceUrl: `file:${DB_PATH}` })

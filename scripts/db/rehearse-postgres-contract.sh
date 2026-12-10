@@ -16,5 +16,5 @@ fi
 
 npx prisma db push --schema prisma/schema.postgres.prisma --skip-generate
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/rls.sql
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/verify-postgres-rls.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/db/verify-postgres-rls.sql
 echo "PostgreSQL 合约演练通过：schema、RLS 与验证脚本均已执行"

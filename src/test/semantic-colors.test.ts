@@ -5,8 +5,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
-const DARK = 'src/app/globals.css'
-const LIGHT = 'src/app/themes.css'
+const DARK = 'src/styles/globals.css'
+const LIGHT = 'src/styles/themes.css'
 /** 只用做圆点/描边的颜色（非正文）按 3:1 检查 */
 const GRAPHIC_ONLY = new Set(['--color-up', '--color-down'])
 

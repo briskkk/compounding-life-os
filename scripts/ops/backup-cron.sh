@@ -3,4 +3,4 @@
 set -e
 cd /Users/hua/Projects/Portfolio
 export PATH="/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-/usr/local/bin/node node_modules/.bin/tsx scripts/backup.ts
+/usr/local/bin/node node_modules/.bin/tsx scripts/ops/backup.ts

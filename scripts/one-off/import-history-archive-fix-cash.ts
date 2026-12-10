@@ -20,9 +20,9 @@ import { PrismaClient } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { recordAudit, verifyChain } from '../src/lib/audit'
-import { foldTransactions, type LedgerTx } from '../src/lib/engine/ledger'
-import { rebuildSnapshots } from '../src/lib/snapshots'
+import { recordAudit, verifyChain } from '../../src/lib/audit'
+import { foldTransactions, type LedgerTx } from '../../src/lib/engine/ledger'
+import { rebuildSnapshots } from '../../src/lib/snapshots'
 
 const DB_PATH = path.resolve('prisma/dev.db')
 const prisma = new PrismaClient({ datasourceUrl: `file:${DB_PATH}` })

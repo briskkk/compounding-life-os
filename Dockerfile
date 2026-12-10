@@ -18,7 +18,7 @@ RUN apk add --no-cache curl sqlite python3
 COPY --from=build /app ./
 # schema 备份：数据卷首次挂载为空时由入口脚本恢复
 RUN cp /app/prisma/schema.prisma /app/schema.prisma.dist \
-  && chmod +x /app/scripts/docker-entrypoint.sh
+  && chmod +x /app/scripts/ops/docker-entrypoint.sh
 EXPOSE 3000
 VOLUME ["/app/prisma"]
-ENTRYPOINT ["/app/scripts/docker-entrypoint.sh"]
+ENTRYPOINT ["/app/scripts/ops/docker-entrypoint.sh"]

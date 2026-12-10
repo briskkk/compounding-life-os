@@ -83,7 +83,7 @@ Authorization: Bearer <专用导出凭证>
 
 `publicFields` 必须显式列出全部四组约定数据，避免无意扩大公开面；v1 暂不支持缺少必须字段的变体。授权人为该家庭当前 OWNER/ADMIN，每次读取重新验证。每个凭证只能归属于一个配置，可保留多个 hash 轮换；原始凭证只交给运营插件，不放在 URL、源码或配置文件中。
 
-本机运行 `npx tsx scripts/creator-export-token.ts` 生成 256 位随机原始 token 和 SHA-256 hash；保管 token，仅把 hash 写入配置。该命令不写文件、不激活任何 profile。不要复用登录 Session 或全局 Key。
+本机运行 `npx tsx scripts/dev/creator-export-token.ts` 生成 256 位随机原始 token 和 SHA-256 hash；保管 token，仅把 hash 写入配置。该命令不写文件、不激活任何 profile。不要复用登录 Session 或全局 Key。
 
 显式日历示例（这里只演示格式，交易日必须自行核对）：
 

@@ -22,14 +22,14 @@ import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { recordAudit, verifyChain } from '../src/lib/audit'
-import { foldTransactions, type LedgerTx } from '../src/lib/engine/ledger'
-import { rebuildSnapshots } from '../src/lib/snapshots'
+import { recordAudit, verifyChain } from '../../src/lib/audit'
+import { foldTransactions, type LedgerTx } from '../../src/lib/engine/ledger'
+import { rebuildSnapshots } from '../../src/lib/snapshots'
 
 const DB_PATH = path.resolve('prisma/dev.db')
 const XLSX_PATH = '/Users/hua/Documents/Portfolio.xlsx'
 const PYTHON = path.resolve('outputs/venv/bin/python')
-const DUMPER = path.resolve('scripts/import-history-archive-dump.py')
+const DUMPER = path.resolve('scripts/one-off/import-history-archive-dump.py')
 
 const prisma = new PrismaClient({ datasourceUrl: `file:${DB_PATH}` })
 

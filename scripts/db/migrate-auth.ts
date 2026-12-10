@@ -6,7 +6,7 @@
 import { PrismaClient } from '@prisma/client'
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
-import { hashPassword } from '../src/lib/auth/password'
+import { hashPassword } from '../../src/lib/auth/password'
 
 const prisma = new PrismaClient({ datasourceUrl: `file:${path.resolve('prisma/dev.db')}` })
 

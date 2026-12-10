@@ -1,5 +1,5 @@
 /** 在线一致备份入口；BACKUP_DIR / BACKUP_DATABASE_PATH / BACKUP_KEEP 可覆盖默认值。 */
-import { backupNow } from '../src/lib/backup'
+import { backupNow } from '../../src/lib/backup'
 
 try {
   const result = backupNow()

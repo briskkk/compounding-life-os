@@ -9,8 +9,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline/promises'
 import { stdin as input, stdout as output } from 'node:process'
-import { recordAudit } from '../src/lib/audit'
-import { hashPassword } from '../src/lib/auth/password'
+import { recordAudit } from '../../src/lib/audit'
+import { hashPassword } from '../../src/lib/auth/password'
 
 // 显式锚定当前工作目录的 dev.db（符号链接 node_modules 时，相对路径可能解析到别处）
 const prisma = new PrismaClient({ datasourceUrl: `file:${path.resolve('prisma/dev.db')}` })
