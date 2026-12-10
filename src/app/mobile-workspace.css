@@ -50,7 +50,7 @@
   .asset-history-details th:nth-child(-n+2) { width: 18%; }
   .asset-history-details th:nth-child(3) { width: 22%; }
   .asset-history-details :is(th, td) { padding-inline: 0.4rem; }
-  .terminal-main .workflow-domain-nav { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  .terminal-main .workflow-domain-nav { min-width: 0; max-width: 100%; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
   .terminal-main .workflow-domain-nav.asset-domain-nav { flex-wrap: wrap; overflow: visible; gap: 4px 8px; }
   .terminal-main .workflow-domain-nav a { flex: 0 0 auto; min-height: 44px; display: inline-flex; align-items: center; }
   .terminal-topbar {

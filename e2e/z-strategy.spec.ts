@@ -116,6 +116,9 @@ test('组合目标不足 100% 时说明差额并可指定分组补足后保存',
   await expect(page.getByRole('status').getByText(/还差 31\.4 个百分点/)).toBeVisible()
   for (const width of [360, 560, 800, 1280]) {
     await page.setViewportSize({ width, height: 900 })
+    // 侧栏收进屏外的 transform 过渡约 220ms。过渡中途左侧会探出几个像素，
+    // 立刻读 scrollWidth 会把动画帧当成页面溢出。
+    await page.waitForTimeout(350)
     const layout = await page.evaluate(() => {
       const { clientWidth, scrollWidth } = document.documentElement
       const overflow = scrollWidth - clientWidth
