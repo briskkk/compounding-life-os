@@ -9,7 +9,10 @@ export const QDII_INDEX_MAP: Record<string, { index: string; name: string }> = {
   '021000': { index: 'USNDX', name: '纳斯达克100' },
   '040046': { index: 'USNDX', name: '纳斯达克100' },
   '014978': { index: 'USNDX', name: '纳斯达克100' },
+  '019441': { index: 'USNDX', name: '纳斯达克100' },
+  '019442': { index: 'USNDX', name: '纳斯达克100' },
   '021778': { index: 'USNDX', name: '纳斯达克100' },
+  '022525': { index: 'USNDX', name: '纳斯达克100' },
 }
 
 /**
@@ -19,9 +22,12 @@ export const QDII_INDEX_MAP: Record<string, { index: string; name: string }> = {
 export const QDII_FUND_SYMBOLS = new Set([
   '012348', // 天弘恒生科技指数发起式（QDII）A
   '014978', // 华安纳斯达克100ETF联接（QDII）C
+  '019441', // 万家纳斯达克100指数发起式（QDII）A
+  '019442', // 万家纳斯达克100指数发起式（QDII）C
   '019671', // 广发港股创新药ETF联接（QDII）C
   '021000', // 南方纳斯达克100指数发起（QDII）I
   '021778', // 广发纳指100ETF联接（QDII）人民币F
+  '022525', // 天弘纳斯达克100指数发起（QDII）D
   '040046', // 华安纳斯达克100ETF联接（QDII）A
   '539001', // 建信纳斯达克100指数（QDII）A人民币
 ])
