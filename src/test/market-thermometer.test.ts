@@ -11,6 +11,7 @@ import {
   simulateCashDeployment,
 } from '@/lib/engine/market-thermometer'
 import {
+  parseCboeDailyCsv,
   parseCnnFearGreed,
   parseDanjuanValuations,
   parseYahooDailySnapshot,
@@ -216,5 +217,31 @@ describe('持仓市场温度计引擎', () => {
     })
     expect(dj.sh000300?.pe).toBe(12.1)
     expect(dj.sh000300?.evaType).toBe('low')
+  })
+
+  it('正确解析 CBOE 官方 VXN/GVZ 日线 CSV 作为 Yahoo 限流兜底', () => {
+    const vxn = parseCboeDailyCsv(
+      [
+        'DATE,OPEN,HIGH,LOW,CLOSE',
+        '12/08/2026,31.880000,32.440000,30.180000,30.500000',
+        '12/09/2026,30.740000,32.110000,28.560000,28.870000',
+      ].join('\n'),
+      '^VXN',
+      '纳斯达克100恐慌指数 (VXN)',
+    )
+    expect(vxn.source).toBe('CBOE')
+    expect(vxn.latest).toBe(28.87)
+    expect(vxn.prevClose).toBe(30.5)
+    expect(vxn.asOf).toBe('2026-12-09T00:00:00.000Z')
+    expect(vxn.points).toHaveLength(2)
+
+    const gvz = parseCboeDailyCsv(
+      ['DATE,GVZ', '12/08/2026,29.640000', '12/09/2026,29.930000'].join('\n'),
+      '^GVZ',
+      '黄金波动率指数 (GVZ)',
+    )
+    expect(gvz.source).toBe('CBOE')
+    expect(gvz.latest).toBe(29.93)
+    expect(gvz.prevClose).toBe(29.64)
   })
 })
