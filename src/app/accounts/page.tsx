@@ -20,6 +20,7 @@ import { investmentPlanMatchesBuy, type InvestmentPlanInput } from '@/lib/engine
 import { dateKeyAt } from '@/lib/engine/watch-market'
 import { loadTradingDayPositions } from '@/lib/services/trading-day-positions'
 import { AssetDomainNav } from '@/components/asset-domain-nav'
+import { RecordDomainNav } from '@/components/record-domain-nav'
 
 export const dynamic = 'force-dynamic'
 
@@ -324,7 +325,7 @@ export default async function AccountsPage({
         )}
       />
 
-      <AssetDomainNav active={activeView === 'calendar' ? 'calendar' : 'accounts'} />
+      {activeView === 'calendar' ? <RecordDomainNav active="calendar" /> : <AssetDomainNav active="accounts" />}
 
       {!canWrite && <ReadOnlyNotice what="可以查看账户、资产与负债，但不能新建或修改" />}
 

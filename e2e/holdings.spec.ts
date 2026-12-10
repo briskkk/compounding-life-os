@@ -387,8 +387,8 @@ test('看盘页：可投资组合估值保留，收益历史由资产承接', as
   await expect(page.getByRole('region', { name: '近 30 日表现' })).toHaveCount(0)
   await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '复盘' }).click()
   await expect(page.getByRole('navigation', { name: '复盘视图' }).getByRole('link', { name: '收益历史', exact: true })).toHaveCount(0)
-  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '资产' }).click()
-  await expect(page.getByRole('navigation', { name: '资产视图' }).getByRole('link', { name: '收益历史' })).toHaveAttribute('href', '/positions/returns')
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '看盘' }).click()
+  await expect(page.getByRole('navigation', { name: '看盘视图' }).getByRole('link', { name: '收益历史' })).toHaveAttribute('href', '/positions/returns')
   await expect(page.locator('#history-chart, #history-calendar')).toHaveCount(0)
 })
 

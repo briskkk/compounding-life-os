@@ -1,12 +1,15 @@
 import { PendingNavLink } from '@/components/pending-nav-link'
 import { cx } from '@/lib/format'
 
-export type RecordDomainView = 'transactions' | 'plans' | 'imports'
+export type RecordDomainView = 'confirmations' | 'plans' | 'calendar' | 'reconciliation' | 'imports' | 'transactions'
 
 const RECORD_DOMAIN_VIEWS: Array<{ key: RecordDomainView; href: string; label: string }> = [
-  { key: 'transactions', href: '/transactions', label: '交易流水' },
+  { key: 'confirmations', href: '/fund-confirmations', label: '基金确认' },
   { key: 'plans', href: '/investment-plans', label: '定投核对' },
+  { key: 'calendar', href: '/accounts?view=calendar', label: '资金日历' },
+  { key: 'reconciliation', href: '/reconciliation', label: '账户对账' },
   { key: 'imports', href: '/transactions/imports', label: '导入记录' },
+  { key: 'transactions', href: '/transactions', label: '交易流水' },
 ]
 
 export function RecordDomainNav({ active }: { active: RecordDomainView }) {

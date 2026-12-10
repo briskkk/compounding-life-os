@@ -3,6 +3,7 @@
 // 收益日历当日明细弹窗：原生 <dialog> 模态（与 goal-edit-dialog 同一 a11y 模式：
 // Esc 关闭、焦点圈禁、关闭后焦点归还均为 showModal() 原生行为，这里只补遮罩点击关闭）
 import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import type { PerformanceCurvePoint } from '@/lib/engine/period-performance'
 import type { TxType } from '@/lib/engine/types'
 import { getCalendarDayTransactions, type CalendarDayTransaction } from '@/lib/calendar-actions'
@@ -148,6 +149,16 @@ export function ReturnsDayDialog({ detail, onClose, assetIds }: { detail: DayDet
                 ))}
               </ul>
             )}
+          </div>
+
+          <div className="mt-4 flex justify-end border-t border-line pt-3">
+            <Link
+              href={`/watch?date=${detail.date}`}
+              onClick={() => dialogRef.current?.close()}
+              className="inline-flex min-h-9 items-center rounded-md border border-line bg-panel2 px-3 text-[13px] font-medium text-accent transition-colors hover:border-accent"
+            >
+              查看当日看盘与大盘对比 →
+            </Link>
           </div>
         </div>
       )}

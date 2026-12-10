@@ -82,9 +82,9 @@ test('账户中心不再展示资金计划，定投核对仍可进入', async ({
 test('资金日历只列账本实际买卖，并可下钻到当日流水', async ({ page }) => {
   await page.goto('/accounts?view=calendar&month=2026-06&day=2026-06-15')
   await expect(page.getByRole('heading', { level: 1, name: '资金日历' })).toBeVisible()
-  await expect(page.getByRole('navigation', { name: '资产视图' }).getByRole('link', { name: '资金日历' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: '记录视图' }).getByRole('link', { name: '资金日历' })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('navigation', { name: '账户中心视图' })).toHaveCount(0)
-  await expect(page.getByRole('navigation', { name: '记录视图' })).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: '资产视图' })).toHaveCount(0)
   await expect(page.getByText('实际买入').first()).toBeVisible()
   // 计划层内容不再出现在日历上
   await expect(page.getByText('本月定投计划')).toHaveCount(0)

@@ -6,6 +6,7 @@ import { fundConfirmationDate, isQdiiFund } from '@/lib/engine/fund-order'
 import { fmtDate, fmtMoney } from '@/lib/format'
 import { Empty, PageHeader, SetupScreen } from '@/components/ui'
 import { FundConfirmationCard } from '@/components/fund-confirmation-card'
+import { RecordDomainNav } from '@/components/record-domain-nav'
 
 export const dynamic = 'force-dynamic'
 
@@ -47,6 +48,8 @@ export default async function FundConfirmationsPage({
         description="核对官方净值与平台份额。预览不改账，确认后才替换待确认流水。"
         right={<Link href="/transactions" className="fund-confirm-back">查看全部流水 →</Link>}
       />
+
+      <RecordDomainNav active="confirmations" />
 
       <section className="fund-confirm-overview" aria-label="基金确认概览">
         <div><span>待确认申购</span><strong className="num">{pendingShares}</strong><small>核对平台份额</small></div>

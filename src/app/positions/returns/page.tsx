@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation'
 import { PortfolioHistory } from '@/components/portfolio-history'
 import Link from 'next/link'
-import { AssetDomainNav } from '@/components/asset-domain-nav'
+import { WatchDomainNav } from '@/components/watch-domain-nav'
 import './history.css'
 import { prisma } from '@/lib/db'
 import { getSession } from '@/lib/session'
@@ -60,7 +60,7 @@ export default async function AssetReturnsPage({
       <header className="asset-returns-header">
         <h1 className="page-title">收益历史</h1>
       </header>
-      <AssetDomainNav active="returns" />
+      <WatchDomainNav active="returns" />
       <div className="asset-returns-scope">
         <PerformanceScopePicker options={data.scopes} value={data.scope.key} />
         {scopeLabel && <Link href={`/review/groups${reviewQueryString(reviewPerformanceQuery({

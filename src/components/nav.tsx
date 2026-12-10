@@ -42,24 +42,36 @@ export const NAV_GROUPS: Array<{
           { href: '/positions', label: '持仓明细', match: (p, v) => (p === '/positions' || (p.startsWith('/positions/') && !p.startsWith('/positions/returns'))) && v !== 'composition' },
           { href: '/positions?view=composition', label: '结构分析', match: (p, v) => p === '/positions' && v === 'composition' },
           { href: '/accounts', label: '账户与负债', match: (p, v) => (p === '/accounts' || p.startsWith('/accounts/')) && v !== 'calendar' },
-          { href: '/positions/returns', label: '收益历史', match: (p) => p.startsWith('/positions/returns') },
-          { href: '/accounts?view=calendar', label: '资金日历', match: (p, v) => p === '/accounts' && v === 'calendar' },
           { href: '/allocation', label: '配置目标', match: (p) => p.startsWith('/allocation') },
         ],
       },
-      { href: '/watch', label: '看盘', icon: 'activity', aliases: '投资 今日 行情 分组当日表现', matchPrefixes: ['/watch'] },
+      {
+        href: '/watch',
+        label: '看盘',
+        icon: 'activity',
+        aliases: '投资 今日 行情 收益历史 收益日历 分组当日表现',
+        matchPrefixes: ['/watch', '/positions/returns'],
+        subNavLabel: '看盘视图',
+        children: [
+          { href: '/watch', label: '今日看盘', match: (p) => p === '/watch' || p.startsWith('/watch/') },
+          { href: '/positions/returns', label: '收益历史', match: (p) => p.startsWith('/positions/returns') },
+        ],
+      },
       { href: '/thermometer', label: '市场温度', icon: 'thermometer', aliases: '温度计 恐慌指数 VXN VIX CNN 恐贪 估值 红绿灯 抄底 止盈', matchPrefixes: ['/thermometer'] },
       {
-        href: '/transactions',
+        href: '/fund-confirmations',
         label: '记录',
         icon: 'ledger',
-        aliases: '流水 定投 导入',
-        matchPrefixes: ['/transactions', '/investment-plans'],
+        aliases: '基金确认 定投 资金日历 对账 导入 流水',
+        matchPrefixes: ['/fund-confirmations', '/investment-plans', '/reconciliation', '/transactions'],
         subNavLabel: '记录视图',
         children: [
-          { href: '/transactions', label: '交易流水', match: (p) => p === '/transactions' },
+          { href: '/fund-confirmations', label: '基金确认', match: (p) => p.startsWith('/fund-confirmations') },
           { href: '/investment-plans', label: '定投核对', match: (p) => p.startsWith('/investment-plans') },
+          { href: '/accounts?view=calendar', label: '资金日历', match: (p, v) => p === '/accounts' && v === 'calendar' },
+          { href: '/reconciliation', label: '账户对账', match: (p) => p.startsWith('/reconciliation') },
           { href: '/transactions/imports', label: '导入记录', match: (p) => p.startsWith('/transactions/imports') },
+          { href: '/transactions', label: '交易流水', match: (p) => p === '/transactions' },
         ],
       },
       {
@@ -95,7 +107,8 @@ export const NAV_GROUPS: Array<{
   },
 ]
 
-export function navMatchScore(pathname: string, link: NavPrimaryItem): number {
+export function navMatchScore(pathname: string, link: NavPrimaryItem, viewParam: string | null = null): number {
+  if (link.children?.some((child) => child.match(pathname, viewParam))) return 100
   return Math.max(...link.matchPrefixes.map((prefix) => {
     if (prefix === '/') return pathname === '/' ? 1 : -1
     return pathname === prefix || pathname.startsWith(`${prefix}/`) ? prefix.length : -1
@@ -116,7 +129,7 @@ function NavInner({ mobile = false, hidden = false }: { mobile?: boolean; hidden
 
   const activeHref = NAV_GROUPS
     .flatMap((group) => group.links)
-    .map((link) => ({ href: link.href, score: navMatchScore(pathname, link) }))
+    .map((link) => ({ href: link.href, score: navMatchScore(pathname, link, viewParam) }))
     .filter((item) => item.score >= 0)
     .sort((a, b) => b.score - a.score)[0]?.href
 

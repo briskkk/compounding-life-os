@@ -120,3 +120,52 @@ export async function yahooIndexQuote(symbol: string, timezone: string): Promise
   if (!quote) throw new Error(`Yahoo 无有效指数报价：${symbol}`)
   return quote
 }
+
+/** 从 Yahoo 日线响应中提取指定交易日（或之前最近交易日）的收盘价与前收，用于历史看盘大盘对比 */
+export function parseYahooIndexHistoryOnDate(
+  json: YahooChartResponse,
+  symbol: string,
+  targetDate: string,
+  timezone: string,
+): QuoteData | null {
+  const result = json.chart?.result?.[0]
+  const timestamps = result?.timestamp ?? []
+  const closes = result?.indicators?.quote?.[0]?.close ?? []
+  const byDate = new Map<string, { ts: number; close: number }>()
+  for (let i = 0; i < Math.min(timestamps.length, closes.length); i++) {
+    const close = closes[i]
+    const ts = timestamps[i]
+    if (close == null || !Number.isFinite(close) || close <= 0 || !Number.isFinite(ts)) continue
+    const day = dateKeyAt(new Date(ts * 1000), timezone)
+    byDate.set(day, { ts, close })
+  }
+  const days = [...byDate.keys()].sort()
+  const idx = days.findLastIndex((day) => day <= targetDate)
+  if (idx < 0) return null
+  const tradingDate = days[idx]
+  const current = byDate.get(tradingDate)!
+  const prevClose = idx > 0 ? byDate.get(days[idx - 1])!.close : 0
+  return {
+    symbol,
+    price: current.close,
+    prevClose,
+    changePct: prevClose > 0 ? current.close / prevClose - 1 : 0,
+    asOf: new Date(current.ts * 1000).toISOString(),
+    tradingDate,
+    source: 'YAHOO',
+    kind: 'MARKET',
+    freshness: 'UNKNOWN',
+  }
+}
+
+export async function yahooIndexQuoteOnDate(symbol: string, targetDate: string, timezone: string): Promise<QuoteData> {
+  const targetMs = new Date(`${targetDate}T12:00:00Z`).getTime()
+  const period1 = Math.floor((targetMs - 14 * 86_400_000) / 1000)
+  const period2 = Math.floor((targetMs + 2 * 86_400_000) / 1000)
+  const json = await fetchYahooJson(
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&period1=${period1}&period2=${period2}`,
+  )
+  const quote = parseYahooIndexHistoryOnDate(json, symbol, targetDate, timezone)
+  if (!quote) throw new Error(`Yahoo 无历史指数报价：${symbol} @ ${targetDate}`)
+  return quote
+}

@@ -25,6 +25,9 @@ import { parseWatchSort } from '@/lib/engine/watch-filter'
 import { TableScroll } from './table-scroll'
 import { SortHeader } from './sort-header'
 import { MarketIndexBoard } from './market-index-board'
+import { WatchDomainNav } from './watch-domain-nav'
+import { INDEX_MARKETS } from '@/lib/market/index-watchlist'
+import type { QuoteData } from '@/lib/market/provider'
 import { StrategyGroups } from './strategy-groups'
 import type { GroupDayReturn } from '@/lib/engine/strategy-groups'
 import { hasWatchDayPnl, summarizeWatchGroups, watchHoldingValue, type StaticRow, type WatchHolding } from '@/lib/engine/watch-holdings'
@@ -87,6 +90,8 @@ export function WatchClient({
   const [portfolio, setPortfolio] = useState<string | null>(initialPortfolio)
   const [onlyExcluded, setOnlyExcluded] = useState(initialOnlyExcluded)
   const [showAllRows, setShowAllRows] = useState(false)
+  const [benchmarkSymbol, setBenchmarkSymbol] = useState<string>('sh000300')
+  const [indexQuotes, setIndexQuotes] = useState<Record<string, QuoteData>>({})
   const pathname = usePathname()
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -399,6 +404,30 @@ export function WatchClient({
     writeUrl(filterValue, next)
   }
 
+  useEffect(() => {
+    const saved = window.localStorage.getItem('portfolio-watch-benchmark')
+    if (saved && INDEX_MARKETS.some((m) => m.indices.some((i) => i.symbol === saved))) {
+      setBenchmarkSymbol(saved)
+    }
+  }, [])
+
+  function selectBenchmark(symbol: string) {
+    setBenchmarkSymbol(symbol)
+    window.localStorage.setItem('portfolio-watch-benchmark', symbol)
+  }
+
+  const allBenchmarkOptions = useMemo(
+    () => INDEX_MARKETS.flatMap((market) => market.indices.map((idx) => ({ ...idx, marketLabel: market.label }))),
+    [],
+  )
+  const activeBenchmarkOption = allBenchmarkOptions.find((item) => item.symbol === benchmarkSymbol) ?? allBenchmarkOptions[1]
+  const activeBenchmarkQuote = indexQuotes[activeBenchmarkOption.symbol]
+  const benchmarkClosed = Boolean(historical && reportDay && activeBenchmarkQuote?.tradingDate && activeBenchmarkQuote.tradingDate !== reportDay)
+  const benchmarkPct = activeBenchmarkQuote && activeBenchmarkQuote.prevClose > 0 && !benchmarkClosed
+    ? (activeBenchmarkQuote.price - activeBenchmarkQuote.prevClose) / activeBenchmarkQuote.prevClose
+    : null
+  const excessPct = dayPct != null && benchmarkPct != null ? dayPct - benchmarkPct : null
+
   return (
     <div className="page-shell watch-workbench">
       <header className="watch-workbench-header">
@@ -406,7 +435,15 @@ export function WatchClient({
         <WatchDateNavigation dates={dates} today={loadedDay} />
       </header>
 
-      {!historical && <MarketIndexBoard />}
+      <WatchDomainNav active="watch" />
+
+      <MarketIndexBoard
+        date={historical ? reportDay : undefined}
+        portfolioDayPct={dayPct}
+        selectedSymbol={activeBenchmarkOption.symbol}
+        onSelectSymbol={selectBenchmark}
+        onQuotesChange={setIndexQuotes}
+      />
 
       <section className="watch-monitor-grid" aria-labelledby="watch-today-title">
         <div className="watch-chart-panel">
@@ -421,6 +458,39 @@ export function WatchClient({
             <span className={cx('num', dayPct == null ? 'text-ink-faint' : pnlTone)}>
               {fmtPct(dayPct, { sign: true })}
             </span>
+          </div>
+          <div className="watch-benchmark-compare" data-testid="watch-benchmark-compare">
+            <label className="inline-flex items-center gap-1.5">
+              <span>大盘对比</span>
+              <select
+                aria-label="选择对比大盘指数"
+                value={activeBenchmarkOption.symbol}
+                onChange={(event) => selectBenchmark(event.target.value)}
+                className="watch-benchmark-select"
+              >
+                {allBenchmarkOptions.map((item) => (
+                  <option key={item.symbol} value={item.symbol}>
+                    {item.label}（{item.marketLabel}）
+                  </option>
+                ))}
+              </select>
+            </label>
+            {benchmarkClosed ? (
+              <span className="text-ink-faint">该日休市（沿用 {activeBenchmarkQuote?.tradingDate} 收盘）</span>
+            ) : benchmarkPct != null ? (
+              <>
+                <span className={cx('num', benchmarkPct >= 0 ? 'text-up' : 'text-down')}>
+                  指数 {fmtPct(benchmarkPct, { sign: true })}
+                </span>
+                {excessPct != null && (
+                  <span className={cx('watch-benchmark-alpha num', excessPct >= 0 ? 'text-up' : 'text-down')}>
+                    {excessPct >= 0 ? '跑赢大盘' : '跑输大盘'} {fmtPct(excessPct, { sign: true })}
+                  </span>
+                )}
+              </>
+            ) : (
+              <span className="text-ink-faint">指数数据读取中或暂无报价</span>
+            )}
           </div>
           <div className="watch-chart-evidence">
             {report ? <span>{valuationStatusText(report)}</span> : historical && <span>该日期暂无收益记录</span>}
