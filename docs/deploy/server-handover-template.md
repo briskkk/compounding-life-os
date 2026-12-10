@@ -1,8 +1,6 @@
-# Family Wealth OS — 生产服务器信息总览
+# Family Wealth OS — 生产服务器信息模板
 
-> 用途：可供任何协作者 Agent 自行 SSH 连接并运维这台腾讯云 CVM 的唯一权威清单。
-> 采集时间：**2026-11-16 11:28 (CST)**，全部数据均为服务器实时探测结果。
-> 安全提示：私钥与应用登录密码属敏感凭证，**不写入本文件**，须通过安全渠道单独提供。
+> 用途：运维腾讯云 CVM 的信息清单模板。真实服务器的 IP、SSH 私钥路径、域名等敏感信息请在本地安全保存，**切勿写入 Git 仓库**。
 
 ---
 
@@ -10,14 +8,14 @@
 
 | 项 | 值 |
 |---|---|
-| 公网 IP | `111.229.116.222` |
+| 公网 IP | `<SERVER_IP>` |
 | SSH 端口 | `22`（入站已放通） |
 | 登录用户 | `ubuntu`（uid 1000，已在 `docker` 组 → 免 sudo 跑 docker） |
-| 认证方式 | SSH 私钥 `MBP.pem`（用户本机 `/Users/hua/.ssh/MBP.pem`，权限需 600） |
+| 认证方式 | SSH 私钥 `<SSH_KEY>.pem`（用户本机 `<SSH_KEY_PATH>`，权限需 600） |
 | 主机指纹 | 首次连接可 `-o StrictHostKeyChecking=no` 跳过确认 |
 
 ```bash
-ssh -i /Users/hua/.ssh/MBP.pem -o StrictHostKeyChecking=no ubuntu@111.229.116.222
+ssh -i <SSH_KEY_PATH> -o StrictHostKeyChecking=no ubuntu@<SERVER_IP>
 ```
 
 ---
@@ -49,10 +47,10 @@ ssh -i /Users/hua/.ssh/MBP.pem -o StrictHostKeyChecking=no ubuntu@111.229.116.22
 ### 访问地址
 | 入口 | 状态 |
 |---|---|
-| **https://huayanpei.com**（主入口） | 307 → `/login`（未登录属正常） |
-| https://huayanpei.com/login | **200** |
-| http://huayanpei.com | **301** 永久跳转到 HTTPS |
-| http://111.229.116.222 | 可访问（IP 直连，非证书域名） |
+| **https://<YOUR_DOMAIN>**（主入口） | 307 → `/login`（未登录属正常） |
+| https://<YOUR_DOMAIN>/login | **200** |
+| http://<YOUR_DOMAIN> | **301** 永久跳转到 HTTPS |
+| http://<SERVER_IP> | 可访问（IP 直连，非证书域名） |
 
 ---
 
@@ -66,7 +64,7 @@ ssh -i /Users/hua/.ssh/MBP.pem -o StrictHostKeyChecking=no ubuntu@111.229.116.22
 | 产品信息卷 | `family-wealth-os_fwos-product-information`（2026-11 新功能，独立卷，不影响主库） |
 | 反向代理 | Nginx 1.24，配置 `/etc/nginx/conf.d/family-wealth-os.conf` |
 | Nginx 行为 | 80 → 301 跳 HTTPS；443 ssl http2 → `proxy_pass http://127.0.0.1:3000` |
-| TLS 证书 | Let's Encrypt，`/etc/letsencrypt/live/huayanpei.com/`（fullchain.pem / privkey.pem） |
+| TLS 证书 | Let's Encrypt，`/etc/letsencrypt/live/<YOUR_DOMAIN>/`（fullchain.pem / privkey.pem） |
 | 证书有效期 | **2027-02-04**（剩余 80 天，已自动续期一次，链路验证有效） |
 | 续期机制 | `snap.certbot.renew.timer` + deploy hook `/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh` |
 | 入口脚本 | `scripts/docker-entrypoint.sh`：每次启动同步 `schema.prisma.dist` 到卷并执行 `prisma db push` |
@@ -183,7 +181,7 @@ crontab -l && ls -la /opt/fwos-logs/ && tail -20 /opt/fwos-logs/fwos-update.log
 
 ## 10. 交接 Checklist
 
-- [ ] 已取得 `MBP.pem`（`chmod 600`），可成功 SSH
+- [ ] 已取得 `<SSH_KEY>.pem`（`chmod 600`），可成功 SSH
 - [ ] 已知晓：HTTPS 主入口、307 属正常、IP 直连非证书域名
 - [ ] 已读第 7 节全部 9 条坑位（尤其第 1 条 cron 日志权限）
 - [ ] 已知 `server-update.sh` 手动执行的正确顺序（先 reset 再跑）

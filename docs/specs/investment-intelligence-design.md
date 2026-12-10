@@ -463,7 +463,7 @@ interface ReviewExplanation {
 - 不自动保存。用户点击“采纳到我的笔记”后，内容才作为用户选择进入复盘笔记与审计记录。
 - AI 不可用时，整个长期复盘、决策库和假设实验仍完整可用。
 
-本边界已由 [ADR-021](adr/021-investment-intelligence-evidence-boundary.md) 接受。P3 可以按该边界实施；ADR-011 对旧洞察、建议、资产聊天和相关数据表的移除决定继续有效。
+本边界已由 [ADR-021](../adr/021-investment-intelligence-evidence-boundary.md) 接受。P3 可以按该边界实施；ADR-011 对旧洞察、建议、资产聊天和相关数据表的移除决定继续有效。
 
 ## 11. 技术架构
 

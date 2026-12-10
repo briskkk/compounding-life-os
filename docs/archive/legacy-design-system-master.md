@@ -1,4 +1,6 @@
-# Family Wealth OS — Design System
+> **已归档（Archived）**：本文件为早期桌面终端风格设计草案，已被 [ADR-035](../adr/035-family-wealth-workspace-ui.md)、[ADR-046](../adr/046-compound-life-workspace.md)、[ADR-051](../adr/051-mobile-web-browsing.md) 及现行规范 [docs/design/DESIGN.md](../design/DESIGN.md) 完全替代，仅作历史留档，**不得作为当前实现依据**。
+
+# Family Wealth OS — Design System (Legacy Archive)
 
 This file is the implementation source of truth derived from the approved high-fidelity boards.
 

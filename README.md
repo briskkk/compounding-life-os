@@ -222,7 +222,7 @@ SQLite 数据库保存在持久化卷 `fwos-data` 中。你可以在界面「设
 <details>
 <summary><strong>生产部署、PostgreSQL 迁移与环境变量</strong></summary>
 
-- **云服务器与 HTTPS**：完整部署步骤见 [DEPLOY-TENCENT-CLOUD.md](DEPLOY-TENCENT-CLOUD.md) 与 [DEPLOY-DNS.md](DEPLOY-DNS.md)。
+- **云服务器与 HTTPS**：完整部署步骤见 [docs/deploy/tencent-cloud.md](docs/deploy/tencent-cloud.md) 与 [docs/deploy/dns-and-https.md](docs/deploy/dns-and-https.md)。
 - **PostgreSQL + 行级安全（RLS）**：内置双 Schema 一致性门禁与迁移脚本（`scripts/migrate-to-postgres.ts`、`prisma/rls.sql`），详见 [ADR-007](docs/adr/007-local-first-database-strategy.md)。
 - **环境变量**：复制 [.env.example](.env.example) 按需配置 `DATABASE_URL`、`BRAND_NAME`、`MARKET_PROVIDER` 等。
 
@@ -252,7 +252,7 @@ npm run db:rehearse-postgres # 验证双 Schema 同步与 PostgreSQL RLS 契约
 | [context/DECISIONS.md](context/DECISIONS.md) | 架构决策索引（ADR-001 至 ADR-066） |
 | [context/CODEBASE_MAP.md](context/CODEBASE_MAP.md) | 路由、API、领域引擎与行情层代码地图 |
 | [context/DOMAIN_MODEL.md](context/DOMAIN_MODEL.md) | 账本、双口径估值、TWR / XIRR 与在途资金口径定义 |
-| [design.md](design.md) | Compound Life 视觉系统、语义色与响应式规范 |
+| [docs/design/DESIGN.md](docs/design/DESIGN.md) | Compound Life 视觉系统、语义色与响应式规范 |
 | [docs/mobile-app/APP_PLAN.md](docs/mobile-app/APP_PLAN.md) | 独立移动端 App 接口与认证对接说明 |
 | [docs/desktop/API.md](docs/desktop/API.md) | 桌面端轻量摘要与投资日报接口契约 |
 

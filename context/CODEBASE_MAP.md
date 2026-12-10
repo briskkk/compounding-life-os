@@ -1,7 +1,7 @@
 ---
 status: canonical
 owner: project-maintainers
-last_verified: 2026-11-30
+last_verified: 2026-12-10
 ---
 
 # 代码地图
@@ -39,7 +39,7 @@ last_verified: 2026-11-30
 - `src/components/mobile-position-list.tsx`、`src/app/mobile-workspace.css`：640px 以下持仓同源列表、看盘实时列表及分组表重排、手机常用导航与收益周期/日历适配；核心金额完整，日格约数保留精确详情，正式手机验收范围见 ADR-051。
 - `src/lib/engine/intraday.ts`：`buildIntradayCurves` 返回组合曲线与逐标的当日盈亏序列（看盘行 ↔ 曲线联动），`buildPortfolioCurve` 是它的薄包装。
 - `src/components/terminal-icon.tsx`：壳层和主导航共用的线性 SVG 图标集。
-- `src/app/globals.css`、`src/app/themes.css`、`src/app/compound-workspace.css`：Compound Life 中性工作台、主题与共享控件；`layout.tsx` 导入本地托管的 Inter Variable 与 Noto Sans SC Variable 字体；财务方向、估值和告警继续使用各自的语义色。视觉约定见 [design.md](../design.md)。
+- `src/app/globals.css`、`src/app/themes.css`、`src/app/compound-workspace.css`、`src/app/obsidian-instrument.css`：Compound Life / Obsidian Instrument 工作台、双主题与共享控件；`layout.tsx` 导入本地托管的 Inter Variable、Noto Sans SC Variable 与 JetBrains Mono 字体；财务方向、估值和告警继续使用各自的语义色。视觉约定见 [DESIGN.md](../docs/design/DESIGN.md)。
 - `src/lib/colors.ts`：Recharts 与构成图使用的 JS 色板，通过 CSS 变量读取信息、分类及涨跌语义色，分类不借用盈利色。
 
 Route Handlers：
@@ -60,7 +60,7 @@ Route Handlers：
 - `src/app/api/desktop/glance/route.ts`：真实用户会话的轻量摘要。净资产取引擎状态；`dayPnl`、百分比、覆盖和 `asOfDate` 与看盘 `selectTradingDay` 同一市场交易日。契约见 `docs/desktop/API.md`。
 - `src/app/api/desktop/tasks/route.ts`：真实用户会话的总览待办，附用户/家庭 scope；不加载持仓或行情。
 - `src/app/api/desktop/daily-report/route.ts`、`src/lib/engine/daily-report.ts`、`src/lib/services/daily-report-series.ts`：真实会话投资日报。汇总复用 glance 的市场交易日收益；正收益榜和分钟曲线仍按报价场次，末点须与汇总对上。契约见 `docs/desktop/API.md`。
-- `src/app/api/creator/v1/daily-snapshots/route.ts`、`src/lib/creator-export-contract.ts`、`src/lib/engine/creator-snapshot.ts`、`src/lib/services/creator-export.ts`：独立导出配置/可撤销只读凭证、固定账户可投资范围、北京日期的正式历史日终重放与稳定内容版本；缺证据 pending。契约与虚构联调响应见 `docs/creator-daily-snapshots.md`，默认关闭，无财务写入。
+- `src/app/api/creator/v1/daily-snapshots/route.ts`、`src/lib/creator-export-contract.ts`、`src/lib/engine/creator-snapshot.ts`、`src/lib/services/creator-export.ts`：独立导出配置/可撤销只读凭证、固定账户可投资范围、北京日期的正式历史日终重放与稳定内容版本；缺证据 pending。契约与虚构联调响应见 `docs/specs/creator-daily-snapshots.md`，默认关闭，无财务写入。
 - `src/app/watch/daily/page.tsx`：旧网页日报链接跳至看盘；日报展示和图片生成由客户端提供（ADR-048）。
 - `src/app/api/mobile/returns-calendar/route.ts`：与 Web 看盘同源的日/月/年收益日历、估值缺口和当日流水。
 - `src/app/api/transactions/route.ts`：移动端流水幂等写入（`Idempotency-Key`）与游标分页列表。

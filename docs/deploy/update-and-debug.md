@@ -1,8 +1,8 @@
 # Family Wealth OS · 后续更新与调试指南
 
-> 配套文档：`DEPLOY-TENCENT-CLOUD.md`（首次部署全流程）。本文件讲**上线之后**怎么持续更新代码、怎么排查问题、怎么回滚。
+> 配套文档：[tencent-cloud.md](tencent-cloud.md)（首次部署全流程）。本文件讲**上线之后**怎么持续更新代码、怎么排查问题、怎么回滚。
 >
-> 服务器：`111.229.116.222`（Ubuntu 24.04，Docker + Nginx）。公网：`http://111.229.116.222`
+> 服务器：`<SERVER_IP>`（Ubuntu 24.04，Docker + Nginx）。公网：`http://<SERVER_IP>`
 
 ---
 
@@ -10,7 +10,7 @@
 
 | 位置 | 是否 git 仓库 | 说明 |
 |------|--------------|------|
-| **本地 Mac** `/Users/hua/Projects/Portfolio` | ✅ 是 | `origin` = `git@github.com:briskkk/compounding-life-os.git`，分支 `main` |
+| **本地工作区** `<LOCAL_REPO_PATH>` | ✅ 是 | `origin` = `git@github.com:briskkk/compounding-life-os.git`，分支 `main` |
 | **腾讯云服务器** `/opt/family-wealth-os` | ✅ 是 | 分支 `main`，已配 GitHub Deploy Key（`~/.ssh/fwos_deploy`） |
 
 GitHub 会把旧仓库地址重定向到 `briskkk/compounding-life-os`。现有检出可使用 `git remote set-url origin git@github.com:briskkk/compounding-life-os.git` 更新远程地址。
@@ -23,7 +23,7 @@ GitHub 会把旧仓库地址重定向到 `briskkk/compounding-life-os`。现有�
 
 ---
 
-## 1. 日常更新流程（Mac 为中心，推荐）
+## 1. 日常更新流程（本地推送备用路径）
 
 一条命令搞定。脚本已就绪：`deploy/update.sh`。
 
@@ -64,7 +64,7 @@ FORCE=1 bash deploy/update.sh
 
 ### 2.1 在服务器生成部署密钥
 ```bash
-ssh ubuntu@111.229.116.222
+ssh ubuntu@<SERVER_IP>
 sudo -u ubuntu ssh-keygen -t ed25519 -C "deploy@fwos" -f /home/ubuntu/.ssh/fwos_deploy -N ""
 cat /home/ubuntu/.ssh/fwos_deploy.pub
 ```
@@ -111,18 +111,18 @@ cp /app/schema.prisma.dist /app/prisma/schema.prisma
 ### 3.1 看日志（最常做）
 ```bash
 # 实时跟踪应用日志
-ssh ubuntu@111.229.116.222 'cd /opt/family-wealth-os && docker compose logs -f app'
+ssh ubuntu@<SERVER_IP> 'cd /opt/family-wealth-os && docker compose logs -f app'
 
 # 最近 50 行
-ssh ubuntu@111.229.116.222 'docker logs --tail 50 family-wealth-os-app-1'
+ssh ubuntu@<SERVER_IP> 'docker logs --tail 50 family-wealth-os-app-1'
 
 # Nginx 错误日志
-ssh ubuntu@111.229.116.222 'sudo tail -50 /var/log/nginx/error.log'
+ssh ubuntu@<SERVER_IP> 'sudo tail -50 /var/log/nginx/error.log'
 ```
 
 ### 3.2 进容器里查
 ```bash
-ssh ubuntu@111.229.116.222 'docker exec -it family-wealth-os-app-1 sh'
+ssh ubuntu@<SERVER_IP> 'docker exec -it family-wealth-os-app-1 sh'
 # 容器内：看进程、环境变量、文件
 #   env | grep -E 'MARKET|SEED'
 #   ls -la /app/prisma
@@ -131,10 +131,10 @@ ssh ubuntu@111.229.116.222 'docker exec -it family-wealth-os-app-1 sh'
 ### 3.3 健康检查（一条命令）
 ```bash
 # 服务器本地
-ssh ubuntu@111.229.116.222 'curl -s -o /dev/null -w "app(3000): %{http_code}\n" http://localhost:3000; \
+ssh ubuntu@<SERVER_IP> 'curl -s -o /dev/null -w "app(3000): %{http_code}\n" http://localhost:3000; \
   systemctl is-active nginx; docker ps --format "{{.Names}} {{.Status}}"'
 # 本地 Mac 测公网
-curl -s -o /dev/null -w "公网: %{http_code}\n" http://111.229.116.222
+curl -s -o /dev/null -w "公网: %{http_code}\n" http://<SERVER_IP>
 ```
 
 ### 3.4 数据库调试
@@ -144,19 +144,19 @@ curl -s -o /dev/null -w "公网: %{http_code}\n" http://111.229.116.222
 ```
 ```bash
 # 在容器内用 Prisma 数行（确认数据在）
-ssh ubuntu@111.229.116.222 'docker exec family-wealth-os-app-1 node -e "
+ssh ubuntu@<SERVER_IP> 'docker exec family-wealth-os-app-1 node -e "
 const {PrismaClient}=require(\"@prisma/client\");const p=new PrismaClient();
 p.transaction.count().then(n=>{console.log(\"transactions:\",n);process.exit(0)})"'
 
 # 服务器每日自动备份（cron 03:00）→ /opt/backups/dev-*.db
-ssh ubuntu@111.229.116.222 'ls -lh /opt/backups/'
+ssh ubuntu@<SERVER_IP> 'ls -lh /opt/backups/'
 ```
 
 ### 3.5 Nginx 调试
 ```bash
-ssh ubuntu@111.229.116.222 'sudo nginx -t'            # 校验配置语法
-ssh ubuntu@111.229.116.222 'sudo systemctl reload nginx'  # 改完配置后 reload
-ssh ubuntu@111.229.116.222 'sudo ufw status'          # 确认 22/80/443 开放
+ssh ubuntu@<SERVER_IP> 'sudo nginx -t'            # 校验配置语法
+ssh ubuntu@<SERVER_IP> 'sudo systemctl reload nginx'  # 改完配置后 reload
+ssh ubuntu@<SERVER_IP> 'sudo ufw status'          # 确认 22/80/443 开放
 ```
 
 ---
@@ -189,17 +189,17 @@ bash deploy/update.sh
 ### 5.2 数据库回滚
 ```bash
 # 停容器 → 用备份覆盖卷内 db → 启动
-ssh ubuntu@111.229.116.222 'docker stop family-wealth-os-app-1'
-ssh ubuntu@111.229.116.222 'sudo cp /opt/backups/dev-YYYYMMDD-HHMMSS.db \
+ssh ubuntu@<SERVER_IP> 'docker stop family-wealth-os-app-1'
+ssh ubuntu@<SERVER_IP> 'sudo cp /opt/backups/dev-YYYYMMDD-HHMMSS.db \
   /var/lib/docker/volumes/family-wealth-os_fwos-data/_data/dev.db'
-ssh ubuntu@111.229.116.222 'docker start family-wealth-os-app-1'
+ssh ubuntu@<SERVER_IP> 'docker start family-wealth-os-app-1'
 ```
 > 卷内还有首次迁移前的空库备份 `dev.db.bak-pre-20260804-202156`，可随时还原到"空库"状态。
 
 ### 5.3 镜像回滚（保留旧镜像）
 重建前先给当前镜像打标签，出问题可切回：
 ```bash
-ssh ubuntu@111.229.116.222 'docker tag family-wealth-os-app family-wealth-os:prev-stable'
+ssh ubuntu@<SERVER_IP> 'docker tag family-wealth-os-app family-wealth-os:prev-stable'
 # 紧急回退：改 docker-compose 镜像指向 family-wealth-os:prev-stable 后 up -d
 ```
 
@@ -207,7 +207,7 @@ ssh ubuntu@111.229.116.222 'docker tag family-wealth-os-app family-wealth-os:pre
 
 ## 6. 安全与维护提醒
 
-- **密钥文件** `MBP.pem` 权限必须 `600`，勿提交进 git（已在 `.gitignore`/排除项外，但仍需警惕）。
+- **密钥文件** `<SSH_KEY>.pem` 权限必须 `600`，勿提交进 git（已在 `.gitignore`/排除项外，但仍需警惕）。
 - **`.env` 含敏感配置**，rsync 脚本已排除，更新不会覆盖服务器上的 `.env`。
 - **内核更新**：系统升级过内核但未加载，偶尔重启服务器可让其生效（`sudo reboot`，不影响数据，卷和备份都在）。
 - **HTTPS**：当前是 HTTP。有域名后启用 `deploy/nginx-family-wealth-os.conf`（腾讯云免费证书或 Let's Encrypt）。
@@ -222,15 +222,15 @@ ssh ubuntu@111.229.116.222 'docker tag family-wealth-os-app family-wealth-os:pre
 bash deploy/update.sh
 
 # —— 查状态（Mac）——
-curl -s -o /dev/null -w "公网: %{http_code}\n" http://111.229.116.222
-ssh ubuntu@111.229.116.222 'docker ps --format "{{.Names}} {{.Status}}"'
+curl -s -o /dev/null -w "公网: %{http_code}\n" http://<SERVER_IP>
+ssh ubuntu@<SERVER_IP> 'docker ps --format "{{.Names}} {{.Status}}"'
 
 # —— 看日志（Mac）——
-ssh ubuntu@111.229.116.222 'cd /opt/family-wealth-os && docker compose logs -f app'
+ssh ubuntu@<SERVER_IP> 'cd /opt/family-wealth-os && docker compose logs -f app'
 
 # —— 重启应用（Mac）——
-ssh ubuntu@111.229.116.222 'cd /opt/family-wealth-os && docker compose restart app'
+ssh ubuntu@<SERVER_IP> 'cd /opt/family-wealth-os && docker compose restart app'
 
 # —— 验数据（Mac）——
-ssh ubuntu@111.229.116.222 'ls -lh /opt/backups/'
+ssh ubuntu@<SERVER_IP> 'ls -lh /opt/backups/'
 ```

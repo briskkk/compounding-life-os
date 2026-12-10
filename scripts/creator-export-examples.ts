@@ -39,7 +39,7 @@ const noSession = buildCreatorSnapshot(profile, source, '2026-11-21', now)
 const corrected = buildCreatorSnapshot(profile, {
   ...source, prices: source.prices.map((price) => ({ ...price, close: price.date === '2026-11-20' ? 12.1 : price.close })),
 }, '2026-11-20', now)
-writeFileSync('docs/creator-daily-snapshots.examples.json', `${JSON.stringify({
+writeFileSync('docs/specs/creator-daily-snapshots.examples.json', `${JSON.stringify({
   synthetic: true,
   baseline,
   daily,

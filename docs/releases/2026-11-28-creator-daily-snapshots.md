@@ -27,6 +27,6 @@
 - 五分钟有效期的临时会话只在验证进程内生成和使用，原始 token 不写文件/日志。原桌面 glance/tasks/daily-report 的 Cookie 与 Bearer 均200且家庭身份一致；投资日报页200，日报非模拟且金额榜单/余项对账成立。
 - 通过现有注销接口撤销临时会话后，三个桌面 API 均401，并确认该会话已删除。
 - 切换后、验证前的流水/资产/快照逐表内容摘要与切换前备份一致，验证后仍一致。只新增既有注销流程产生的一条 AUTH_LOGOUT 审计，审计链校验通过；未修改财务流水、资产或快照。
-- 没有设置 `CREATOR_EXPORT_CONFIG_PATH`、生成真实导出 profile 或签发长期 creator token。范围已确定为全部账户中的可投资资产，但正式起始日等公开配置尚未确定；启用后才能取得真实 ready 快照。启用步骤见[接口说明](../creator-daily-snapshots.md)，联调可先使用[虚构响应](../creator-daily-snapshots.examples.json)。
+- 没有设置 `CREATOR_EXPORT_CONFIG_PATH`、生成真实导出 profile 或签发长期 creator token。范围已确定为全部账户中的可投资资产，但正式起始日等公开配置尚未确定；启用后才能取得真实 ready 快照。启用步骤见[接口说明](../specs/creator-daily-snapshots.md)，联调可先使用[虚构响应](../specs/creator-daily-snapshots.examples.json)。
 
 部署后的状态文档补记不改变已验证应用镜像。

@@ -7,7 +7,7 @@ created_at: 2026-09-07
 # Investment Intelligence · 未决策项清单（Open Questions）
 
 本文件跟踪“长期复盘 / 决策库 / 反事实 / AI”模块中已浮现但尚未由你拍板的取舍。
-规则：定案后把行状态改为 `DECIDED` 并移到 `docs/investment-intelligence-design.md` 相应章节；本文件不当作已确认事实。
+规则：定案后把行状态改为 `DECIDED` 并移到 `docs/specs/investment-intelligence-design.md` 相应章节；本文件不当作已确认事实。
 
 ## 待决策项
 

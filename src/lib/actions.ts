@@ -990,7 +990,7 @@ export async function savePortfolioReview(input: unknown): Promise<ActionResult<
 
 // ---------- 会话 ----------
 
-// 成员切换已由「账号密码登录 + 会话」取代（见 context/PLAN_AUTH_MOBILE.md），不再支持无密码切换身份
+// 成员切换已由「账号密码登录 + 会话」取代（见 docs/archive/PLAN_AUTH_MOBILE.md），不再支持无密码切换身份
 
 // ---------- 流水 ----------
 

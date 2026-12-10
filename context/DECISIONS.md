@@ -1,7 +1,7 @@
 ---
 status: canonical
 owner: project-maintainers
-last_verified: 2026-12-03
+last_verified: 2026-12-10
 ---
 
 # 已确认决策
@@ -14,7 +14,7 @@ last_verified: 2026-12-03
 | 成本采用移动平均法 | SELL 按卖出前平均单位成本释放成本，不改为 FIFO | [ADR-002](../docs/adr/002-moving-average-cost-basis.md) |
 | 维持双财富口径 | 净资产包含长期资产并扣负债；可自由投资排除房产、手动非黄金资产、华为员工持股 | [ADR-003](../docs/adr/003-dual-wealth-scopes.md) |
 | 默认使用账本驱动的目标测算 | 复杂 FIRE 假设进入高级压力测试，临时试算不自动保存 | [ADR-033](../docs/adr/033-ledger-driven-goal-calculator.md) |
-| Web 使用家庭财富工作台并按六项任务导航 | 默认浅色；总览、资产、看盘、记录、复盘、目标为一级入口；低频治理保留搜索与深链 | [ADR-035](../docs/adr/035-family-wealth-workspace-ui.md) · [ADR-047](../docs/adr/047-strategy-groups-workspace.md) |
+| Web 使用家庭财富工作台并按六项任务导航 | 总览、资产、看盘、记录、复盘、目标为一级入口；低频治理保留搜索与深链；现行默认深色（支持切换浅色，见 `docs/design/DESIGN.md`） | [ADR-035](../docs/adr/035-family-wealth-workspace-ui.md) · [ADR-047](../docs/adr/047-strategy-groups-workspace.md) |
 | Web 采用 Compound Life 中性工作台与 D 字体 | 默认品牌 Compound Life；Inter + Noto Sans SC 本地托管，细线与中性色替代手绘装饰；财务与导航规则不变 | [ADR-046](../docs/adr/046-compound-life-workspace.md) |
 | 主要财富页面正式支持手机浏览 | 全局壳层、总览首屏、看盘、持仓与收益历史/日历纳入 360–430px 验收；手机列表复用原数据，日格约数保留精确详情 | [ADR-051](../docs/adr/051-mobile-web-browsing.md)（替代 ADR-035 对上述范围的窄屏兜底条款） |
 | FIRE 纳入家庭净资产 | 退休目标纳入员工持股、房产等长期资产并扣除负债；使用综合资产手工假设，不改变可投资组合口径 | [ADR-034](../docs/adr/034-fire-includes-household-net-worth.md) |
@@ -54,14 +54,14 @@ last_verified: 2026-12-03
 | 看盘可查询历史交易日 | 看盘沿用收益日历的市场交易日组合收益，历史分组按当日持仓和当前分组设置回算；左右翻动有收益观察的交易日，可指定无收益观察的日期 | [ADR-062](../docs/adr/062-watch-historical-trading-days.md) |
 | 周期复盘热力图可下钻标的，资产收益明细只列交易日 | 归因展示组合区间热力图、可按组合筛选的标的贡献、收益分布和对账；行为步保留交易回顾。资产收益明细与流水默认 5 行，休市和无新估值不入资产收益明细 | [ADR-063](../docs/adr/063-review-asset-attribution-drill-down.md) · [ADR-061](../docs/adr/061-review-heatmap-and-asset-detail-rows.md) |
 | 家庭会计快照与原有独立对账口径采用北京日期 | 美股美东 D 日在北京归属视图计入 D+1；PriceBar 保存交易所交易日，账本保存真实发生时刻 | [ADR-027](../docs/adr/027-beijing-attribution-of-exchange-sessions.md)（适用范围见 ADR-054） |
-
 | 投资日报由客户端提供 | 网页看盘移除日报入口、预览及导图；旧链接跳回看盘；桌面及创作者快照保留 | [ADR-048](../docs/adr/048-retire-web-investment-daily.md) |
 | 桌面摘要只用真实用户会话，当日盈亏与看盘同一市场交易日 | glance 与日报汇总的 dayPnl、百分比、覆盖和 asOfDate 使用看盘 `selectTradingDay`；tasks 仍复用总览待办。会话、private/no-store、无全局 Key 回落不变 | [ADR-045](../docs/adr/045-desktop-session-glance.md) · [ADR-065](../docs/adr/065-desktop-glance-trading-day.md) |
 
 ## 补充已定规则
 
 - [ADR-042](../docs/adr/042-remove-research-modules.md)：按用户要求移除组合穿透与风险图谱、投资策略实验室及专属读写/计算。替代ADR-039及ADR-040/041的模块条款；旧表仅保留档案和迁移兼容，不自动恢复功能。
-- 公开产品资料接口继续遵守ADR-040/041的公开来源、实际披露权重、缓存/失败时间与外发边界；不写家庭财务记录。资产详情不再挂载该面板，见 [ADR-059](../docs/adr/059-asset-detail-and-cash-plan-surface.md) 与 [资料说明](../docs/product-information.md)。
+- 公开产品资料接口继续遵守ADR-040/041的公开来源、实际披露权重、缓存/失败时间与外发边界；不写家庭财务记录。资产详情不再挂载该面板，见 [ADR-059](../docs/adr/059-asset-detail-and-cash-plan-surface.md) 与 [资料说明](../docs/specs/product-information.md)。
+- `docs/adr/` 编号按历史顺延（030、044 为历史跳号，不补空号）。
 
 - 拆分发现与核对入账见 [ADR-020](../docs/adr/020-split-discovery-and-confirmation.md)：公开数据只生成线索，官方除权日及券商新增份额核对后幂等展开流水，并更新完整前复权历史。
 

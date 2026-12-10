@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { creatorProfileSchema, creatorSnapshotSchema } from '@/lib/creator-export-contract'
 import { buildCreatorSnapshot, creatorSession, type CreatorSource } from '@/lib/engine/creator-snapshot'
 import type { LedgerTx } from '@/lib/engine/ledger'
-import examples from '../../docs/creator-daily-snapshots.examples.json'
+import examples from '../../docs/specs/creator-daily-snapshots.examples.json'
 
 const profile = creatorProfileSchema.parse({
   slug: 'demo', enabled: true, familyId: 'family', authorizedByUserId: 'owner',

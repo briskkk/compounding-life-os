@@ -10,7 +10,7 @@
 | CPU/内存 | 2核 4G | 4核 8G |
 | 系统盘 | 50G SSD | 100G SSD |
 | 带宽 | 3Mbps | 5Mbps 按流量计费 |
-| 操作系统 | Ubuntu 22.04 LTS | Ubuntu 22.04 LTS |
+| 操作系统 | Ubuntu 24.04 LTS | Ubuntu 24.04 LTS |
 
 > 构建镜像时 npm install + next build 峰值内存约 1.5G，2核 4G 是底线。
 

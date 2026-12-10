@@ -1,10 +1,12 @@
 ---
-status: proposed
+status: archived
 owner: project-maintainers
-last_verified: 2026-08-12
+last_verified: 2026-12-10
 ---
 
-# 认证与移动端方案（Auth + Mobile Roadmap）
+# 认证与移动端方案（Auth + Mobile Roadmap · 已归档）
+
+> **已归档（Archived）**：本方案中的账号密码认证、Cookie/Bearer 双通道会话、多家庭成员与邀请机制均已落地完成；移动端 APP 已拆分为独立项目推进（见 [docs/mobile-app/APP_PLAN.md](../mobile-app/APP_PLAN.md)）。本文仅保留作历史设计记录。
 
 ## 1. 背景与目标
 
