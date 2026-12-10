@@ -237,12 +237,20 @@ export function resolveThermometerNativePrice(params: {
 export function computeSeriesTrendTemperature(
   points: DailyClosePoint[],
   latestPrice?: number | null,
-): { temperature: number; percentile250: number; maDeviation: number | null; sampleDays: number } | null {
+  options?: { windowDays?: number },
+): {
+  temperature: number
+  percentile250: number
+  maDeviation: number | null
+  drawdownFrom1yHigh: number | null
+  sampleDays: number
+} | null {
   const valid = points.filter((p) => Number.isFinite(p.close) && p.close > 0)
   if (valid.length < 20) return null
-  const window250 = valid.slice(-250)
-  const latest = latestPrice != null && latestPrice > 0 ? latestPrice : window250[window250.length - 1].close
-  const closes = window250.map((p) => p.close)
+  const windowDays = options?.windowDays != null && options.windowDays >= 20 ? options.windowDays : 250
+  const windowSlice = valid.slice(-windowDays)
+  const latest = latestPrice != null && latestPrice > 0 ? latestPrice : windowSlice[windowSlice.length - 1].close
+  const closes = windowSlice.map((p) => p.close)
   const min = Math.min(...closes, latest)
   const max = Math.max(...closes, latest)
   const percentile250 = max > min ? (latest - min) / (max - min) : 0.5
@@ -255,8 +263,12 @@ export function computeSeriesTrendTemperature(
       ? Math.min(1, Math.max(0, (maDeviation + 0.25) / 0.5))
       : percentile250
 
+  const recent250 = valid.slice(-250).map((p) => p.close)
+  const max1y = Math.max(...recent250, latest)
+  const drawdownFrom1yHigh = max1y > 0 ? (latest - max1y) / max1y : null
+
   const temperature = Math.round(Math.min(100, Math.max(0, (percentile250 * 0.7 + devScore * 0.3) * 100)) * 10) / 10
-  return { temperature, percentile250, maDeviation, sampleDays: window250.length }
+  return { temperature, percentile250, maDeviation, drawdownFrom1yHigh, sampleDays: windowSlice.length }
 }
 
 export function computePortfolioThermometer(
@@ -286,7 +298,10 @@ export function computePortfolioThermometer(
 
   for (const h of candidates) {
     const raw = priceSeriesBySymbol.get(h.symbol) ?? []
-    const trend = computeSeriesTrendTemperature(raw, h.currentPrice)
+    const marketBucket = classifyHoldingMarketBucket(h)
+    const trend = computeSeriesTrendTemperature(raw, h.currentPrice, {
+      windowDays: marketBucket === 'GOLD' ? 750 : 250,
+    })
     if (!trend) {
       missingCount += 1
       continue
@@ -319,7 +334,7 @@ export function computePortfolioThermometer(
       sampleDays: trend.sampleDays,
       unrealizedCny: h.unrealizedCny ?? 0,
       unrealizedPct: h.unrealizedPct ?? null,
-      marketBucket: classifyHoldingMarketBucket(h),
+      marketBucket,
       actionLabel,
     })
   }
@@ -499,6 +514,8 @@ export interface BroadIndexRow {
   dividendYield: number | null
   percentile250: number | null
   ma120Deviation: number | null
+  drawdownFrom1yHigh: number | null
+  trendWindowLabel: string
   matchedHoldings: Array<{ assetId: string; name: string; valueCny: number }>
   matchedValueCny: number
 }
@@ -531,7 +548,11 @@ export function buildBroadIndexRows(
   return BROAD_INDEX_META.map((meta) => {
     const snap = raw.indices[meta.symbol]
     const val: IndexValuationItem | undefined = raw.valuations[meta.symbol]
-    const trend = snap ? computeSeriesTrendTemperature(snap.points, snap.latest) : null
+    // 黄金无 PE/PB 估值锚，拉长至近 3 年（750 交易日）窗口避免把冲高回调误判为冰点
+    const isGold = meta.symbol === 'AU9999'
+    const trend = snap
+      ? computeSeriesTrendTemperature(snap.points, snap.latest, { windowDays: isGold ? 750 : 250 })
+      : null
 
     const valParts = [val?.pePercentile, val?.pbPercentile].filter((x): x is number => x != null && Number.isFinite(x))
     const valTemp = valParts.length > 0 ? (valParts.reduce((s, x) => s + x, 0) / valParts.length) * 100 : null
@@ -587,6 +608,8 @@ export function buildBroadIndexRows(
       dividendYield: val?.dividendYield ?? null,
       percentile250: trend?.percentile250 ?? null,
       ma120Deviation: trend?.maDeviation ?? null,
+      drawdownFrom1yHigh: trend?.drawdownFrom1yHigh ?? null,
+      trendWindowLabel: isGold ? '3年' : '1年',
       matchedHoldings,
       matchedValueCny: matchedHoldings.reduce((s, h) => s + h.valueCny, 0),
     }
@@ -686,7 +709,7 @@ export function buildMarketExposureMatrix(
       label: '黄金避险',
       subtitle: '上金所 Au99.99 / 黄金 ETF / 积存金',
       temp: goldTemp,
-      detail: gauges.gvz.latest != null ? `GVZ ${gauges.gvz.latest.toFixed(1)} · Au99.99 趋势` : 'Au99.99 价格趋势',
+      detail: gauges.gvz.latest != null ? `GVZ ${gauges.gvz.latest.toFixed(1)} · Au99.99 近3年趋势` : 'Au99.99 近3年价格趋势',
     },
     {
       bucket: 'CASH',

@@ -408,10 +408,10 @@ async function fetchYahooDaily(symbol: string, label: string): Promise<MarketDai
 
 // ── 2. 东财 A 股宽基与黄金日 K ────────────────────────────────────────────────
 
-async function fetchEastmoneyDaily(symbol: string, label: string): Promise<MarketDailySnapshot> {
+async function fetchEastmoneyDaily(symbol: string, label: string, lookbackDays = 400): Promise<MarketDailySnapshot> {
   try {
     const to = new Date()
-    const from = new Date(to.getTime() - 400 * 86_400_000)
+    const from = new Date(to.getTime() - lookbackDays * 86_400_000)
     const bars = await eastmoneyKlineProvider.history(symbol, from, to, symbol === 'AU9999' ? 'AUTO' : 'EXCHANGE')
     const points = bars
       .filter((b) => Number.isFinite(b.close) && b.close > 0)
@@ -802,7 +802,7 @@ async function loadAllFresh(force: boolean): Promise<GlobalMarketThermometerRaw>
     fetchEastmoneyDaily('sz399006', '创业板指'),
     fetchEastmoneyDaily('sh000688', '科创50'),
     fetchEastmoneyDaily('sh000922', '中证红利'),
-    fetchEastmoneyDaily('AU9999', '黄金 Au99.99'),
+    fetchEastmoneyDaily('AU9999', '黄金 Au99.99', 1150),
     fetchDanjuanValuations(force),
   ])
 
