@@ -8,6 +8,7 @@ import {
   DEFAULT_DISCIPLINE_RULES,
   evaluateVolatilityGauge,
   normalizeDisciplineRules,
+  resolveThermometerNativePrice,
   simulateCashDeployment,
 } from '@/lib/engine/market-thermometer'
 import {
@@ -70,6 +71,75 @@ describe('持仓市场温度计引擎', () => {
     )
     expect(res.weightedTemperature).toBeNull()
     expect(res.missingCount).toBe(1)
+  })
+
+  it('外币持仓使用原币种现价与历史收盘价对齐，不因人民币折算产生虚假过热或偏冷', () => {
+    // 美元 ETF 历史收盘价在 $180–$220 之间，当前回落至 $190（低于均线）
+    const usdRate = 7.2
+    const hkdRate = 0.92
+    const usdSeries = makePoints(180, 1, 40) // 180..219, MA ≈ 199.5
+    const hkdSeries = makePoints(300, 1, 40) // 300..339, MA ≈ 319.5
+
+    const usdNativePrice = resolveThermometerNativePrice({
+      quotePrice: 190,
+      valuedPriceCny: 190 * usdRate,
+      priceSource: 'MARKET',
+      currencyRate: usdRate,
+    })
+    const hkdFallbackNativePrice = resolveThermometerNativePrice({
+      quotePrice: null,
+      valuedPriceCny: 330 * hkdRate,
+      priceSource: 'MARKET',
+      currencyRate: hkdRate,
+    })
+    const costOnlyPrice = resolveThermometerNativePrice({
+      quotePrice: null,
+      valuedPriceCny: 1500,
+      priceSource: 'COST',
+      currencyRate: usdRate,
+    })
+
+    expect(usdNativePrice).toBe(190)
+    expect(hkdFallbackNativePrice).toBeCloseTo(330, 6)
+    expect(costOnlyPrice).toBeNull()
+
+    const res = computePortfolioThermometer(
+      [
+        {
+          assetId: 'qqqm',
+          name: '纳指100ETF·QQQM',
+          symbol: 'USQQQM',
+          cls: 'ETF',
+          currency: 'USD',
+          valueCny: 50_000,
+          currentPrice: usdNativePrice,
+        },
+        {
+          assetId: 'hk',
+          name: '恒生科技ETF',
+          symbol: '03033.HK',
+          cls: 'ETF',
+          currency: 'HKD',
+          valueCny: 50_000,
+          currentPrice: hkdFallbackNativePrice,
+        },
+      ],
+      new Map([
+        ['USQQQM', usdSeries],
+        ['03033.HK', hkdSeries],
+      ]),
+    )
+
+    const qqqm = res.items.find((i) => i.symbol === 'USQQQM')!
+    const hk = res.items.find((i) => i.symbol === '03033.HK')!
+
+    expect(qqqm.maDeviation!).toBeLessThan(0)
+    expect(qqqm.percentile250).toBeLessThan(0.5)
+    expect(qqqm.temperature).toBeLessThan(50)
+
+    expect(hk.maDeviation!).toBeGreaterThan(0)
+    expect(hk.percentile250).toBeGreaterThan(0.7)
+    expect(hk.temperature).toBeGreaterThan(60)
   })
 
   it('正确识别纳斯达克 VXN 极度恐慌并支持缺失数据优雅降级', () => {
