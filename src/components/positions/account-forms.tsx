@@ -1,6 +1,7 @@
 'use client'
 
 // 账户 / 资产登记表单
+import Link from 'next/link'
 import { useNavigateAfterWrite } from '@/lib/write-navigation'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createAccount, createAsset, updateAccountSettlement } from '@/lib/actions'
@@ -175,7 +176,11 @@ export function SettlementAccountForm({
   )
 }
 
-export function AssetForm() {
+export function AssetForm({
+  existingAssets = [],
+}: {
+  existingAssets?: { id: string; symbol: string; name: string }[]
+} = {}) {
   const navigateAfterWrite = useNavigateAfterWrite()
   const [cls, setCls] = useState('STOCK')
   const [name, setName] = useState('')
@@ -186,11 +191,16 @@ export function AssetForm() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const lastLookupName = useRef('')
 
+  const normalizedSymbol = symbol.trim().toUpperCase()
+  const existingAsset = normalizedSymbol
+    ? existingAssets.find((asset) => asset.symbol.toUpperCase() === normalizedSymbol) ?? null
+    : null
+
   // 代码识别：模式完整后防抖查询，自动填充名称/类别/币种
   useEffect(() => {
     const s = symbol.trim().toUpperCase()
     const complete = /^\d{6}$/.test(s) || /^HK\d{4,5}$/.test(s) || /^US[A-Z]{1,6}(\.[A-Z])?$/.test(s)
-    if (!complete) {
+    if (!complete || existingAsset) {
       setLookupState('idle')
       return
     }
@@ -215,7 +225,7 @@ export function AssetForm() {
       }
     }, 500)
     return () => clearTimeout(timer)
-  }, [symbol])
+  }, [symbol, existingAsset])
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -284,9 +294,18 @@ export function AssetForm() {
       <Field label="名称">
         <input name="name" required className={inputCls} placeholder="输入代码后自动识别" value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
-      {lookupState === 'loading' && <p className="text-[13px] text-ink-faint">识别中…</p>}
-      {lookupState === 'found' && <p className="text-[13px] text-down">✓ 已自动识别名称、类别与币种</p>}
-      {lookupState === 'notfound' && <p className="text-[13px] text-amber">未识别，请手动填写名称</p>}
+      {existingAsset && (
+        <p className="rounded-lg border border-amber/30 bg-amber/5 px-3 py-2 text-[13px] leading-relaxed text-amber">
+          代码 {existingAsset.symbol} 已在目录中（
+          <Link href={`/positions/${existingAsset.id}`} className="underline hover:text-ink">
+            {existingAsset.name}
+          </Link>
+          ），可直接记流水，无需重复登记。
+        </p>
+      )}
+      {!existingAsset && lookupState === 'loading' && <p className="text-[13px] text-ink-faint">识别中…</p>}
+      {!existingAsset && lookupState === 'found' && <p className="text-[13px] text-down">✓ 已自动识别名称、类别与币种</p>}
+      {!existingAsset && lookupState === 'notfound' && <p className="text-[13px] text-amber">未识别，请手动填写名称</p>}
       <Field label="币种">
         <select name="currency" className={inputCls} value={currency} onChange={(e) => setCurrency(e.target.value)}>
           {Object.entries(CURRENCY_LABEL).map(([k, v]) => (
@@ -308,7 +327,7 @@ export function AssetForm() {
         </p>
       )}
       <FormMsg msg={msg} />
-      <button type="submit" disabled={pending} className={btnCls}>
+      <button type="submit" disabled={pending || Boolean(existingAsset)} className={btnCls}>
         {pending ? '登记中…' : '登记资产'}
       </button>
     </form>

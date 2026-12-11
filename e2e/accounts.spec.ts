@@ -38,8 +38,13 @@ test('资产设置：无流水资产可完整修改并安全删除', async ({ pa
   await page.getByLabel('名称', { exact: true }).fill('临时错误资产')
   await page.getByRole('button', { name: '登记资产' }).click()
 
-  const assetLink = page.getByRole('link', { name: '临时错误资产', exact: true })
+  const assetLink = page.getByRole('table').getByRole('link', { name: '临时错误资产', exact: true })
   await expect(assetLink).toBeVisible()
+
+  await page.getByLabel('代码', { exact: true }).fill('tempdel')
+  await expect(page.getByText('代码 TEMPDEL 已在目录中')).toBeVisible()
+  await expect(page.getByRole('button', { name: '登记资产' })).toBeDisabled()
+
   await assetLink.click()
   await page.getByText('资产设置', { exact: true }).click()
   await expect(page.getByText('未入账')).toBeVisible()
