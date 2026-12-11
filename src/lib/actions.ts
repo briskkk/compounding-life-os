@@ -936,6 +936,9 @@ function fail(e: unknown): ActionResult<never> {
     const { text, fieldErrors } = describeZodError(e)
     return { ok: false, error: text, fieldErrors }
   }
+  if (isUniqueViolation(e)) {
+    return { ok: false, error: '记录已存在，请勿重复提交' }
+  }
   const msg = e instanceof Error ? e.message : String(e)
   return { ok: false, error: msg }
 }
@@ -1303,6 +1306,11 @@ export async function createAccount(input: unknown): Promise<ActionResult<{ id: 
     const ctx = await requireWrite()
     const data = accountInputSchema.parse(input)
     const acc = await auditedTransaction(prisma, ctx.familyId, async (txDb) => {
+      const existing = await txDb.account.findFirst({
+        where: { familyId: ctx.familyId, name: data.name },
+        select: { id: true },
+      })
+      if (existing) throw new Error(`账户“${data.name}”已存在，无需重复创建`)
       const created = await txDb.account.create({ data: { ...data, familyId: ctx.familyId } })
       await audit(ctx, 'CREATE', 'Account', created.id, data.name, txDb)
       return created
@@ -1410,6 +1418,11 @@ export async function createAsset(input: unknown): Promise<ActionResult<{ id: st
     const manual = data.cls === 'REAL_ESTATE' || data.cls === 'HUAWEI_STOCK' ? true : data.manual
     const tags = serializeTags(parseTags(data.tags))
     const asset = await auditedTransaction(prisma, ctx.familyId, async (txDb) => {
+      const existing = await txDb.asset.findFirst({
+        where: { familyId: ctx.familyId, symbol: data.symbol },
+        select: { name: true },
+      })
+      if (existing) throw new Error(`代码 ${data.symbol} 已登记为“${existing.name}”，无需重复登记`)
       const created = await txDb.asset.create({ data: { ...data, tags, manual, familyId: ctx.familyId } })
       await audit(ctx, 'CREATE', 'Asset', created.id, `${data.symbol} ${data.name}`, txDb)
       return created

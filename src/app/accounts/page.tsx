@@ -522,7 +522,7 @@ export default async function AccountsPage({
           {canWrite && (
             <Panel title="登记资产" className="scroll-mt-6">
               <div id="new-asset" />
-              <AssetForm />
+              <AssetForm existingAssets={assets.map((asset) => ({ id: asset.id, symbol: asset.symbol, name: asset.name }))} />
               <p className="mt-4 border-t border-line pt-3 text-[13px] leading-relaxed text-ink-faint">资产是全局标的目录；实际归属账户由交易流水决定。</p>
             </Panel>
           )}
