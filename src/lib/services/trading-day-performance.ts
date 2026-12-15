@@ -12,7 +12,8 @@ import { REPORT_DAY_MS, scopeTradingDayLedger, tradingDayCutoff, tradingDayKey, 
 import { dateKeyAt } from '@/lib/engine/watch-market'
 import { fxValuation, loadFxSeries } from '@/lib/market/fx'
 import { simulatedAllowed } from '@/lib/market'
-import { loadAssetPriceSeries, priceObservationAtFn, type PriceObservation } from '@/lib/market/persist'
+import { loadAssetPriceSeries, priceObservationAtFn, type PriceObservation, type PriceSeries } from '@/lib/market/persist'
+import type { QuoteData } from '@/lib/market/provider'
 import { assetTracksGoldBenchmark } from '@/lib/market/gold'
 import type { EngineState } from '@/lib/queries'
 import { computeWealthSeries } from '@/lib/snapshots'
@@ -31,25 +32,24 @@ export function previousOpenTradingDay(
   return null
 }
 
-export async function loadTradingDayInputs(state: EngineState, now: Date, assetId?: string) {
-  const assets = assetId == null ? state.assets.filter(isInvestableAsset) : state.assets.filter((asset) => asset.id === assetId)
-  const marketAssets = assets.filter((asset) => asset.cls !== 'CASH' && (!asset.manual || assetTracksGoldBenchmark(asset)))
-  const [prices, rates] = await Promise.all([
-    loadAssetPriceSeries(prisma, marketAssets, 'market'),
-    assets.some((asset) => asset.currency === 'USD' || asset.currency === 'HKD')
-      ? loadFxSeries(prisma)
-      : new Map(),
-  ])
-  const { rateAt, fxChangedAt } = fxValuation(rates, {
-    USDCNY: state.currencyRates.USD, HKDCNY: state.currencyRates.HKD,
-  })
+/** 统一封装已落库价格与实时报价/昨收锚点，保证 observationAt 与 navPoints 始终同源。 */
+export function buildTradingDayPriceLookup({
+  marketAssets,
+  prices,
+  quotes,
+  today,
+}: {
+  marketAssets: Pick<AssetInfo, 'symbol' | 'cls'>[]
+  prices: Map<string, PriceSeries>
+  quotes: Map<string, QuoteData>
+  today: string
+}) {
   const storedAt = priceObservationAtFn(prices)
-  const today = dateKeyAt(now)
   const recent = tradingDayKey(tradingDayStamp(today) - 4 * REPORT_DAY_MS)
   const updates = new Map<string, PriceObservation>()
   const prevCloseAnchors = new Map<string, PriceObservation>()
   for (const asset of marketAssets) {
-    const quote = state.quotes.get(asset.symbol)
+    const quote = quotes.get(asset.symbol)
     const day = quote?.tradingDate
     if (!quote || !day || day > today || quote.price <= 0 || !Number.isFinite(quote.price)
       || !Number.isFinite(tradingDayStamp(day)) || quote.source.startsWith('PERSISTED:')
@@ -85,12 +85,36 @@ export async function loadTradingDayInputs(state: EngineState, now: Date, assetI
     const points: AssetNavPoint[] = series?.valuationDates.map((date, index) => ({
       date, nav: series.closes[index], source: series.sources[index],
     })) ?? []
+    const anchor = prevCloseAnchors.get(symbol)
+    if (anchor) points.push({
+      date: anchor.valuationDate, nav: anchor.close, source: anchor.source, valuationStatus: 'SETTLED',
+    })
     const update = updates.get(symbol)
     if (update) points.push({
       date: update.valuationDate, nav: update.close, source: update.source, valuationStatus: update.live ? 'LIVE' : 'SETTLED',
     })
+    if (anchor || update) points.sort((a, b) => a.date.localeCompare(b.date))
     return points
   }
+  return { observationAt, navPoints }
+}
+
+export async function loadTradingDayInputs(state: EngineState, now: Date, assetId?: string) {
+  const assets = assetId == null ? state.assets.filter(isInvestableAsset) : state.assets.filter((asset) => asset.id === assetId)
+  const marketAssets = assets.filter((asset) => asset.cls !== 'CASH' && (!asset.manual || assetTracksGoldBenchmark(asset)))
+  const [prices, rates] = await Promise.all([
+    loadAssetPriceSeries(prisma, marketAssets, 'market'),
+    assets.some((asset) => asset.currency === 'USD' || asset.currency === 'HKD')
+      ? loadFxSeries(prisma)
+      : new Map(),
+  ])
+  const { rateAt, fxChangedAt } = fxValuation(rates, {
+    USDCNY: state.currencyRates.USD, HKDCNY: state.currencyRates.HKD,
+  })
+  const today = dateKeyAt(now)
+  const { observationAt, navPoints } = buildTradingDayPriceLookup({
+    marketAssets, prices, quotes: state.quotes, today,
+  })
   return { assets, ledger: tradingDayLedger(state.ledgerTxs, state.assets, now), rateAt, fxChangedAt, observationAt, navPoints, today }
 }
 

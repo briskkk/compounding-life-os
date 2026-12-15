@@ -84,6 +84,15 @@ export async function loadWatchData(ctx: FamilyCtx, requestedDate?: string | str
   const mergedPositions = mergePositionsByAsset(valued.filter((position) => isPortfolioAssetClass(position.asset.cls)))
   const mergedById = new Map(mergedPositions.map((position) => [position.assetId, position]))
   const previousReportDate = reportDate && new Date(reportDate.getTime() - REPORT_DAY_MS)
+  const scopedLedger = cutoff ? scopeTradingDayLedger(tradingInputs.ledger, new Set(investableById.keys())) : []
+  const reportPendingPurchases = cutoff ? pendingFundPurchasesAt(scopedLedger, cutoff, true) : []
+  const pendingDueAssetIds = new Set(
+    reportDay
+      ? reportPendingPurchases
+        .filter((purchase) => dateKeyAt(purchase.navDate) <= reportDay)
+        .map((purchase) => purchase.assetId)
+      : [],
+  )
   const holdings: WatchHolding[] = tradingInputs.assets.flatMap((asset) => {
     const v = mergedById.get(asset.id)
     const qty = v?.quantity ?? 0
@@ -128,6 +137,7 @@ export async function loadWatchData(ctx: FamilyCtx, requestedDate?: string | str
       source: historical ? historicalPrice?.source ?? null : quote?.source ?? null,
       fallbackValueCny: v?.value ?? 0,
       priceSource: v?.priceSource ?? 'COST',
+      hasPendingPurchase: pendingDueAssetIds.has(asset.id),
     }
   })
 
@@ -138,9 +148,8 @@ export async function loadWatchData(ctx: FamilyCtx, requestedDate?: string | str
       || (historical && hasReturn && Math.abs(session.byAsset.get(v.assetId)?.amount ?? 0) >= 0.01))
       && (v.asset.manual || v.asset.cls === 'CASH' || v.asset.cls === 'REAL_ESTATE'),
   )
-  const historicalLedger = historical && cutoff ? scopeTradingDayLedger(tradingInputs.ledger, new Set(investableById.keys())) : []
-  const purchases = historical ? (cutoff ? pendingFundPurchasesAt(historicalLedger, cutoff, true) : []) : state.pendingFundPurchases
-  const settlements = historical ? (cutoff ? pendingSettlementsAt(historicalLedger, cutoff, true) : []) : state.pendingSettlements
+  const purchases = historical ? reportPendingPurchases : state.pendingFundPurchases
+  const settlements = historical ? (cutoff ? pendingSettlementsAt(scopedLedger, cutoff, true) : []) : state.pendingSettlements
   const inTransit = historical && reportDate ? roundMoney([...purchases, ...settlements]
     .reduce((sum, item) => sum + item.amount * tradingInputs.rateAt(item.currency, reportDate), 0)) : historical ? 0 : state.inTransit
   const staticValueCny = staticPositions.reduce((s, v) => s + v.value, 0) + inTransit

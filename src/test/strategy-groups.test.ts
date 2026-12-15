@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { summarizeStrategyDay, type StrategyDayHolding } from '@/lib/engine/strategy-groups'
+import { summarizeWatchGroups, type WatchHolding } from '@/lib/engine/watch-holdings'
 
 function position(id: string, value: number, pnl: number | null, status: StrategyDayHolding['status'] = 'market'): StrategyDayHolding {
   return { id, symbol: id, name: id, value, pnl, pct: null, status, closed: value === 0 }
@@ -33,6 +34,47 @@ describe('看盘分组当日贡献', () => {
       { holding: position('waiting', 180, null, 'waiting-nav'), baseline: null },
     ], 3)
     expect(result.groups[0]).toMatchObject({ partial: true, estimated: true, simulated: true, pnl: 3 })
+  })
+
+  it('含待确认申购的基金行保留标记并使分组呈部分覆盖', () => {
+    const result = summarizeStrategyDay([
+      { group: '海外卫星', holding: { ...position('016701', 7757.34, -108.19, 'nav'), pendingPurchase: true }, baseline: 7865.53 },
+      { group: '海外卫星', holding: position('USSMH', 13884.58, -381.42, 'market'), baseline: 14266 },
+    ], -489.61)
+    expect(result.groups[0]).toMatchObject({ name: '海外卫星', partial: true, pnl: -489.61 })
+    expect(result.groups[0].holdings.find((item) => item.id === '016701')).toMatchObject({
+      status: 'nav',
+      pendingPurchase: true,
+    })
+
+    const watchHolding: WatchHolding = {
+      assetId: 'fund-1',
+      symbol: '016701',
+      quoteSymbol: '016701',
+      strategyGroup: '海外卫星',
+      name: '银华海外数字经济',
+      cls: 'FUND',
+      currency: 'CNY',
+      qty: 1000,
+      reportQty: 1000,
+      reportPrice: 1,
+      reportPrevious: 1.01,
+      reportRate: 1,
+      reportPnl: -10,
+      reportPnlBasis: 1010,
+      reportQuoteStatus: 'nav',
+      rateToCny: 1,
+      prevClose: 1.01,
+      price: 1,
+      tradingDate: '2026-12-14',
+      source: 'EASTMONEY-FUND',
+      fallbackValueCny: 1000,
+      priceSource: 'MARKET',
+      hasPendingPurchase: true,
+    }
+    const summarized = summarizeWatchGroups([watchHolding], [], -10, undefined, true)
+    expect(summarized.groups[0]).toMatchObject({ name: '海外卫星', partial: true })
+    expect(summarized.groups[0].holdings[0]).toMatchObject({ status: 'nav', pendingPurchase: true })
   })
 
   it('组合没有当日可计算收益时，余额保留，组收益和差额留空', () => {

@@ -151,6 +151,84 @@ describe('单资产历史收益', () => {
     expect(performanceBetween(series, '2025-01-02', '2025-01-02').amount).toBeNull()
   })
 
+  it('盘后待确认基金申购在净值日未到时不把当日标为 PARTIAL，到净值日再标为 PARTIAL', () => {
+    const fund: AssetInfo = { ...stock, cls: 'FUND', symbol: '016701' }
+    const series = buildAssetPerformanceSeries({
+      asset: fund,
+      transactions: [
+        tx({
+          id: 'held',
+          type: 'BUY',
+          assetClass: 'FUND',
+          quantity: 1000,
+          price: 1,
+          amount: 1000,
+          occurredAt: new Date('2026-12-11T00:00:00Z'),
+        }),
+        tx({
+          id: 'after-hours-pending',
+          type: 'BUY',
+          assetClass: 'FUND',
+          amount: 500,
+          navSource: 'PENDING',
+          navDate: new Date('2026-12-15T00:00:00+08:00'),
+          occurredAt: new Date('2026-12-14T00:00:00Z'),
+        }),
+      ],
+      prices: [
+        { date: '2026-12-11', nav: 1.0 },
+        { date: '2026-12-14', nav: 0.98 },
+        { date: '2026-12-15', nav: 0.99 },
+      ],
+      to: new Date('2026-12-15T12:00:00+08:00'),
+      basis: 'market',
+    })
+
+    const dec14 = series.find((point) => point.date === '2026-12-14')
+    const dec15 = series.find((point) => point.date === '2026-12-15')
+    expect(dec14).toMatchObject({ netWorth: 1480, contributions: 1500, valuationStatus: 'SETTLED', valuationGaps: [] })
+    expect(dec15).toMatchObject({ netWorth: 1490, contributions: 1500, valuationStatus: 'PARTIAL' })
+    expect(dec15?.valuationGaps).toHaveLength(1)
+    expect(performanceBetween(series, '2026-12-14', '2026-12-14').curve.at(-1)?.dailyAmount).toBeCloseTo(-20)
+  })
+
+  it('净值日已到的待确认基金申购在已有份额且净值已出时标为 PARTIAL', () => {
+    const fund: AssetInfo = { ...stock, cls: 'FUND', symbol: '006373' }
+    const series = buildAssetPerformanceSeries({
+      asset: fund,
+      transactions: [
+        tx({
+          id: 'held',
+          type: 'BUY',
+          assetClass: 'FUND',
+          quantity: 1000,
+          price: 1,
+          amount: 1000,
+          occurredAt: new Date('2026-12-11T00:00:00Z'),
+        }),
+        tx({
+          id: 'same-day-pending',
+          type: 'BUY',
+          assetClass: 'FUND',
+          amount: 500,
+          navSource: 'PENDING',
+          navDate: new Date('2026-12-14T00:00:00+08:00'),
+          occurredAt: new Date('2026-12-14T00:00:00Z'),
+        }),
+      ],
+      prices: [
+        { date: '2026-12-11', nav: 1.0 },
+        { date: '2026-12-14', nav: 0.98 },
+      ],
+      to: new Date('2026-12-14T12:00:00+08:00'),
+      basis: 'market',
+    })
+
+    const dec14 = series.find((point) => point.date === '2026-12-14')
+    expect(dec14).toMatchObject({ valuationStatus: 'PARTIAL' })
+    expect(dec14?.valuationGaps).toMatchObject([{ symbol: '006373', reason: 'PENDING' }])
+  })
+
   it('外币现金和价格未更新的外币资产仍确认汇率收益', () => {
     const usdCash: AssetInfo = {
       ...stock,

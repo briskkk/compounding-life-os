@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { monthDailyPoints, yearMonthTotals } from '@/lib/engine/returns-calendar'
 import { tradingDayKey, tradingDayLedger, tradingMarketClosed } from '@/lib/engine/trading-day'
-import { previousOpenTradingDay } from '@/lib/services/trading-day-performance'
+import { buildTradingDayPriceLookup, previousOpenTradingDay } from '@/lib/services/trading-day-performance'
+import { buildAssetPerformanceSeries } from '@/lib/engine/asset-performance'
+import { combineAssetPerformanceSeries } from '@/lib/engine/group-performance'
+import { performanceBetween } from '@/lib/engine/period-performance'
 import { sgeSessionDate } from '@/lib/engine/sge-session'
 import type { AssetInfo } from '@/lib/engine/types'
 import type { LedgerTx } from '@/lib/engine/ledger'
@@ -140,5 +143,60 @@ describe('市场交易日收益', () => {
       () => 100, () => 1, observation, 'market')
     expect(point.valuationStatus).toBe('NO_UPDATE')
     expect(JSON.parse(point.valuationDetails)).toMatchObject([{ symbol: us.symbol, reason: 'PENDING' }])
+  })
+
+  it('T-1 日线未落库但实时报价给出昨收锚点时，navPoints 与 observationAt 同步输出上一开市日', () => {
+    const prices = new Map([
+      [us.symbol, {
+        times: [Date.parse('2026-12-11T00:00:00Z')],
+        closes: [100],
+        valuationDates: ['2026-12-11'],
+        sources: ['TENCENT'],
+      }],
+    ])
+    const quotes = new Map([
+      [us.symbol, {
+        symbol: us.symbol,
+        price: 96,
+        prevClose: 98,
+        changePct: (96 - 98) / 98,
+        asOf: '2026-12-15T15:00:00Z',
+        receivedAt: '2026-12-15T15:00:05Z',
+        tradingDate: '2026-12-15',
+        source: 'TENCENT',
+        freshness: 'LIVE' as const,
+      }],
+    ])
+    const { observationAt, navPoints } = buildTradingDayPriceLookup({
+      marketAssets: [us],
+      prices,
+      quotes,
+      today: '2026-12-15',
+    })
+
+    expect(observationAt(us.symbol, new Date('2026-12-14T00:00:00Z'))).toMatchObject({
+      close: 98,
+      valuationDate: '2026-12-14',
+      live: false,
+    })
+    expect(navPoints(us.symbol)).toEqual([
+      { date: '2026-12-11', nav: 100, source: 'TENCENT' },
+      { date: '2026-12-14', nav: 98, source: 'TENCENT', valuationStatus: 'SETTLED' },
+      { date: '2026-12-15', nav: 96, source: 'TENCENT', valuationStatus: 'LIVE' },
+    ])
+
+    const ledger = tradingDayLedger([
+      tx(us, 'open', 'BUY', '2026-12-11T23:00:00+08:00', 1000, { quantity: 10, price: 100 }),
+    ], [us], new Date('2026-12-15T20:00:00+08:00'))
+    const assetSeries = buildAssetPerformanceSeries({
+      asset: us,
+      transactions: ledger,
+      prices: navPoints(us.symbol),
+      to: new Date('2026-12-14T00:00:00Z'),
+      basis: 'market',
+    })
+    const groupSeries = combineAssetPerformanceSeries([{ cls: us.cls, points: assetSeries }])
+    const dayPoint = performanceBetween(groupSeries, '2026-12-14', '2026-12-14').curve.find((item) => item.date === '2026-12-14')
+    expect(dayPoint).toMatchObject({ dailyAmount: -20, valuationStatus: 'SETTLED' })
   })
 })

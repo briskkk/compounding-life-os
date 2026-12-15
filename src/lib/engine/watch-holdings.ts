@@ -28,6 +28,8 @@ export interface WatchHolding {
   priceSource: PriceSource
   /** 基金模型估值的置信度（%）；低置信时来源列弱化标注。 */
   confidencePct?: number | null
+  /** 所选交易日存在净值日已到、尚未确认份额的基金申购。 */
+  hasPendingPurchase?: boolean
 }
 
 export interface StaticRow {
@@ -74,6 +76,7 @@ export function summarizeWatchGroups(
           value: Math.max(0, row.valueCny ?? watchHoldingValue(row)),
           pnl, pct: pnl != null && basis != null && basis > 0 ? pnl / basis : null,
           status, closed: Math.abs(row.qty) <= 1e-9,
+          ...(row.hasPendingPurchase ? { pendingPurchase: true } : {}),
         },
       }
     }),

@@ -12,6 +12,7 @@ export interface StrategyDayHolding {
   pct: number | null
   status: StrategyDayStatus
   closed: boolean
+  pendingPurchase?: boolean
 }
 
 export interface StrategyDayGroup {
@@ -53,7 +54,8 @@ export function summarizeStrategyDay(
     const holdings = members.map(({ holding }) => holding)
     const observed = members.filter(({ holding }) => holding.pnl != null)
     const groupReturn = returnsByName.get(name)
-    const partial = groupReturn?.partial === true || holdings.some(({ status }) => status === 'waiting-nav' || status === 'missing' || status === 'manual')
+    const partial = groupReturn?.partial === true
+      || holdings.some(({ status, pendingPurchase }) => status === 'waiting-nav' || status === 'missing' || status === 'manual' || pendingPurchase === true)
     const amount = portfolioPnl != null && observed.length > 0
       ? roundMoney(observed.reduce((sum, { holding }) => sum + (holding.pnl ?? 0), 0))
       : null

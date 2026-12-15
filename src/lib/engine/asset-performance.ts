@@ -147,6 +147,7 @@ export function buildAssetPerformanceSeries({
   const valuationPositionsAt = createHistoricalValuationReplay(txs)
   const purchases = asset.cls === 'FUND' ? pendingFundPurchaseCandidates(txs) : []
   let positions: PositionForValuation[] = []
+  let activePendingPurchases: typeof purchases = []
   let pendingFundAmount = 0
   const result: AssetPerformancePoint[] = []
 
@@ -159,8 +160,8 @@ export function buildAssetPerformanceSeries({
     if (index === 0 || dailyTxs.length > 0) {
       const cutoff = market ? tradingDayCutoff(date) : beijingDayEnd(replayDate)
       positions = valuationPositionsAt(cutoff)
-      pendingFundAmount = purchases.filter((purchase) => purchase.orderedAt <= cutoff)
-        .reduce((sum, purchase) => sum + purchase.amount, 0)
+      activePendingPurchases = purchases.filter((purchase) => purchase.orderedAt <= cutoff)
+      pendingFundAmount = activePendingPurchases.reduce((sum, purchase) => sum + purchase.amount, 0)
     }
     while (priceIndex < sortedPrices.length && sortedPrices[priceIndex].date <= date) {
       lastMarketNav = sortedPrices[priceIndex].nav
@@ -228,13 +229,17 @@ export function buildAssetPerformanceSeries({
         : latest,
       null,
     )
+    // 与 snapshots.ts 对齐：净值日尚未到的盘后待确认申购只计入在途市值以保持守恒，不把当日标作缺口。
+    const hasPendingNavGap = activePendingPurchases.some((purchase) => dateKeyAt(purchase.navDate) <= date)
     let valuationStatus: ValuationStatus
     if (asset.cls === 'CASH' || (!quoteGold && (asset.manual || asset.cls === 'REAL_ESTATE' || asset.cls === 'GOLD'))) {
       valuationStatus = hasReturnEvent || hasCurrencyReturn ? 'SETTLED' : hasAssetFlow ? 'FLOW_ONLY' : 'NO_UPDATE'
     } else if (hasFreshPrice) {
-      valuationStatus = pendingFundAmount > 0
-        ? Math.abs(quantity) > 1e-9 ? 'PARTIAL' : 'FLOW_ONLY'
-        : lastPriceStatus ?? 'SETTLED'
+      valuationStatus = pendingFundAmount > 0 && Math.abs(quantity) <= 1e-9
+        ? 'FLOW_ONLY'
+        : hasPendingNavGap
+          ? 'PARTIAL'
+          : lastPriceStatus ?? 'SETTLED'
     } else if (hasReturnEvent || hasCurrencyReturn) {
       valuationStatus = market && confirmedClosed && lastMarketNav != null ? 'SETTLED' : 'PARTIAL'
     } else if (hasAssetFlow) {
@@ -244,7 +249,7 @@ export function buildAssetPerformanceSeries({
     } else {
       valuationStatus = 'NO_UPDATE'
     }
-    const valuationGaps: ValuationGap[] = (!hasFreshPrice || pendingFundAmount > 0)
+    const valuationGaps: ValuationGap[] = (!hasFreshPrice || hasPendingNavGap)
       && (quoteGold || (!asset.manual && asset.cls !== 'CASH' && asset.cls !== 'REAL_ESTATE' && asset.cls !== 'GOLD'))
       ? [{
           symbol: asset.symbol,
