@@ -180,9 +180,156 @@
 }
 
 .thermo-gauge-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   color: var(--color-ink-faint);
   font-size: 11px;
   line-height: 1.45;
+}
+
+.thermo-gauge-hint-line {
+  display: block;
+}
+
+.thermo-macro-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.thermo-macro-pill {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  line-height: 1.3;
+  border: 1px solid var(--color-line);
+  color: var(--color-ink-dim);
+  background: var(--color-panel2);
+}
+
+.thermo-macro-pill.is-up {
+  color: var(--color-up);
+  border-color: color-mix(in srgb, var(--color-up) 35%, var(--color-line));
+  background: color-mix(in srgb, var(--color-up) 10%, var(--color-panel));
+}
+
+.thermo-macro-pill.is-amber {
+  color: var(--color-amber);
+  border-color: color-mix(in srgb, var(--color-amber) 35%, var(--color-line));
+  background: color-mix(in srgb, var(--color-amber) 10%, var(--color-panel));
+}
+
+.thermo-macro-pill.is-down {
+  color: var(--color-down);
+  border-color: color-mix(in srgb, var(--color-down) 35%, var(--color-line));
+  background: color-mix(in srgb, var(--color-down) 10%, var(--color-panel));
+}
+
+.thermo-macro-verdict {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--color-ink-dim);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.thermo-macro-verdict-tag {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.thermo-macro-verdict-tag.is-up { color: var(--color-up); }
+.thermo-macro-verdict-tag.is-amber { color: var(--color-amber); }
+.thermo-macro-verdict-tag.is-down { color: var(--color-down); }
+
+/* 宏观水位与趋势风向条 */
+.thermo-macro-scope {
+  font-size: var(--font-size-micro);
+  color: var(--color-ink-faint);
+}
+
+.thermo-macro-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.thermo-macro-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 13px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel2);
+}
+
+.thermo-macro-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--color-ink-dim);
+}
+
+.thermo-macro-card-val {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.thermo-macro-card-val strong {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--color-ink);
+  line-height: 1.15;
+}
+
+.thermo-macro-card-val span {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.thermo-macro-subval {
+  color: var(--color-ink-faint);
+  font-weight: 400;
+}
+
+.thermo-macro-card-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-ink-dim);
+  line-height: 1.45;
+}
+
+.thermo-macro-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-line);
+  font-size: var(--font-size-micro);
+  color: var(--color-ink-faint);
+}
+
+.thermo-macro-advice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-line);
+  font-size: 12.5px;
+  color: var(--color-ink-dim);
 }
 
 .thermo-cnn-toggle {
@@ -502,7 +649,8 @@
 
 @media (max-width: 720px) {
   .thermo-gauges-grid,
-  .thermo-cnn-subgrid {
+  .thermo-cnn-subgrid,
+  .thermo-macro-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }
