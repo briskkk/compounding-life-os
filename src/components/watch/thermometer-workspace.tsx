@@ -24,6 +24,7 @@ import {
   cnnRatingLabel,
   computePortfolioThermometer,
   DEFAULT_DISCIPLINE_RULES,
+  evaluateMacroEnvironment,
   evaluateVolatilityGauge,
   normalizeDisciplineRules,
   resolveDisciplineTier,
@@ -152,6 +153,23 @@ const BUCKET_SHORT: Record<MarketBucketKey, string> = {
   CASH: '现金',
 }
 
+function macroSourceLabel(source: string): string {
+  switch (source) {
+    case 'EASTMONEY': return '东财'
+    case 'SINA': return '新浪'
+    case 'YAHOO': return 'Yahoo'
+    case 'CBOE': return 'CBOE'
+    case 'SIMULATED': return '模拟'
+    default: return source
+  }
+}
+
+function formatBpsDelta(bps: number | null): string | null {
+  if (bps == null || !Number.isFinite(bps)) return null
+  const sign = bps > 0 ? '+' : ''
+  return `${sign}${bps.toFixed(1)}bp`
+}
+
 export function ThermometerWorkspace({
   initialRaw,
   holdings,
@@ -182,6 +200,10 @@ export function ThermometerWorkspace({
   const vxn = useMemo(() => evaluateVolatilityGauge('vxn', raw.gauges.vxn), [raw.gauges.vxn])
   const vix = useMemo(() => evaluateVolatilityGauge('vix', raw.gauges.vix), [raw.gauges.vix])
   const gvz = useMemo(() => evaluateVolatilityGauge('gvz', raw.gauges.gvz), [raw.gauges.gvz])
+  const macro = useMemo(
+    () => evaluateMacroEnvironment(raw.gauges.tnx, raw.gauges.dxy, raw.indices['^NDX']),
+    [raw.gauges.tnx, raw.gauges.dxy, raw.indices],
+  )
   const cnnMeta = useMemo(() => cnnRatingLabel(raw.cnn.score), [raw.cnn.score])
 
   const broadIndices = useMemo(
@@ -531,25 +553,140 @@ export function ThermometerWorkspace({
             ariaLabel="黄金市场温度"
           />
           <div className="thermo-gauge-stats num">
-            <div>
+            <div
+              title={
+                macro.tnx.latest != null
+                  ? `10Y 美债 ${macro.tnx.latest.toFixed(2)}%（${macro.tnx.levelLabel}）${
+                      macro.tnx.deltaBps != null ? ` · 日变 ${formatBpsDelta(macro.tnx.deltaBps)}` : ''
+                    }${macro.tnx.percentile52w != null ? ` · 近1年分位 ${fmtPct(macro.tnx.percentile52w)}` : ''} · 来源 ${macroSourceLabel(macro.tnx.source)}`
+                  : '10Y 美债收益率暂不可用'
+              }
+            >
               <span>10Y 美债</span>
-              <b>{raw.gauges.tnx.latest != null ? `${raw.gauges.tnx.latest.toFixed(2)}%` : '—'}</b>
+              <span className="thermo-macro-inline">
+                <b>{macro.tnx.latest != null ? `${macro.tnx.latest.toFixed(2)}%` : '—'}</b>
+                {macro.tnx.level !== 'UNAVAILABLE' && (
+                  <em className={cx('thermo-macro-pill', `is-${macro.tnx.tone}`)}>{macro.tnx.shortBadge}</em>
+                )}
+              </span>
             </div>
-            <div>
+            <div
+              title={
+                macro.dxy.latest != null
+                  ? `美元指数 ${macro.dxy.latest.toFixed(2)}（${macro.dxy.levelLabel}）${
+                      macro.dxy.changePct != null ? ` · 日变 ${fmtPct(macro.dxy.changePct, { sign: true })}` : ''
+                    }${macro.dxy.percentile52w != null ? ` · 近1年分位 ${fmtPct(macro.dxy.percentile52w)}` : ''} · 来源 ${macroSourceLabel(macro.dxy.source)}`
+                  : '美元指数暂不可用'
+              }
+            >
               <span>美元指数</span>
-              <b>{raw.gauges.dxy.latest != null ? raw.gauges.dxy.latest.toFixed(1) : '—'}</b>
+              <span className="thermo-macro-inline">
+                <b>{macro.dxy.latest != null ? macro.dxy.latest.toFixed(1) : '—'}</b>
+                {macro.dxy.level !== 'UNAVAILABLE' && (
+                  <em className={cx('thermo-macro-pill', `is-${macro.dxy.tone}`)}>{macro.dxy.shortBadge}</em>
+                )}
+              </span>
             </div>
           </div>
           <p className="thermo-gauge-hint num">
-            {goldRow?.percentile250 != null
-              ? `近3年分位 ${fmtPct(goldRow.percentile250)}${
-                  goldRow.drawdownFrom1yHigh != null
-                    ? ` · 较年内高点 ${fmtPct(goldRow.drawdownFrom1yHigh, { sign: true })}`
-                    : ''
-                }`
-              : '美债收益率与美元走弱通常利好黄金与成长股估值'}
+            {goldRow?.percentile250 != null && (
+              <span className="thermo-gauge-hint-line">
+                近3年分位 {fmtPct(goldRow.percentile250)}
+                {goldRow.drawdownFrom1yHigh != null
+                  ? ` · 较年内高点 ${fmtPct(goldRow.drawdownFrom1yHigh, { sign: true })}`
+                  : ''}
+              </span>
+            )}
+            <span className="thermo-macro-verdict">
+              <strong className={cx('thermo-macro-verdict-tag', `is-${macro.windTone}`)}>{macro.windLabel}</strong>
+              <span>{macro.cardSummary}</span>
+            </span>
           </p>
         </article>
+      </section>
+
+      {/* 宏观水位与趋势风向（独立于便宜度温度，回答顺逆风与分批节奏） */}
+      <section className="section-panel thermo-macro-panel" aria-label="宏观水位与趋势风向解读">
+        <header>
+          <div className="flywheel-head-left">
+            <h2>宏观水位与趋势风向</h2>
+            <Tag tone={macro.windTone}>{macro.windLabel}</Tag>
+          </div>
+          <span className="thermo-macro-scope">独立于温度分 · 用于调节分批节奏</span>
+        </header>
+        <div className="thermo-macro-grid">
+          <div className="thermo-macro-card">
+            <div className="thermo-macro-card-head">
+              <span>10Y 美债收益率</span>
+              <Tag tone={macro.tnx.tone}>{macro.tnx.levelLabel}</Tag>
+            </div>
+            <div className="thermo-macro-card-val num">
+              <strong>{macro.tnx.latest != null ? `${macro.tnx.latest.toFixed(2)}%` : '—'}</strong>
+              {macro.tnx.deltaBps != null && (
+                <span className={macro.tnx.deltaBps >= 0 ? 'text-up' : 'text-down'}>
+                  {formatBpsDelta(macro.tnx.deltaBps)}
+                </span>
+              )}
+            </div>
+            <p className="thermo-macro-card-desc">{macro.tnx.summary}</p>
+            <div className="thermo-macro-card-meta num">
+              <span>近1年分位 {macro.tnx.percentile52w != null ? fmtPct(macro.tnx.percentile52w) : '—'}</span>
+              <span>来源 {macroSourceLabel(macro.tnx.source)}</span>
+            </div>
+          </div>
+
+          <div className="thermo-macro-card">
+            <div className="thermo-macro-card-head">
+              <span>美元指数 DXY</span>
+              <Tag tone={macro.dxy.tone}>{macro.dxy.levelLabel}</Tag>
+            </div>
+            <div className="thermo-macro-card-val num">
+              <strong>{macro.dxy.latest != null ? macro.dxy.latest.toFixed(2) : '—'}</strong>
+              {macro.dxy.changePct != null && (
+                <span className={macro.dxy.changePct >= 0 ? 'text-up' : 'text-down'}>
+                  {fmtPct(macro.dxy.changePct, { sign: true })}
+                </span>
+              )}
+            </div>
+            <p className="thermo-macro-card-desc">{macro.dxy.summary}</p>
+            <div className="thermo-macro-card-meta num">
+              <span>近1年分位 {macro.dxy.percentile52w != null ? fmtPct(macro.dxy.percentile52w) : '—'}</span>
+              <span>来源 {macroSourceLabel(macro.dxy.source)}</span>
+            </div>
+          </div>
+
+          <div className="thermo-macro-card">
+            <div className="thermo-macro-card-head">
+              <span>纳指100 · 200日线</span>
+              <Tag tone={macro.ndxTrend?.tone ?? 'dim'}>{macro.ndxTrend?.statusLabel ?? '暂不可用'}</Tag>
+            </div>
+            <div className="thermo-macro-card-val num">
+              <strong>
+                {macro.ndxTrend?.ma200Deviation != null
+                  ? fmtPct(macro.ndxTrend.ma200Deviation, { sign: true })
+                  : '—'}
+              </strong>
+              {macro.ndxTrend?.latest != null && (
+                <span className="thermo-macro-subval">现价 {fmtNum(macro.ndxTrend.latest, 0)}</span>
+              )}
+            </div>
+            <p className="thermo-macro-card-desc">
+              {macro.ndxTrend?.ma200 != null
+                ? macro.ndxTrend.belowMa200
+                  ? '价格位于长期年线下方，左侧低吸宜分批'
+                  : '价格位于长期年线上方，多头结构完整'
+                : '等待纳指日线补齐后判定长期趋势'}
+            </p>
+            <div className="thermo-macro-card-meta num">
+              <span>200日均线 {macro.ndxTrend?.ma200 != null ? fmtNum(macro.ndxTrend.ma200, 0) : '—'}</span>
+              <span>长期牛熊分界参考</span>
+            </div>
+          </div>
+        </div>
+        <div className="thermo-macro-advice">
+          <Tag tone={macro.windTone}>节奏参考</Tag>
+          <span>{macro.pacingAdvice}</span>
+        </div>
       </section>
 
       {/* 可展开的 CNN 7 项子指标明细 */}

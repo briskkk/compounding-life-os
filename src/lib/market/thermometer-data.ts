@@ -1,9 +1,9 @@
 // 市场温度计服务端数据采集与分层缓存：
-// 1. Yahoo Finance 日线：VXN（纳指100恐慌）、VIX（标普500恐慌）、GVZ（黄金波动率）、
-//    10Y美债收益率、美元指数，以及美/港主流宽基指数近 1 年日 K。
-// 2. CNN Fear & Greed Index：美股恐贪综合指数、7 大子指标与近 1 年历史曲线。
-// 3. 蛋卷指数估值（danjuanapp）：A 股/港股宽基 PE/PB 历史百分位与股息率（日频缓存 6 小时）。
-// 4. 东财日 K：A 股宽基与上金所 Au99.99 近 1 年收盘价。
+// 1. Yahoo Finance 日线（VXN/VIX/GVZ 降级 CBOE 官方 CSV）：恐慌指数与美/港主流宽基近 1 年日 K。
+// 2. 宏观水位（东财 + 新浪主源，Yahoo 兜底）：10Y 美债收益率与美元指数 DXY 实时读数及近 1 年日线。
+// 3. CNN Fear & Greed Index：美股恐贪综合指数、7 大子指标与近 1 年历史曲线。
+// 4. 蛋卷指数估值（danjuanapp）：A 股/港股/美股宽基 PE/PB 历史百分位与股息率（日频缓存 6 小时）。
+// 5. 东财日 K：A 股宽基（1 年）与上金所 Au99.99（3 年）收盘价。
 // 任意外部源失败均独立降级，不阻塞页面、不伪造数据。
 
 import { execFile } from 'node:child_process'
@@ -444,6 +444,223 @@ async function fetchEastmoneyDaily(symbol: string, label: string, lookbackDays =
   }
 }
 
+// ── 2b. 宏观水位：10Y 美债（东财主源）与美元指数 DXY（新浪/东财双源），均以 Yahoo 兜底 ──
+
+interface EastmoneyMacroQuotePayload {
+  data?: {
+    f43?: number | string
+    f58?: string
+    f60?: number | string
+    f86?: number | string
+  } | null
+}
+
+interface EastmoneyTreasuryPayload {
+  result?: {
+    data?: Array<{
+      SOLAR_DATE?: string
+      EMG00001310?: number | string | null
+    }>
+  } | null
+}
+
+export interface MacroLiveQuote {
+  latest: number
+  prevClose: number | null
+  asOf: string | null
+  source: string
+}
+
+/** 解析东财 push2delay 宏观实时报价（171.US10Y / 100.UDI） */
+export function parseEastmoneyMacroQuote(
+  payload: EastmoneyMacroQuotePayload,
+  source = 'EASTMONEY',
+): MacroLiveQuote | null {
+  const d = payload.data
+  if (!d) return null
+  const latest = typeof d.f43 === 'number' ? d.f43 : Number(d.f43)
+  if (!Number.isFinite(latest) || latest <= 0) return null
+  const rawPrev = typeof d.f60 === 'number' ? d.f60 : Number(d.f60)
+  const prevClose = Number.isFinite(rawPrev) && rawPrev > 0 ? rawPrev : null
+  const rawTs = typeof d.f86 === 'number' ? d.f86 : Number(d.f86)
+  const asOf = Number.isFinite(rawTs) && rawTs > 1_000_000_000 ? new Date(rawTs * 1000).toISOString() : null
+  return { latest, prevClose, asOf, source }
+}
+
+/** 解析东财数据中心 10 年期美债收益率历史日线（RPTA_WEB_TREASURYYIELD · EMG00001310） */
+export function parseEastmoneyUs10yHistory(
+  payload: EastmoneyTreasuryPayload,
+  maxPoints = 260,
+): DailyClosePoint[] {
+  const rows = payload.result?.data ?? []
+  const byDate = new Map<string, number>()
+  for (const row of rows) {
+    const rawDate = typeof row.SOLAR_DATE === 'string' ? row.SOLAR_DATE.slice(0, 10) : ''
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) continue
+    const val = typeof row.EMG00001310 === 'number' ? row.EMG00001310 : Number(row.EMG00001310)
+    if (!Number.isFinite(val) || val <= 0) continue
+    byDate.set(rawDate, val)
+  }
+  const sorted = [...byDate.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, close]) => ({ date, close }))
+  return maxPoints > 0 && sorted.length > maxPoints ? sorted.slice(-maxPoints) : sorted
+}
+
+/** 解析新浪美元指数实时报价（hq.sinajs.cn/list=DINIW） */
+export function parseSinaDxyQuote(text: string): MacroLiveQuote | null {
+  const match = text.match(/="([^"]+)"/)
+  if (!match) return null
+  const f = match[1].split(',')
+  const latest = Number(f[1])
+  if (!Number.isFinite(latest) || latest <= 0) return null
+  const rawPrev = Number(f[3])
+  const prevClose = Number.isFinite(rawPrev) && rawPrev > 0 ? rawPrev : null
+  const datePart = (f[10] ?? '').trim()
+  const timePart = (f[0] ?? '').trim()
+  let asOf: string | null = null
+  if (/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
+    const isoCandidate = /^\d{2}:\d{2}:\d{2}$/.test(timePart)
+      ? `${datePart}T${timePart}+08:00`
+      : `${datePart}T00:00:00.000Z`
+    const parsed = new Date(isoCandidate)
+    if (!Number.isNaN(parsed.getTime())) asOf = parsed.toISOString()
+  }
+  return { latest, prevClose, asOf, source: 'SINA' }
+}
+
+/** 解析新浪外汇日 K（NewForexService.getDayKLine?symbol=DINIW）：date,open,low,high,close */
+export function parseSinaForexDailyKLine(text: string, maxPoints = 270): DailyClosePoint[] {
+  const match = text.match(/\("([^"]+)"\)/)
+  if (!match) return []
+  const byDate = new Map<string, number>()
+  for (const seg of match[1].split('|')) {
+    const cols = seg.split(',').map((s) => s.trim())
+    if (cols.length < 5) continue
+    const date = cols[0]
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue
+    const close = Number(cols[4])
+    if (!Number.isFinite(close) || close <= 0) continue
+    byDate.set(date, close)
+  }
+  const sorted = [...byDate.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, close]) => ({ date, close }))
+  return maxPoints > 0 && sorted.length > maxPoints ? sorted.slice(-maxPoints) : sorted
+}
+
+function buildMacroSnapshotFromParts(
+  symbol: string,
+  label: string,
+  live: MacroLiveQuote | null,
+  historyPoints: DailyClosePoint[],
+  historySource: string,
+): MarketDailySnapshot | null {
+  const points = [...historyPoints]
+  if (live && live.asOf) {
+    const liveDate = live.asOf.slice(0, 10)
+    const last = points[points.length - 1]
+    if (!last || liveDate > last.date) {
+      points.push({ date: liveDate, close: live.latest })
+    } else if (liveDate === last.date) {
+      points[points.length - 1] = { date: liveDate, close: live.latest }
+    }
+  }
+
+  const latest = live?.latest ?? (points.length > 0 ? points[points.length - 1].close : null)
+  if (latest == null) return null
+
+  const prevFromPoints = points.length >= 2 ? points[points.length - 2].close : null
+  const prevClose = live?.prevClose ?? prevFromPoints
+  const changePct = prevClose != null && prevClose > 0 ? latest / prevClose - 1 : null
+  const asOf = live?.asOf ?? (points.length > 0 ? `${points[points.length - 1].date}T00:00:00.000Z` : null)
+
+  return {
+    symbol,
+    label,
+    latest,
+    prevClose,
+    changePct,
+    asOf,
+    points,
+    source: live?.source ?? historySource,
+  }
+}
+
+async function fetchEastmoneyMacroQuote(secid: string): Promise<MacroLiveQuote | null> {
+  try {
+    const payload = await fetchJsonWithCurlFallback<EastmoneyMacroQuotePayload>(
+      `https://push2delay.eastmoney.com/api/qt/stock/get?secid=${secid}&fltt=2&fields=f43,f58,f60,f86`,
+      { 'User-Agent': BROWSER_UA, Referer: 'https://quote.eastmoney.com/' },
+      6000,
+    )
+    return parseEastmoneyMacroQuote(payload, 'EASTMONEY')
+  } catch {
+    return null
+  }
+}
+
+async function fetchEastmoneyUs10yHistory(): Promise<DailyClosePoint[]> {
+  try {
+    const payload = await fetchJsonWithCurlFallback<EastmoneyTreasuryPayload>(
+      'https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_WEB_TREASURYYIELD&columns=SOLAR_DATE,EMG00001310&sortColumns=SOLAR_DATE&sortTypes=-1&pageSize=260',
+      { 'User-Agent': BROWSER_UA },
+      7000,
+    )
+    return parseEastmoneyUs10yHistory(payload)
+  } catch {
+    return []
+  }
+}
+
+async function fetchUs10ySnapshot(): Promise<MarketDailySnapshot> {
+  const [live, historyPoints] = await Promise.all([
+    fetchEastmoneyMacroQuote('171.US10Y'),
+    fetchEastmoneyUs10yHistory(),
+  ])
+  const merged = buildMacroSnapshotFromParts('^TNX', '10年期美债收益率', live, historyPoints, 'EASTMONEY')
+  if (merged) return merged
+  return fetchYahooDaily('^TNX', '10年期美债收益率')
+}
+
+async function fetchSinaDxyQuote(): Promise<MacroLiveQuote | null> {
+  try {
+    const text = await fetchTextWithCurlFallback(
+      'https://hq.sinajs.cn/list=DINIW',
+      { 'User-Agent': BROWSER_UA, Referer: 'https://finance.sina.com.cn' },
+      6000,
+    )
+    return parseSinaDxyQuote(text)
+  } catch {
+    return null
+  }
+}
+
+async function fetchSinaDxyHistory(): Promise<DailyClosePoint[]> {
+  try {
+    const text = await fetchTextWithCurlFallback(
+      'https://vip.stock.finance.sina.com.cn/forex/api/jsonp.php/var%20_x=/NewForexService.getDayKLine?symbol=DINIW',
+      { 'User-Agent': BROWSER_UA, Referer: 'https://finance.sina.com.cn' },
+      7000,
+    )
+    return parseSinaForexDailyKLine(text)
+  } catch {
+    return []
+  }
+}
+
+async function fetchDxySnapshot(): Promise<MarketDailySnapshot> {
+  const [sinaLive, emLive, historyPoints] = await Promise.all([
+    fetchSinaDxyQuote(),
+    fetchEastmoneyMacroQuote('100.UDI'),
+    fetchSinaDxyHistory(),
+  ])
+  const live = sinaLive ?? emLive
+  const merged = buildMacroSnapshotFromParts('DX-Y.NYB', '美元指数 (DXY)', live, historyPoints, 'SINA')
+  if (merged) return merged
+  return fetchYahooDaily('DX-Y.NYB', '美元指数 (DXY)')
+}
+
 // ── 3. CNN Fear & Greed Index ─────────────────────────────────────────────────
 
 interface CnnGraphPayload {
@@ -772,12 +989,11 @@ async function loadAllFresh(force: boolean): Promise<GlobalMarketThermometerRaw>
   }
 
   // Yahoo Finance 对同 IP 瞬时高并发非常敏感，限制为 2 并发 + 150ms 间隔，避免触发 429
+  // 10Y 美债与美元指数改走东财/新浪主源（Yahoo 兜底），既消除国内缺失也减轻 Yahoo 配额压力
   const yahooSpecs: Array<[string, string]> = [
     ['^VXN', '纳斯达克100恐慌指数 (VXN)'],
     ['^VIX', '标普500恐慌指数 (VIX)'],
     ['^GVZ', '黄金波动率指数 (GVZ)'],
-    ['^TNX', '10年期美债收益率'],
-    ['DX-Y.NYB', '美元指数 (DXY)'],
     ['^NDX', '纳斯达克100'],
     ['^GSPC', '标普500'],
     ['^SOX', '费城半导体'],
@@ -787,6 +1003,8 @@ async function loadAllFresh(force: boolean): Promise<GlobalMarketThermometerRaw>
 
   const [
     yahooResults,
+    tnxRaw,
+    dxyRaw,
     cnnRaw,
     hs300Raw, zz500Raw, cybRaw, kc50Raw, dividendRaw, goldRaw,
     valResult,
@@ -796,6 +1014,8 @@ async function loadAllFresh(force: boolean): Promise<GlobalMarketThermometerRaw>
       2,
       150,
     ),
+    fetchUs10ySnapshot(),
+    fetchDxySnapshot(),
     fetchCnnFearGreed(),
     fetchEastmoneyDaily('sh000300', '沪深300'),
     fetchEastmoneyDaily('sh000905', '中证500'),
@@ -806,7 +1026,7 @@ async function loadAllFresh(force: boolean): Promise<GlobalMarketThermometerRaw>
     fetchDanjuanValuations(force),
   ])
 
-  const [vxnRaw, vixRaw, gvzRaw, tnxRaw, dxyRaw, ndxRaw, gspcRaw, soxRaw, hsiRaw, hstechPrimary] = yahooResults
+  const [vxnRaw, vixRaw, gvzRaw, ndxRaw, gspcRaw, soxRaw, hsiRaw, hstechPrimary] = yahooResults
   const hstechRaw = hstechPrimary.latest != null ? hstechPrimary : await fetchYahooDaily('3033.HK', '恒生科技')
 
   const vxn = preserveLastGoodSnapshot(vxnRaw)

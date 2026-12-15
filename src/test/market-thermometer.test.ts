@@ -6,6 +6,7 @@ import {
   classifyHoldingMarketBucket,
   computePortfolioThermometer,
   DEFAULT_DISCIPLINE_RULES,
+  evaluateMacroEnvironment,
   evaluateVolatilityGauge,
   normalizeDisciplineRules,
   resolveThermometerNativePrice,
@@ -15,6 +16,10 @@ import {
   parseCboeDailyCsv,
   parseCnnFearGreed,
   parseDanjuanValuations,
+  parseEastmoneyMacroQuote,
+  parseEastmoneyUs10yHistory,
+  parseSinaDxyQuote,
+  parseSinaForexDailyKLine,
   parseYahooDailySnapshot,
   type GlobalMarketThermometerRaw,
   type MarketDailySnapshot,
@@ -377,5 +382,81 @@ describe('持仓市场温度计引擎', () => {
     expect(gvz.source).toBe('CBOE')
     expect(gvz.latest).toBe(29.93)
     expect(gvz.prevClose).toBe(29.64)
+  })
+
+  it('正确解析东财美债与新浪/东财美元指数的实时和历史数据', () => {
+    const tnxQuote = parseEastmoneyMacroQuote({
+      data: { f43: 4.8632, f58: '美国10年期国债收益率', f60: 4.8512, f86: 1_797_319_024 },
+    })
+    expect(tnxQuote?.latest).toBeCloseTo(4.8632, 4)
+    expect(tnxQuote?.prevClose).toBeCloseTo(4.8512, 4)
+    expect(tnxQuote?.source).toBe('EASTMONEY')
+    expect(parseEastmoneyMacroQuote({ data: { f43: '-' } })).toBeNull()
+
+    const tnxHist = parseEastmoneyUs10yHistory({
+      result: {
+        data: [
+          { SOLAR_DATE: '2026-12-14 00:00:00', EMG00001310: 4.86 },
+          { SOLAR_DATE: '2026-12-11 00:00:00', EMG00001310: 4.88 },
+          { SOLAR_DATE: '2026-12-10 00:00:00', EMG00001310: null },
+        ],
+      },
+    })
+    expect(tnxHist).toEqual([
+      { date: '2026-12-11', close: 4.88 },
+      { date: '2026-12-14', close: 4.86 },
+    ])
+
+    const dxyLive = parseSinaDxyQuote(
+      'var hq_str_DINIW="15:17:22,106.0080,106.0080,105.9211,1906,105.9194,106.0801,105.8895,106.0080,美元指数,2026-12-15";',
+    )
+    expect(dxyLive?.latest).toBeCloseTo(106.008, 3)
+    expect(dxyLive?.prevClose).toBeCloseTo(105.9211, 4)
+    expect(dxyLive?.source).toBe('SINA')
+    expect(dxyLive?.asOf).toBe('2026-12-15T07:17:22.000Z')
+
+    const dxyHist = parseSinaForexDailyKLine(
+      'var _x=("2026-12-14,105.4903,105.3895,105.9636,105.9195,|2026-12-15,105.9160,105.8895,105.9908,105.9562");',
+    )
+    expect(dxyHist).toEqual([
+      { date: '2026-12-14', close: 105.9195 },
+      { date: '2026-12-15', close: 105.9562 },
+    ])
+  })
+
+  it('独立评估宏观水位与纳指 200 日线风向，输出顺逆风与分批节奏提示', () => {
+    const ndxPoints = makePoints(28_000, 0, 210) // MA200 = 28,000
+    const headwind = evaluateMacroEnvironment(
+      { ...makeSnap('^TNX', '10年期美债收益率', 4.86, makePoints(4.1, 0.015, 50)), prevClose: 4.85 },
+      { ...makeSnap('DX-Y.NYB', '美元指数 (DXY)', 106.1, makePoints(101, 0.1, 50)), prevClose: 105.9 },
+      makeSnap('^NDX', '纳斯达克100', 25_900, ndxPoints),
+    )
+    expect(headwind.tnx.level).toBe('PRESSURE')
+    expect(headwind.tnx.deltaBps).toBe(1)
+    expect(headwind.dxy.level).toBe('PRESSURE')
+    expect(headwind.wind).toBe('HEADWIND')
+    expect(headwind.windLabel).toBe('宏观双逆风')
+    expect(headwind.ndxTrend?.belowMa200).toBe(true)
+    expect(headwind.ndxTrend?.ma200Deviation).toBeCloseTo((25_900 - 28_000) / 28_000, 4)
+    expect(headwind.pacingAdvice).toContain('跌破200日线')
+
+    const tailwind = evaluateMacroEnvironment(
+      makeSnap('^TNX', '10年期美债收益率', 3.35, makePoints(3.8, -0.01, 50)),
+      makeSnap('DX-Y.NYB', '美元指数 (DXY)', 96.5, makePoints(101, -0.1, 50)),
+      makeSnap('^NDX', '纳斯达克100', 29_500, ndxPoints),
+    )
+    expect(tailwind.tnx.level).toBe('LOOSE')
+    expect(tailwind.dxy.level).toBe('LOOSE')
+    expect(tailwind.wind).toBe('TAILWIND')
+    expect(tailwind.windLabel).toBe('宏观顺风')
+    expect(tailwind.ndxTrend?.belowMa200).toBe(false)
+
+    const missing = evaluateMacroEnvironment(
+      makeSnap('^TNX', '10年期美债收益率', null, []),
+      makeSnap('DX-Y.NYB', '美元指数 (DXY)', null, []),
+    )
+    expect(missing.wind).toBe('UNAVAILABLE')
+    expect(missing.tnx.level).toBe('UNAVAILABLE')
+    expect(missing.dxy.level).toBe('UNAVAILABLE')
   })
 })

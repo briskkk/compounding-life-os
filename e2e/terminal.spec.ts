@@ -462,3 +462,20 @@ test('目标测算：作为一级任务保留，并可从命令面板进入', as
   await expect(page).toHaveURL(/\/goals/)
   await expect(page.getByRole('heading', { name: '目标测算' })).toBeVisible()
 })
+
+test('市场温度计：展示 10Y 美债与美元指数读数及宏观风向解读', async ({ page }) => {
+  await page.goto('/thermometer')
+  await expect(page.getByRole('heading', { name: '市场温度计', level: 1 })).toBeVisible()
+  const macro = page.getByRole('region', { name: '宏观水位与趋势风向解读' })
+  await expect(macro).toBeVisible()
+  await expect(macro.getByText('10Y 美债收益率')).toBeVisible()
+  await expect(macro.getByText('美元指数 DXY')).toBeVisible()
+  await expect(macro.getByText('纳指100 · 200日线')).toBeVisible()
+  await expect(macro.getByText('4.32%')).toBeVisible()
+  await expect(macro.getByText('104.50')).toBeVisible()
+  await expect(macro.getByText('节奏参考')).toBeVisible()
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  }
+})
