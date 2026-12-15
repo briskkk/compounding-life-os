@@ -103,7 +103,7 @@ export function StrategyGroups({ date, groups, total, unallocatedPnl, requestedG
                         <td className="num" data-label={valueLabel}>{fmtCNY(holding.value)}</td>
                         <td className={`num text-${toneOf(holding.pnl)}`} data-label="盈亏贡献">{dailyAmount(holding.pnl)}</td>
                         <td className={`num text-${toneOf(holding.pct)}`} data-label="成交调整收益率">{dailyPct(holding.pct)}</td>
-                        <td data-label="估值状态">{labels[holding.status]}</td>
+                        <td data-label="估值状态">{labels[holding.status]}{holding.pendingPurchase && ' · 含待确认申购'}</td>
                       </tr>
                     ))}</tbody>
                   </table>
