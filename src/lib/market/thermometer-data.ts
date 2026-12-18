@@ -8,6 +8,7 @@
 
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { recordRequest } from './cache'
 import { eastmoneyKlineProvider } from './eastmoney-kline'
 import { providerChain, simulatedProvider } from './index'
 
@@ -139,11 +140,50 @@ function formatFetchError(err: unknown): string {
   return '数据获取失败'
 }
 
+function thermometerProviderKey(url: string): string {
+  try {
+    const host = new URL(url).hostname.toLowerCase()
+    if (host.includes('yahoo')) return 'thermometer:yahoo'
+    if (host.includes('cboe')) return 'thermometer:cboe'
+    if (host.includes('cnn')) return 'thermometer:cnn'
+    if (host.includes('eastmoney')) return 'thermometer:eastmoney'
+    if (host.includes('sina')) return 'thermometer:sina'
+    if (host.includes('danjuan')) return 'thermometer:danjuan'
+    return `thermometer:${host}`
+  } catch {
+    return 'thermometer:unknown'
+  }
+}
+
+export function thermometerHealth(): {
+  cached: boolean
+  updatedAt: string | null
+  degradedSources: string[]
+} {
+  const snap = cacheState.snapshot?.value
+  if (!snap) return { cached: false, updatedAt: null, degradedSources: [] }
+  const degraded: string[] = []
+  if (snap.gauges.vxn.source === 'UNAVAILABLE' || snap.gauges.vxn.error) degraded.push('VXN')
+  if (snap.gauges.vix.source === 'UNAVAILABLE' || snap.gauges.vix.error) degraded.push('VIX')
+  if (snap.gauges.gvz.source === 'UNAVAILABLE' || snap.gauges.gvz.error) degraded.push('GVZ')
+  if (snap.gauges.tnx.source === 'UNAVAILABLE' || snap.gauges.tnx.error) degraded.push('10Y美债')
+  if (snap.gauges.dxy.source === 'UNAVAILABLE' || snap.gauges.dxy.error) degraded.push('美元指数')
+  if (snap.cnn.source === 'UNAVAILABLE' || snap.cnn.error) degraded.push('CNN恐贪')
+  if (snap.valuationSource === 'UNAVAILABLE') degraded.push('宽基估值')
+  return {
+    cached: true,
+    updatedAt: snap.fetchedAt,
+    degradedSources: degraded,
+  }
+}
+
 async function fetchTextWithCurlFallback(
   url: string,
   headers: Record<string, string>,
   timeoutMs = 8000,
 ): Promise<string> {
+  const started = Date.now()
+  const providerKey = thermometerProviderKey(url)
   try {
     const res = await fetch(url, {
       headers,
@@ -160,28 +200,36 @@ async function fetchTextWithCurlFallback(
     if (isRateLimitedText(text)) {
       throw new HttpStatusError(429)
     }
+    recordRequest(providerKey, true, Date.now() - started, undefined, 'thermometer')
     return text
   } catch (err) {
     // 遇到 429 限流不立刻用 curl 二次撞击，交由上层退避重试或切换数据源
     if (err instanceof HttpStatusError && err.status === 429) {
+      recordRequest(providerKey, false, Date.now() - started, formatFetchError(err), 'thermometer')
       throw err
     }
-    const curlArgs = ['-sSL', '--max-time', String(Math.ceil(timeoutMs / 1000)), '-w', '\n%{http_code}']
-    for (const [k, v] of Object.entries(headers)) {
-      curlArgs.push('-H', `${k}: ${v}`)
+    try {
+      const curlArgs = ['-sSL', '--max-time', String(Math.ceil(timeoutMs / 1000)), '-w', '\n%{http_code}']
+      for (const [k, v] of Object.entries(headers)) {
+        curlArgs.push('-H', `${k}: ${v}`)
+      }
+      curlArgs.push(url)
+      const { stdout } = await execFileAsync('curl', curlArgs, { maxBuffer: 8 * 1024 * 1024 })
+      const lastNl = stdout.lastIndexOf('\n')
+      const body = lastNl >= 0 ? stdout.slice(0, lastNl) : stdout
+      const statusCode = lastNl >= 0 ? Number(stdout.slice(lastNl + 1).trim()) : 200
+      if (statusCode === 429 || isRateLimitedText(body)) {
+        throw new HttpStatusError(429)
+      }
+      if (Number.isFinite(statusCode) && statusCode >= 400) {
+        throw new HttpStatusError(statusCode)
+      }
+      recordRequest(providerKey, true, Date.now() - started, undefined, 'thermometer')
+      return body
+    } catch (curlErr) {
+      recordRequest(providerKey, false, Date.now() - started, formatFetchError(curlErr), 'thermometer')
+      throw curlErr
     }
-    curlArgs.push(url)
-    const { stdout } = await execFileAsync('curl', curlArgs, { maxBuffer: 8 * 1024 * 1024 })
-    const lastNl = stdout.lastIndexOf('\n')
-    const body = lastNl >= 0 ? stdout.slice(0, lastNl) : stdout
-    const statusCode = lastNl >= 0 ? Number(stdout.slice(lastNl + 1).trim()) : 200
-    if (statusCode === 429 || isRateLimitedText(body)) {
-      throw new HttpStatusError(429)
-    }
-    if (Number.isFinite(statusCode) && statusCode >= 400) {
-      throw new HttpStatusError(statusCode)
-    }
-    return body
   }
 }
 
