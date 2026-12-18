@@ -1,7 +1,7 @@
 // 基金确认/到账推算 + 账本可用份额与在途资金（ADR-012）
 import { describe, expect, it } from 'vitest'
 import { canConfirmFundShares, estimateShares, fundConfirmationDate, fundNavDate, fundSettlementDate, isQdiiFund, nextTradingDay } from '@/lib/engine/fund-order'
-import { chinaFundCalendarCoverage, isChinaFundTradingDay } from '@/lib/engine/china-trading-calendar'
+import { chinaFundCalendarCoverage, chinaTradingCalendarHealth, isChinaFundTradingDay } from '@/lib/engine/china-trading-calendar'
 import { foldTransactions, holdingsIndex, pendingFundPurchasesAt, pendingSettlementsAt, type LedgerTx } from '@/lib/engine/ledger'
 import { assertTransactionRules, assertTransactionTimeline } from '@/lib/transaction-rules'
 import { buildSettlementLegs } from '@/lib/engine/settlement'
@@ -94,17 +94,34 @@ describe('基金确认日推算（fund-order）', () => {
     expect(key(nextTradingDay(D('2025-01-03')))).toBe('2025-01-06') // 周五 → 周一
   })
 
-  it('按交易所公告跳过春节等连续休市日', () => {
+  it('按交易所公告跳过春节等连续休市日（含 2027 休市安排）', () => {
     expect(isChinaFundTradingDay(D('2025-01-27'))).toBe(true)
     expect(isChinaFundTradingDay(D('2025-01-28'))).toBe(false)
     expect(key(nextTradingDay(D('2025-01-27')))).toBe('2025-02-05')
     expect(key(nextTradingDay(D('2026-02-13')))).toBe('2026-02-24')
     expect(key(fundConfirmationDate(D('2026-02-13'), { qdii: false }))).toBe('2026-02-24')
+    // 2027 春节（2/5-2/13，且 2/14 周日调休上班但上交所休市）
+    expect(isChinaFundTradingDay(D('2027-02-04'))).toBe(true)
+    expect(isChinaFundTradingDay(D('2027-02-05'))).toBe(false)
+    expect(isChinaFundTradingDay(D('2027-02-14'))).toBe(false)
+    expect(key(nextTradingDay(D('2027-02-04')))).toBe('2027-02-15')
+    // 2027 端午、中秋、国庆
+    expect(isChinaFundTradingDay(D('2027-06-09'))).toBe(false)
+    expect(isChinaFundTradingDay(D('2027-09-15'))).toBe(false)
+    expect(isChinaFundTradingDay(D('2027-10-01'))).toBe(false)
+    expect(isChinaFundTradingDay(D('2027-10-08'))).toBe(true)
   })
 
   it('公开日历覆盖范围外明确回退周末规则', () => {
     expect(chinaFundCalendarCoverage(D('2026-08-24'))).toBe('PUBLISHED')
-    expect(chinaFundCalendarCoverage(D('2027-01-04'))).toBe('WEEKEND_ONLY')
+    expect(chinaFundCalendarCoverage(D('2027-01-04'))).toBe('PUBLISHED')
+    expect(chinaFundCalendarCoverage(D('2028-01-04'))).toBe('WEEKEND_ONLY')
+  })
+
+  it('交易日历健康状态在年底前 30 天预警，跨年后标记过期', () => {
+    expect(chinaTradingCalendarHealth(D('2027-11-15')).status).toBe('healthy')
+    expect(chinaTradingCalendarHealth(D('2027-12-15')).status).toBe('expiring_soon')
+    expect(chinaTradingCalendarHealth(D('2028-01-01')).status).toBe('expired')
   })
 
   it('北京时间周一零点的净值日，普通基金 T+1、QDII T+2 不受 UTC 前一天影响', () => {
@@ -127,7 +144,7 @@ describe('基金确认日推算（fund-order）', () => {
 
   it('日历覆盖年份也按北京时间跨年', () => {
     expect(chinaFundCalendarCoverage(new Date('2023-12-31T16:00:00Z'))).toBe('PUBLISHED')
-    expect(chinaFundCalendarCoverage(new Date('2026-12-31T16:00:00Z'))).toBe('WEEKEND_ONLY')
+    expect(chinaFundCalendarCoverage(new Date('2027-12-31T16:00:00Z'))).toBe('WEEKEND_ONLY')
   })
 })
 

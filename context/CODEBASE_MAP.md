@@ -1,7 +1,7 @@
 ---
 status: canonical
 owner: project-maintainers
-last_verified: 2026-12-10
+last_verified: 2026-12-18
 ---
 
 # 代码地图
@@ -15,14 +15,15 @@ last_verified: 2026-12-10
 | 总览 | `src/app/page.tsx` | `/` 展示家庭资产、净资产走势和流动性构成 |
 | 持仓 | `src/app/positions/page.tsx` | `loadEngineState`；持仓按组合分组筛选，同步展示摘要与市值、权重、成本、未实现盈亏明细；结构视图共享配置目标口径，只整理当前可投资持仓的组合归属，链接至看盘所选分组 |
 | 资产详情 | `src/app/positions/[assetId]/page.tsx` | 价格/净值历史、持仓概览、近 30 日区间内的交易日收益明细（默认 5 行）、流水（默认 5 行）与带账本锁的安全编辑/删除 |
-| 看盘 | `src/app/watch/page.tsx` | `loadWatchData` 装配最新组合盈亏、盘中曲线、组合热力图和估值表。`date` 深链查询历史组合盈亏、分组及估值。排序与筛选状态走 `sort`/`q`/`portfolio`/`excl` 深链，`group` 选中指定组合。最新视图中点表格行可叠加标的分时盈亏 |
-| 周期复盘 | `src/app/review/page.tsx` | `getReviewPageData`；按日、周、月、季显示结果、分组热力图与标的贡献、收益分布、对账与在途、交易回顾和结构化用户笔记；当前步骤走 `step` 深链，所选周期身份与对账/估值/在途证据由常驻上下文条在四步之间保持可见 |
+| 看盘 | `src/app/watch/page.tsx` | `loadWatchData` 装配最新组合盈亏、盘中曲线（支持指数基准叠加）、组合热力图和估值表。`date` 深链查询历史组合盈亏、分组及估值。排序与筛选状态走 `sort`/`q`/`portfolio`/`excl` 深链，`group` 选中指定组合。最新视图中点表格行可叠加标的分时盈亏 |
+| 市场温度 | `src/app/thermometer/page.tsx` | `src/lib/market/thermometer-data.ts` + `src/lib/engine/market-thermometer.ts`；全球恐慌指数（VXN/VIX/GVZ/CNN 恐贪）、宽基估值红绿灯、个人持仓情绪对照矩阵、纪律规则与现金弹药试算 |
+| 周期复盘 | `src/app/review/page.tsx` | `getReviewPageData`；按日、周、月、季显示结果、分组热力图与标的贡献、收益分布、对账与在途、交易回顾和结构化用户笔记；二级子页含 `review/history`（长期复盘）、`review/parallel`（平行宇宙）、`review/behavior`（行为体检）、`review/decisions`（决策库） |
 | 收益历史 | `src/app/positions/returns/page.tsx` | `getGroupPerformance` + `loadBenchmarks`；全部可投资资产或指定组合，预设/自定义区间、四基准对比、收益率/金额/资产曲线和日/月/年收益日历 |
 | 分组复盘 | `src/app/review/groups/page.tsx` | 周期 → 组合对比 → 单组详情；同区间按金额、TWR、回撤排序，当前成员的账本日序列供对比与详情复用，与收益历史共享组合和月份 |
 | 配置目标 | `src/app/allocation/page.tsx` | 展示当前组合分组和目标权重，用可投资资产计算偏离 |
 | 流水 | `src/app/transactions/page.tsx` | 默认有效流水视图、可展开冲正历史、筛选、分页、录入、CSV、冲正、导出 |
 | 基金确认 | `src/app/fund-confirmations/page.tsx` | 待确认基金集中队列、官方净值只读预览、平台份额比对与确认写入 |
-| 目标测算 | `src/app/goals/page.tsx` | 账本资本、达成时间、所需月投入、三档结果、本金/复利拆分与临时试算构成连续决策流；高级区保留退休压力测试与收支证据；VIEWER 只读 |
+| 目标测算 | `src/app/goals/page.tsx`、`goals/stress/page.tsx` | 账本资本、达成时间、所需月投入、三档结果、本金/复利拆分与临时试算构成连续决策流；独立子页 `/goals/stress` 提供黑天鹅与退休压力测试实验室；VIEWER 只读 |
 | 账户 | `src/app/accounts/page.tsx`、`accounts/[accountId]/page.tsx` | 账户、资产目录、结算关系、负债及资产导航下的资金日历 |
 | 定投管理 | `src/app/investment-plans/page.tsx` | 定投节奏、月度计划与有效 BUY 核对；用户核对实际申购后按日批量快速录入 |
 | 月结中心 | `src/app/month-close/page.tsx` | 首屏先回答能否结账与还缺哪些证据（结论 → 缺口 → 证据），四步编排数据确认、账户对账、定投核对与月度复盘的既有证据 |
@@ -31,7 +32,7 @@ last_verified: 2026-12-10
 全局前端壳层：
 
 - `src/components/layout/app-shell.tsx`：认证后桌面工作区、可收起/移动抽屉侧栏、顶栏上下文、主题/家庭/行情入口与 `⌘/Ctrl + K` 页面及二级工作流搜索；支持操作词别名、弹窗焦点约束与关闭后焦点归还。
-- `src/components/layout/nav.tsx`：六项家庭任务一级导航；低频治理通过数据状态、上下文与搜索到达，活动页使用 `aria-current` 标记。
+- `src/components/layout/nav.tsx`：七项家庭任务一级导航与手风琴二级子菜单；低频治理通过数据状态、上下文与搜索到达，活动页使用 `aria-current` 标记。
 - `src/components/layout/governance-nav.tsx`、`src/styles/governance-workspace.css`：数据健康、行情质量、账户对账、审计之间的二级导航、异常提示与窄屏布局。
 - `src/components/watch/holding-filter-bar.tsx`、`src/lib/engine/watch-filter.ts`：看盘实时估值表的搜索 / 大类 / 未计入筛选条与筛选取值解析（解析必须是纯模块，`'use client'` 导出无法被服务端组件调用）。
 - `src/components/ui/sort-header.tsx`、`src/components/positions/position-sort-header.tsx`、`src/lib/engine/holding-sort.ts`：看盘与持仓共用的列头排序控件；排序键、升降序切换、`aria-sort` 与无障碍文案的唯一来源都在引擎里（持仓页按 URL 服务端排序，看盘页客户端排序）。
@@ -49,6 +50,9 @@ Route Handlers：
 - `src/app/api/market-indices/route.ts`：登录后读取固定市场名单的指数点位；中国 A 股使用既有报价链，美股使用 Yahoo Finance。
 - `src/app/api/intraday/route.ts`：股票/基金盘中曲线。
 - `src/app/api/lookup/route.ts`：资产代码查找。
+- `src/app/api/thermometer/route.ts`：市场温度计快照与刷新接口（含外部宏观/波动率多源兜底）。
+- `src/app/api/quick-entry-context/route.ts`：全局快捷记账抽屉所需的账户与资产轻量上下文。
+- `src/app/api/search-index/route.ts`：全局命令面板（`⌘K`）按需拉取的资产与账户索引，避免 `RootLayout` 每次导航查库。
 - `src/app/api/export/*/route.ts`：流水/快照/持仓 CSV；持仓按当前标签、大类与排序导出。
 - `src/app/api/auth/*/route.ts`：登录 / 注册 / 登出（双通道：cookie + Bearer token）。
 - `src/app/api/account/*/route.ts`：改邮箱 / 改密码 / 会话管理与吊销 / 最近登录 / 偏好。
@@ -86,7 +90,7 @@ Route Handlers：
 - `src/lib/backup.ts`：SQLite `.backup` 在线一致快照、quick_check/行数校验、原子改名与保留策略。
 - `src/lib/schemas.ts`：Server Action 输入 Zod schema。
 - `src/lib/transaction-rules.ts`：交易不变量和历史时间线校验。
-- `src/lib/actions.ts`：全部业务写操作、审计、快照刷新、revalidate。
+- `src/lib/actions.ts`（拆分于 `src/lib/actions/*`）：全部业务写操作、审计、快照刷新、revalidate，按领域拆分为 `planning`/`operations`/`transactions`/`accounts`/`goals`/`market`/`shared`。
 - `src/lib/services/transactions.ts`：共享事务写服务（流水创建/冲正的校验、结算联动、审计、快照刷新）—— Server Actions 与移动端 API 复用同一写路径。
 - `src/lib/services/fund-confirmations.ts`、`reviews.ts`、`reconciliation.ts`：基金确认、复盘保存与账户对账的 Web / APP 共享写服务；基金确认先生成官方净值与应确认份额预览，写入时重新校验平台份额。
 - `src/lib/services/api-auth.ts`：API 认证分界：读可回落全局 Key，写必须真实用户会话。
@@ -108,7 +112,7 @@ Route Handlers：
 ### 账本、估值与口径
 
 - `src/lib/engine/ledger.ts`：流水折叠、移动平均成本、手动估值状态；累加点 `roundMoney` 分位钳制；`availableQty` 可用份额（申购按派生确认完成日生效）与 `pendingSettlementsAt` 在途资金派生（ADR-012/013）。
-- `src/lib/engine/fund-order.ts`、`china-trading-calendar.ts`：成交净值日 / 份额确认日 / 预计到账日分离推算（15:00 临界、上交所 2024–2026 休市日历；QDII T+2 只影响确认）、按金额申购份额估算。
+- `src/lib/engine/fund-order.ts`、`china-trading-calendar.ts`：成交净值日 / 份额确认日 / 预计到账日分离推算（15:00 临界、2024–2027 休市日历及到期前 30 天健康预警；QDII T+2 只影响确认）、按金额申购份额估算。
 - `src/lib/engine/valuation.ts`：MARKET/MANUAL/COST/FACE 估值和双口径。
 - `src/lib/engine/merge.ts`、`groups.ts`、`account-summary.ts`：持仓聚合。
 - `src/lib/engine/position-table.ts`：持仓页与 CSV 导出共享范围、合并、筛选和排序；`src/lib/position-export.ts` 负责人民币列、估值证据和安全文本序列化。

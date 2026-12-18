@@ -12,6 +12,7 @@ import { HealthRepairActions } from '@/components/governance/health-repair-actio
 import { ConfirmFundSettlementButton } from '@/components/transactions/confirm-fund-settlement-button'
 import { GovernanceNav } from '@/components/layout/governance-nav'
 import { goldUsesMarketQuote } from '@/lib/market/gold'
+import { chinaTradingCalendarHealth } from '@/lib/engine/china-trading-calendar'
 
 export const dynamic = 'force-dynamic'
 
@@ -62,6 +63,22 @@ export default async function DataHealthPage() {
     db.auditLog.findMany({ where: { action: 'FUND_SETTLEMENT_CONFIRMED', entity: 'Transaction' }, select: { entityId: true } }),
   ])
   const issues: HealthIssue[] = []
+
+  const calendarHealth = chinaTradingCalendarHealth()
+  if (calendarHealth.status !== 'healthy') {
+    issues.push({
+      id: 'china-trading-calendar-coverage',
+      severity: 'WARNING',
+      category: '交易日历',
+      title: calendarHealth.status === 'expired'
+        ? `中国基金交易日历已超出 ${calendarHealth.maxYear} 年覆盖范围`
+        : `中国基金交易日历将于 ${calendarHealth.daysRemaining} 天后到期`,
+      detail: `覆盖 ${calendarHealth.minYear}–${calendarHealth.maxYear} 年，到期后将仅按周末推算。`,
+      metric: `至 ${calendarHealth.maxYear}-12-31`,
+      href: '/health/market',
+      action: '查看行情质量',
+    })
+  }
 
   const missingQuotes = state.valued.filter((position) => (
     Math.abs(position.quantity) > 1e-9
