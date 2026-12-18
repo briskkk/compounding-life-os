@@ -4,9 +4,11 @@ import { NextResponse } from 'next/server'
 import { marketHealth } from '@/lib/market/cache'
 import { MarketProviderConfigError, providerChain } from '@/lib/market'
 import { fxHealth } from '@/lib/market/fx'
+import { thermometerHealth } from '@/lib/market/thermometer-data'
 import { prisma } from '@/lib/db'
 import { verifyChain } from '@/lib/audit'
 import { recentBackups } from '@/lib/backup'
+import { chinaTradingCalendarHealth, type ChinaTradingCalendarHealth } from '@/lib/engine/china-trading-calendar'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -18,6 +20,7 @@ interface OperationalDiagnostics {
   backup: { status: 'healthy' | 'stale' | 'missing' | 'not_applicable' | 'unavailable'; lastAt: string | null; ageHours: number | null; size: number | null }
   audit: { status: 'healthy' | 'broken' | 'unavailable'; scopesChecked: number; brokenScopes: number }
   maintenance: { status: 'healthy' | 'stale' | 'idle'; lastRefreshAt: string | null; ageHours: number | null }
+  calendar: ChinaTradingCalendarHealth
 }
 
 const DIAGNOSTIC_TTL_MS = 5 * 60_000
@@ -40,6 +43,7 @@ async function operationalDiagnostics(): Promise<OperationalDiagnostics> {
       backup: { status: 'unavailable', lastAt: null, ageHours: null, size: null },
       audit: { status: 'unavailable', scopesChecked: 0, brokenScopes: 0 },
       maintenance: { status: 'idle', lastRefreshAt: null, ageHours: null },
+      calendar: chinaTradingCalendarHealth(),
     }
     diagnosticCache = { at: Date.now(), value }
     return value
@@ -94,6 +98,7 @@ async function operationalDiagnostics(): Promise<OperationalDiagnostics> {
     maintenance: latestRefresh
       ? { status: refreshAge != null && refreshAge <= 36 ? 'healthy' : 'stale', lastRefreshAt: latestRefresh.createdAt.toISOString(), ageHours: refreshAge }
       : { status: 'idle', lastRefreshAt: null, ageHours: null },
+    calendar: chinaTradingCalendarHealth(),
   }
   diagnosticCache = { at: Date.now(), value }
   return value
@@ -151,6 +156,7 @@ export async function GET() {
     cache: health.cache,
     providers,
     fx: fxHealth(),
+    thermometer: thermometerHealth(),
     operations,
   }, { status: ok ? 200 : 503 })
 }

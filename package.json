@@ -12,6 +12,8 @@
     "safe:start": "./scripts/ops/start-safe.sh production",
     "safe:stop": "./scripts/ops/start-safe.sh stop",
     "safe:status": "./scripts/ops/start-safe.sh status",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit && tsx scripts/dev/static-check.ts",
     "test": "vitest run --config config/vitest.config.ts",
     "test:e2e": "npm run db:e2e && npm run build:e2e && playwright test --config config/playwright.config.ts",
     "db:migrate": "prisma migrate dev",

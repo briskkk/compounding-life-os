@@ -134,6 +134,33 @@ export function AppShell({
   const [query, setQuery] = useState('')
   const [activeIdx, setActiveIdx] = useState(0)
   const [entity, setEntity] = useState<string | null>(null)
+  const [loadedSearch, setLoadedSearch] = useState<{
+    familyId: string | undefined
+    assets: Array<{ id: string; symbol: string; name: string }>
+    accounts: Array<{ id: string; name: string; currency: string }>
+  } | null>(null)
+
+  const effectiveSearchAssets = searchAssets.length > 0 ? searchAssets : (loadedSearch && loadedSearch.familyId === currentFamilyId ? loadedSearch.assets : [])
+  const effectiveSearchAccounts = searchAccounts.length > 0 ? searchAccounts : (loadedSearch && loadedSearch.familyId === currentFamilyId ? loadedSearch.accounts : [])
+
+  useEffect(() => {
+    if (!searchOpen || !authenticated) return
+    if (searchAssets.length > 0 || searchAccounts.length > 0) return
+    if (loadedSearch && loadedSearch.familyId === currentFamilyId) return
+    let cancelled = false
+    fetch('/api/search-index')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (cancelled || !json?.ok) return
+        setLoadedSearch({
+          familyId: currentFamilyId,
+          assets: Array.isArray(json.assets) ? json.assets : [],
+          accounts: Array.isArray(json.accounts) ? json.accounts : [],
+        })
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [searchOpen, authenticated, currentFamilyId, loadedSearch, searchAssets.length, searchAccounts.length])
   const resultRef = useRef<HTMLDivElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const commandBox = useRef<HTMLDivElement>(null)
@@ -158,7 +185,7 @@ export function AppShell({
     : quickLinks
   const matchedAssets = useMemo(() => {
     if (!trimmedQuery) return []
-    return searchAssets
+    return effectiveSearchAssets
       .filter((a) => `${a.name} ${a.symbol}`.toLowerCase().includes(trimmedQuery))
       .slice(0, 8)
       .map((a) => ({
@@ -167,10 +194,10 @@ export function AppShell({
         icon: 'layers' as TerminalIconName,
         group: '资产标的',
       }))
-  }, [searchAssets, trimmedQuery])
+  }, [effectiveSearchAssets, trimmedQuery])
   const matchedAccounts = useMemo(() => {
     if (!trimmedQuery) return []
-    return searchAccounts
+    return effectiveSearchAccounts
       .filter((acc) => `${acc.name} ${acc.currency}`.toLowerCase().includes(trimmedQuery))
       .slice(0, 6)
       .map((acc) => ({
@@ -179,7 +206,7 @@ export function AppShell({
         icon: 'wallet' as TerminalIconName,
         group: '账户',
       }))
-  }, [searchAccounts, trimmedQuery])
+  }, [effectiveSearchAccounts, trimmedQuery])
   const visibleGroups = [
     ...['家庭工作台', '工作流程', '系统'].map((label) => ({ label, links: matchedLinks.filter((link) => link.group === label) })),
     { label: '资产标的', links: matchedAssets },

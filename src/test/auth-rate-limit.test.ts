@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { NextRequest } from 'next/server'
 import {
+  authRateBucketCount,
   authRateKeys,
   clearAuthRateLimit,
   consumeAuthRateLimit,
@@ -37,5 +38,27 @@ describe('认证限流', () => {
     expect(consumeAuthRateLimit(keys, policy, 1_001).allowed).toBe(false)
     clearAuthRateLimit(keys)
     expect(consumeAuthRateLimit(keys, policy, 1_002).allowed).toBe(true)
+  })
+
+  it('TRUST_PROXY=false 时忽略伪造的 x-forwarded-for 头', () => {
+    const prev = process.env.TRUST_PROXY
+    process.env.TRUST_PROXY = 'false'
+    try {
+      const req = new NextRequest('http://localhost/api/auth/login', {
+        headers: { 'x-forwarded-for': '198.51.100.7' },
+      })
+      expect(requestClientAddress(req)).toBe('direct')
+    } finally {
+      if (prev === undefined) delete process.env.TRUST_PROXY
+      else process.env.TRUST_PROXY = prev
+    }
+  })
+
+  it('大量不同来源键触发上限时自动淘汰，保持内存有界', () => {
+    const policy = { limit: 5, windowMs: 1_000 }
+    for (let i = 0; i < 4200; i += 1) {
+      consumeAuthRateLimit([`login:ip:k${i}`], policy, 1_000 + i)
+    }
+    expect(authRateBucketCount()).toBeLessThanOrEqual(4096)
   })
 })

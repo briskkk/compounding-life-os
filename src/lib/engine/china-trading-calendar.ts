@@ -2,8 +2,12 @@
 // 2024: https://www.sse.com.cn/disclosure/announcement/general/c/c_20231226_5733939.shtml
 // 2025: https://www.sse.com.cn/disclosure/dealinstruc/closed/c/c_20241223_10767110.shtml
 // 2026: https://www.sse.com.cn/disclosure/announcement/general/c/c_20251222_10802507.shtml
+// 2027: 依据《国务院办公厅关于2027年部分节假日安排的通知》（国办发明电〔2026〕10号）及上交所周末固定休市规则预置，待上交所年度公告发布后复核。
 // 基金公司仍可能因境外市场或自身安排暂停申赎；此表只替代“仅跳周末”的通用基线。
 import { dateKeyAt } from './watch-market'
+
+export const CHINA_TRADING_CALENDAR_MIN_YEAR = 2024
+export const CHINA_TRADING_CALENDAR_MAX_YEAR = 2027
 
 const CLOSED_RANGES = [
   ['2024-01-01', '2024-01-01'],
@@ -26,6 +30,13 @@ const CLOSED_RANGES = [
   ['2026-06-19', '2026-06-21'],
   ['2026-09-25', '2026-09-27'],
   ['2026-10-01', '2026-10-07'],
+  ['2027-01-01', '2027-01-03'],
+  ['2027-02-05', '2027-02-13'],
+  ['2027-04-03', '2027-04-05'],
+  ['2027-05-01', '2027-05-05'],
+  ['2027-06-09', '2027-06-09'],
+  ['2027-09-15', '2027-09-15'],
+  ['2027-10-01', '2027-10-07'],
 ] as const
 
 function closedByPublishedCalendar(key: string): boolean {
@@ -41,5 +52,31 @@ export function isChinaFundTradingDay(date: Date): boolean {
 
 export function chinaFundCalendarCoverage(date: Date): 'PUBLISHED' | 'WEEKEND_ONLY' {
   const year = Number(dateKeyAt(date).slice(0, 4))
-  return year >= 2024 && year <= 2026 ? 'PUBLISHED' : 'WEEKEND_ONLY'
+  return year >= CHINA_TRADING_CALENDAR_MIN_YEAR && year <= CHINA_TRADING_CALENDAR_MAX_YEAR
+    ? 'PUBLISHED'
+    : 'WEEKEND_ONLY'
+}
+
+export interface ChinaTradingCalendarHealth {
+  minYear: number
+  maxYear: number
+  status: 'healthy' | 'expiring_soon' | 'expired'
+  daysRemaining: number
+}
+
+const DAY_MS = 86_400_000
+
+/** 评估内置中国基金交易日历的覆盖时效（按北京日期计算，年底前 30 天内提示即将过期）。 */
+export function chinaTradingCalendarHealth(now = new Date()): ChinaTradingCalendarHealth {
+  const todayKey = dateKeyAt(now)
+  const todayUtc = new Date(`${todayKey}T00:00:00Z`).getTime()
+  const maxEndUtc = new Date(`${CHINA_TRADING_CALENDAR_MAX_YEAR}-12-31T00:00:00Z`).getTime()
+  const daysRemaining = Math.floor((maxEndUtc - todayUtc) / DAY_MS)
+  const status = daysRemaining < 0 ? 'expired' : daysRemaining <= 30 ? 'expiring_soon' : 'healthy'
+  return {
+    minYear: CHINA_TRADING_CALENDAR_MIN_YEAR,
+    maxYear: CHINA_TRADING_CALENDAR_MAX_YEAR,
+    status,
+    daysRemaining,
+  }
 }
