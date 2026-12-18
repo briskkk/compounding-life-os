@@ -82,4 +82,34 @@ describe('看盘分组当日贡献', () => {
     expect(result.groups[0]).toMatchObject({ pnl: null, pct: null, value: 100 })
     expect(result.unallocatedPnl).toBeNull()
   })
+
+  it('停牌场内 ETF 保留未开盘/停牌状态并使分组呈部分覆盖', () => {
+    const suspendedHolding: WatchHolding = {
+      assetId: 'etf-1',
+      symbol: '159501',
+      quoteSymbol: '159501',
+      strategyGroup: '海外宽基',
+      name: '纳指ETF嘉实',
+      cls: 'ETF',
+      currency: 'CNY',
+      qty: 2400,
+      reportQty: 2400,
+      reportPrice: null,
+      reportPrevious: 1.981,
+      reportRate: 1,
+      reportPnl: null,
+      reportPnlBasis: null,
+      reportQuoteStatus: 'suspended',
+      rateToCny: 1,
+      prevClose: 1.981,
+      price: 1.981,
+      tradingDate: '2026-12-18',
+      source: 'TENCENT',
+      fallbackValueCny: 4754.4,
+      priceSource: 'MARKET',
+    }
+    const summarized = summarizeWatchGroups([suspendedHolding], [], 0, undefined, false)
+    expect(summarized.groups[0]).toMatchObject({ name: '海外宽基', partial: true })
+    expect(summarized.groups[0].holdings[0]).toMatchObject({ status: 'suspended', pnl: null })
+  })
 })

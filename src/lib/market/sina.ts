@@ -95,6 +95,7 @@ export const sinaProvider: MarketDataProvider = {
     const tradingDate = parsed.market === 'SGE'
       ? exchangeAsOf && sgeSessionDate(new Date(exchangeAsOf))
       : rawTime.replaceAll('/', '-').match(/^(\d{4}-\d{2}-\d{2})/)?.[1] ?? null
+    const suspended = parsed.market === 'CN_A' && Number(f[1]) === 0 && Number(f[8]) === 0
     return {
       symbol,
       price,
@@ -103,6 +104,7 @@ export const sinaProvider: MarketDataProvider = {
       asOf: exchangeAsOf ?? receivedAt.toISOString(),
       receivedAt: receivedAt.toISOString(),
       tradingDate: tradingDate ?? undefined,
+      ...(suspended ? { suspended: true } : {}),
       source: 'SINA',
       kind: 'MARKET',
       freshness: marketQuoteFreshness(parsed.market, exchangeAsOf, tradingDate, receivedAt),

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { estimateFund, estimateLinkedFund, estimateMinuteSeries, type FundHolding } from '@/lib/engine/fund-estimate'
 import { fundProfile, parseHoldings, parseEquityRatio } from '@/lib/market/fund-holdings'
 import { bestFitIndex, closesToReturns, pearson } from '@/lib/engine/benchmark'
-import { CONFIDENCE_FLOOR, isUnderlyingQuoteFresh } from '@/lib/market/fund-engine'
+import { CONFIDENCE_FLOOR, isUnderlyingQuoteFresh, isUsDominatedHoldings } from '@/lib/market/fund-engine'
 import { CONFIDENCE_MIN, gztimeToIso, officialEstimateFreshness, parseOfficialEstimate, pickEstimateChannel, shouldUseOfficialNav, type OfficialFundEstimate } from '@/lib/market/eastmoney-fund'
 const holdings: FundHolding[] = [
   { code: '600519', name: '贵州茅台', weightPct: 10 },
@@ -253,6 +253,18 @@ describe('内部估值底层行情日期校验', () => {
     expect(isUnderlyingQuoteFresh('USSPY', '2026-12-09', '2026-12-08', '2026-12-10')).toBe(true)
     // 12-10 美股盘中
     expect(isUnderlyingQuoteFresh('USNVDA', '2026-12-10', '2026-12-09', '2026-12-10')).toBe(true)
+  })
+
+  it('识别美股主体重仓基金以隔离 A 股残差指数', () => {
+    expect(isUsDominatedHoldings([
+      { code: 'USNVDA', weightPct: 12 },
+      { code: 'USAAPL', weightPct: 10 },
+    ])).toBe(true)
+    expect(isUsDominatedHoldings([
+      { code: '600519', weightPct: 8 },
+      { code: 'HK00700', weightPct: 6 },
+    ])).toBe(false)
+    expect(isUsDominatedHoldings([])).toBe(false)
   })
 })
 

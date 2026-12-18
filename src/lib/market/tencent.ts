@@ -52,6 +52,7 @@ interface TencentBatchQuote {
   prevClose: number
   changePct: number
   exchangeTime: string | null
+  suspended?: boolean
 }
 
 /** 解析腾讯批量报价报文（v_code="..." 段），纯函数可测试 */
@@ -62,7 +63,17 @@ export function parseQuotePayload(text: string): Map<string, TencentBatchQuote> 
     const price = Number(f[3])
     const prevClose = Number(f[4])
     if (Number.isFinite(price) && price > 0 && Number.isFinite(prevClose) && prevClose > 0) {
-      map.set(m[1].toLowerCase(), { price, prevClose, changePct: price / prevClose - 1, exchangeTime: f[30]?.trim() || null })
+      const isCnExchange = /^(sh|sz)\d{6}$/i.test(m[1]) && !/^(sh000|sz399)/i.test(m[1])
+      const open = Number(f[5])
+      const volume = Number(f[6])
+      const suspended = isCnExchange && open === 0 && volume === 0
+      map.set(m[1].toLowerCase(), {
+        price,
+        prevClose,
+        changePct: price / prevClose - 1,
+        exchangeTime: f[30]?.trim() || null,
+        ...(suspended ? { suspended: true } : {}),
+      })
     }
   }
   return map
@@ -98,6 +109,7 @@ export const tencentProvider: MarketDataProvider = {
     }
     const tradingDate = parseTencentTradingDate(payload)
     const exchangeAsOf = exchangeTimeToIso(f[30]?.trim() ?? '', parsed.market)
+    const suspended = parsed.market === 'CN_A' && Number(f[5]) === 0 && Number(f[6]) === 0
     return {
       symbol,
       price,
@@ -106,6 +118,7 @@ export const tencentProvider: MarketDataProvider = {
       asOf: exchangeAsOf ?? receivedAt.toISOString(),
       receivedAt: receivedAt.toISOString(),
       tradingDate: tradingDate ?? undefined,
+      ...(suspended ? { suspended: true } : {}),
       source: 'TENCENT',
       kind: 'MARKET',
       freshness: marketQuoteFreshness(parsed.market, exchangeAsOf, tradingDate, receivedAt),

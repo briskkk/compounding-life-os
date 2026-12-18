@@ -1,7 +1,7 @@
 import { roundMoney } from './ledger'
 import { strategyName } from './strategy-allocation'
 
-export type StrategyDayStatus = 'market' | 'nav' | 'estimate' | 'simulated' | 'cash' | 'manual' | 'waiting-nav' | 'missing' | 'market-closed' | 'next-session'
+export type StrategyDayStatus = 'market' | 'nav' | 'estimate' | 'simulated' | 'cash' | 'manual' | 'waiting-nav' | 'missing' | 'market-closed' | 'suspended' | 'next-session'
 
 export interface StrategyDayHolding {
   id: string
@@ -55,7 +55,7 @@ export function summarizeStrategyDay(
     const observed = members.filter(({ holding }) => holding.pnl != null)
     const groupReturn = returnsByName.get(name)
     const partial = groupReturn?.partial === true
-      || holdings.some(({ status, pendingPurchase }) => status === 'waiting-nav' || status === 'missing' || status === 'manual' || pendingPurchase === true)
+      || holdings.some(({ status, pendingPurchase }) => status === 'waiting-nav' || status === 'missing' || status === 'manual' || status === 'suspended' || pendingPurchase === true)
     const amount = portfolioPnl != null && observed.length > 0
       ? roundMoney(observed.reduce((sum, { holding }) => sum + (holding.pnl ?? 0), 0))
       : null

@@ -17,6 +17,7 @@ const labels: Record<StrategyDayStatus, string> = {
   'waiting-nav': '待净值',
   missing: '行情未覆盖',
   'market-closed': '休市沿用前收',
+  suspended: '未开盘/停牌',
   'next-session': '当日无持仓',
 }
 
