@@ -197,3 +197,14 @@ export function observedReturnMonths(series: PerformancePoint[]): string[] {
   }
   return [...months]
 }
+
+/**
+ * 收益日历「当日流水」过滤：隐藏人民币现金的存入/取出（含买卖联动现金腿），保持投资交易视图简洁可读。
+ */
+export function filterReturnsDayTransactions<T extends { assetClass: string; currency: string; type: string }>(
+  txs: T[],
+): T[] {
+  return txs.filter(
+    (tx) => !(tx.assetClass === 'CASH' && tx.currency === 'CNY' && (tx.type === 'DEPOSIT' || tx.type === 'WITHDRAW')),
+  )
+}

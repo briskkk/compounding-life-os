@@ -6,6 +6,7 @@ import { loadTradingDayTransactions } from './services/trading-day-transactions'
 
 export interface CalendarDayTransaction {
   id: string
+  assetClass: string
   type: string
   assetName: string
   amount: number

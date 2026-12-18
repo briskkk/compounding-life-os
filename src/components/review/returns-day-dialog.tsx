@@ -7,6 +7,7 @@ import Link from 'next/link'
 import type { PerformanceCurvePoint } from '@/lib/engine/period-performance'
 import type { TxType } from '@/lib/engine/types'
 import { getCalendarDayTransactions, type CalendarDayTransaction } from '@/lib/calendar-actions'
+import { filterReturnsDayTransactions } from '@/lib/engine/returns-calendar'
 import { TX_TYPE_LABEL } from '@/lib/labels'
 import { cx, fmtCNY, fmtMoney } from '@/lib/format'
 import { valuationStatusText } from '@/components/ui/valuation-status-text'
@@ -48,7 +49,9 @@ export function ReturnsDayDialog({ detail, onClose, assetIds }: { detail: DayDet
     }).catch((cause: unknown) => {
       if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause))
     })
-    return () => { cancelled = true }
+    const visibleTxs = txs == null ? null : filterReturnsDayTransactions(txs)
+
+  return () => { cancelled = true }
   }, [detail, assetIds])
 
   const point = detail?.point ?? null
@@ -62,6 +65,8 @@ export function ReturnsDayDialog({ detail, onClose, assetIds }: { detail: DayDet
     : point.latestValuationDate
       ?? gaps.map((gap) => gap.valuationDate).filter((date): date is string => date != null).sort().at(-1)
       ?? null
+
+  const visibleTxs = txs == null ? null : filterReturnsDayTransactions(txs)
 
   return (
     <dialog
@@ -136,11 +141,11 @@ export function ReturnsDayDialog({ detail, onClose, assetIds }: { detail: DayDet
           <div className="returns-day-section">
             <h4>当日流水</h4>
             {error != null && <p className="returns-day-note" role="alert">{error}</p>}
-            {error == null && txs == null && <p className="returns-day-note">加载中…</p>}
-            {error == null && txs != null && txs.length === 0 && <p className="returns-day-note">当日无流水记录</p>}
-            {error == null && txs != null && txs.length > 0 && (
+            {error == null && visibleTxs == null && <p className="returns-day-note">加载中…</p>}
+            {error == null && visibleTxs != null && visibleTxs.length === 0 && <p className="returns-day-note">当日无流水记录</p>}
+            {error == null && visibleTxs != null && visibleTxs.length > 0 && (
               <ul className="returns-day-txs">
-                {txs.map((tx) => (
+                {visibleTxs.map((tx) => (
                   <li key={tx.id} className={cx(tx.internal && 'returns-day-tx-internal')}>
                     <span className="returns-day-tx-type">{TX_TYPE_LABEL[tx.type as TxType] ?? tx.type}</span>
                     <span className="returns-day-tx-name">{tx.assetName}</span>
