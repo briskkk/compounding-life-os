@@ -5,7 +5,17 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const CSS_FILES = ['src/styles/globals.css', 'src/styles/decisions.css', 'src/styles/themes.css', 'src/styles/compound-workspace.css', 'src/styles/obsidian-instrument.css', 'src/styles/mobile-workspace.css']
+const CSS_FILES = [
+  'src/styles/globals.css',
+  'src/styles/long-term-review.css',
+  'src/styles/terminal-shell.css',
+  'src/styles/goals-workspace.css',
+  'src/styles/decisions.css',
+  'src/styles/themes.css',
+  'src/styles/compound-workspace.css',
+  'src/styles/obsidian-instrument.css',
+  'src/styles/mobile-workspace.css',
+]
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
