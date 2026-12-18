@@ -251,6 +251,7 @@ export function WatchClient({
     const previousValue = holding.reportPnlBasis
     let pnlNote: string | null = null
     if (historical && holding.reportQuoteStatus === 'market-closed') pnlNote = price == null ? '休市 · 无报价' : '休市沿用前收'
+    else if (!historical && holding.reportQuoteStatus === 'suspended') pnlNote = '未开盘/停牌'
     else if (!included) pnlNote = price == null ? '无报价' : '未计入'
     else if (previousValue == null) pnlNote = '缺昨收'
     else if (isNextSessionGold) pnlNote = '夜盘归下一交易日'

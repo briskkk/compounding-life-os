@@ -199,4 +199,103 @@ describe('市场交易日收益', () => {
     const dayPoint = performanceBetween(groupSeries, '2026-12-14', '2026-12-14').curve.find((item) => item.date === '2026-12-14')
     expect(dayPoint).toMatchObject({ dailyAmount: -20, valuationStatus: 'SETTLED' })
   })
+
+  it('QDII 基金估算的昨收来自滞后的 T-2 净值时，绝不把 T-1 伪造成已结算', () => {
+    const qdii: AssetInfo = { id: 'qdii', name: '纳指科技联接', symbol: '017091', cls: 'FUND', manual: false, currency: 'CNY' }
+    const prices = new Map([
+      [qdii.symbol, {
+        times: [Date.parse('2026-12-16T00:00:00Z')],
+        closes: [2.368],
+        valuationDates: ['2026-12-16'],
+        sources: ['EASTMONEY-FUND'],
+      }],
+    ])
+    const quotes = new Map([
+      [qdii.symbol, {
+        symbol: qdii.symbol,
+        price: 2.41,
+        prevClose: 2.368,
+        prevCloseDate: '2026-12-16',
+        changePct: 2.41 / 2.368 - 1,
+        asOf: '2026-12-18T02:35:00Z',
+        receivedAt: '2026-12-18T02:35:00Z',
+        tradingDate: '2026-12-18',
+        source: 'FUND-ENGINE',
+        kind: 'MODEL_ESTIMATE' as const,
+        freshness: 'UNKNOWN' as const,
+      }],
+    ])
+    const { observationAt, navPoints } = buildTradingDayPriceLookup({
+      marketAssets: [qdii],
+      prices,
+      quotes,
+      today: '2026-12-18',
+    })
+
+    expect(observationAt(qdii.symbol, new Date('2026-12-17T00:00:00Z'))).toMatchObject({
+      close: 2.368,
+      valuationDate: '2026-12-16',
+    })
+    expect(navPoints(qdii.symbol)).toEqual([
+      { date: '2026-12-16', nav: 2.368, source: 'EASTMONEY-FUND' },
+      { date: '2026-12-18', nav: 2.41, source: 'FUND-ENGINE', valuationStatus: 'LIVE' },
+    ])
+  })
+
+  it('基金估算缺少 prevCloseDate 时不猜测 T-1 锚点，停牌场内 ETF 不写入当日假 0% 报价', () => {
+    const qdii: AssetInfo = { id: 'qdii', name: '纳指联接', symbol: '040046', cls: 'FUND', manual: false, currency: 'CNY' }
+    const etf: AssetInfo = { id: 'etf', name: '纳指ETF嘉实', symbol: '159501', cls: 'ETF', manual: false, currency: 'CNY' }
+    const prices = new Map([
+      [qdii.symbol, {
+        times: [Date.parse('2026-12-16T00:00:00Z')],
+        closes: [7.2041],
+        valuationDates: ['2026-12-16'],
+        sources: ['EASTMONEY-FUND'],
+      }],
+      [etf.symbol, {
+        times: [Date.parse('2026-12-17T00:00:00Z')],
+        closes: [1.981],
+        valuationDates: ['2026-12-17'],
+        sources: ['TENCENT'],
+      }],
+    ])
+    const quotes = new Map([
+      [qdii.symbol, {
+        symbol: qdii.symbol,
+        price: 7.3,
+        prevClose: 7.2041,
+        changePct: 7.3 / 7.2041 - 1,
+        asOf: '2026-12-18T02:35:00Z',
+        receivedAt: '2026-12-18T02:35:00Z',
+        tradingDate: '2026-12-18',
+        source: 'FUND-ENGINE',
+        kind: 'MODEL_ESTIMATE' as const,
+        freshness: 'UNKNOWN' as const,
+      }],
+      [etf.symbol, {
+        symbol: etf.symbol,
+        price: 1.981,
+        prevClose: 1.981,
+        changePct: 0,
+        asOf: '2026-12-18T01:42:00Z',
+        receivedAt: '2026-12-18T01:42:00Z',
+        tradingDate: '2026-12-18',
+        suspended: true,
+        source: 'TENCENT',
+        kind: 'MARKET' as const,
+        freshness: 'LIVE' as const,
+      }],
+    ])
+    const { navPoints } = buildTradingDayPriceLookup({
+      marketAssets: [qdii, etf],
+      prices,
+      quotes,
+      today: '2026-12-18',
+    })
+
+    expect(navPoints(qdii.symbol).map((point) => point.date)).toEqual(['2026-12-16', '2026-12-18'])
+    expect(navPoints(etf.symbol)).toEqual([
+      { date: '2026-12-17', nav: 1.981, source: 'TENCENT' },
+    ])
+  })
 })

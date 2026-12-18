@@ -66,7 +66,7 @@ export function summarizeWatchGroups(
     ...holdings.map((row) => {
       const pnl = hasWatchDayPnl(row, historical) ? row.reportPnl : null
       const basis = row.reportPnlBasis
-      const status: StrategyDayStatus = pnl != null || row.reportQuoteStatus === 'market-closed' ? row.reportQuoteStatus
+      const status: StrategyDayStatus = pnl != null || row.reportQuoteStatus === 'market-closed' || row.reportQuoteStatus === 'suspended' ? row.reportQuoteStatus
         : row.reportQty === 0 && !row.dailyActivity ? 'next-session' : row.cls === 'FUND' ? 'waiting-nav' : 'missing'
       return {
         group: row.strategyGroup,

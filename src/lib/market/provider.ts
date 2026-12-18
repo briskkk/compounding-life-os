@@ -29,6 +29,10 @@ export interface QuoteData {
   receivedAt?: string
   /** 报价对应的交易所交易日（YYYY-MM-DD），不能用请求时间代替。 */
   tradingDate?: string
+  /** 昨收/基准净值对应的真实交易日（YYYY-MM-DD）；基金估算用于区分 T-1 与滞后的 T-2 官方净值。 */
+  prevCloseDate?: string
+  /** A 股 / 场内 ETF 当日尚无有效成交（未开盘或临时停牌）。 */
+  suspended?: boolean
   source: string
   /** 数据语义：真实成交、官方净值、官方/模型估值或显式模拟。 */
   kind?: QuoteKind

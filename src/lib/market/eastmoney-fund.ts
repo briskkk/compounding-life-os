@@ -195,6 +195,7 @@ export const eastmoneyFundProvider: MarketDataProvider = {
     )
     if (channel === 'OFFICIAL' && officialEstimate) {
       const officialAsOf = officialEstimate.gztime != null ? gztimeToIso(officialEstimate.gztime) : null
+      const prevCloseDate = /^\d{4}-\d{2}-\d{2}$/.test(officialEstimate.pdate) ? officialEstimate.pdate : undefined
       return {
         symbol,
         price: Math.round(officialEstimate.gsz! * 10000) / 10000,
@@ -203,6 +204,7 @@ export const eastmoneyFundProvider: MarketDataProvider = {
         asOf: officialAsOf ?? receivedAt.toISOString(),
         receivedAt: receivedAt.toISOString(),
         tradingDate: officialAsOf ? cnDayKey(new Date(officialAsOf)) : undefined,
+        prevCloseDate,
         source: 'EASTMONEY-ESTIMATE',
         kind: 'OFFICIAL_ESTIMATE',
         freshness: officialEstimateFreshness(officialAsOf, receivedAt),
@@ -235,6 +237,7 @@ export const eastmoneyFundProvider: MarketDataProvider = {
         asOf: receivedAt.toISOString(),
         receivedAt: receivedAt.toISOString(),
         tradingDate: modelEstimate.tradingDate ?? cnDayKey(receivedAt),
+        prevCloseDate: cnDayKey(modelEstimate.prevNavDate),
         source: 'FUND-ENGINE',
         kind: 'MODEL_ESTIMATE',
         freshness: 'UNKNOWN',

@@ -56,11 +56,16 @@ export function buildTradingDayPriceLookup({
       || (quote.kind === 'SIMULATED' && !simulatedAllowed())) continue
     const official = asset.cls === 'FUND' && quote.kind === 'OFFICIAL_NAV'
     const stored = storedAt(asset.symbol, new Date(tradingDayStamp(day)))
-    if ((!official && (day < recent || quote.freshness === 'STALE' || tradingMarketClosed(asset, day))) || stored?.valuationDate === day) continue
+    if ((!official && (day < recent || quote.freshness === 'STALE' || quote.suspended === true || tradingMarketClosed(asset, day))) || stored?.valuationDate === day) continue
     updates.set(asset.symbol, { close: quote.price, valuationDate: day, source: quote.source, live: !official })
-    // T-1 日线/净值尚未落库时，用同一实时报价的昨收锚定上一开市日，避免把两天涨跌混算进当日。
+    // T-1 日线尚未落库时，用同一实时报价的昨收锚定上一开市日，避免把两天涨跌混算进当日。
+    // 基金估算的 prevClose 可能来自滞后的 T-2 官方净值（QDII），只认显式 prevCloseDate，绝不伪造 T-1 已结算点。
     if (!official && Number.isFinite(quote.prevClose) && quote.prevClose > 0) {
-      const prevDay = previousOpenTradingDay(asset, day)
+      const prevDay = asset.cls === 'FUND'
+        ? (quote.prevCloseDate && Number.isFinite(tradingDayStamp(quote.prevCloseDate)) && quote.prevCloseDate < day
+          ? quote.prevCloseDate
+          : null)
+        : previousOpenTradingDay(asset, day)
       if (prevDay) {
         const prevStored = storedAt(asset.symbol, new Date(tradingDayStamp(prevDay)))
         if (!prevStored || prevStored.valuationDate < prevDay) {

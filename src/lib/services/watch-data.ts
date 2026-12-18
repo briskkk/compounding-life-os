@@ -127,7 +127,7 @@ export async function loadWatchData(ctx: FamilyCtx, requestedDate?: string | str
       reportPrice: (onDay ?? (closed || fxOnly ? observation : undefined))?.close ?? null,
       reportPrevious,
       reportRate,
-      reportQuoteStatus: closed && !onDay ? 'market-closed' : fxOnly && !onDay ? 'missing' : onDay?.source === 'SIMULATED' ? 'simulated'
+      reportQuoteStatus: closed && !onDay ? 'market-closed' : !historical && quote?.suspended && !onDay ? 'suspended' : fxOnly && !onDay ? 'missing' : onDay?.source === 'SIMULATED' ? 'simulated'
         : historical && !onDay ? 'missing' : historical && onDay?.live ? 'estimate'
         : asset.cls === 'FUND' ? onDay?.live ? 'estimate' : 'nav' : 'market',
       rateToCny: historical ? reportRate : cnyRateFor(asset.symbol, rates),
