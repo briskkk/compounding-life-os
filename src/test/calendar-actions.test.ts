@@ -37,6 +37,7 @@ it('查月底日格时，返回北京次日凌晨的美股成交和联动现金�
 vi.mock('@/lib/session', () => ({ getSession: vi.fn() }))
 
 import { getCalendarDayTransactions } from '@/lib/calendar-actions'
+import { filterReturnsDayTransactions } from '@/lib/engine/returns-calendar'
 import { prisma } from '@/lib/db'
 import { getSession } from '@/lib/session'
 
@@ -76,4 +77,16 @@ it('日历流水可按组合成员过滤，保留全组合明细和家庭隔离'
   } finally {
     await prisma.familySpace.deleteMany({ where: { id: { in: [own.id, other.id] } } })
   }
+})
+
+it('收益历史当日流水隐藏人民币现金存入与取出，保留买卖及其他币种流水', () => {
+  const rows = [
+    { id: '1', assetClass: 'ETF', currency: 'CNY', type: 'BUY' },
+    { id: '2', assetClass: 'CASH', currency: 'CNY', type: 'WITHDRAW' },
+    { id: '3', assetClass: 'ETF', currency: 'CNY', type: 'SELL' },
+    { id: '4', assetClass: 'CASH', currency: 'CNY', type: 'DEPOSIT' },
+    { id: '5', assetClass: 'CASH', currency: 'CNY', type: 'INTEREST' },
+    { id: '6', assetClass: 'CASH', currency: 'USD', type: 'DEPOSIT' },
+  ]
+  expect(filterReturnsDayTransactions(rows).map((row) => row.id)).toEqual(['1', '3', '5', '6'])
 })

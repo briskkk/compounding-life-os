@@ -6,6 +6,7 @@ import { scopedDb, type FamilyCtx } from '@/lib/scoped'
 interface TradingDayTransaction {
   id: string
   assetId: string
+  assetClass: string
   type: string
   assetName: string
   amount: number
@@ -58,7 +59,7 @@ export async function loadTradingDayTransactions(
     if (day < first || day > last) continue
     const dayRows = byDay.get(day) ?? []
     dayRows.push({
-      id: row.id, assetId: row.assetId, type: row.type, assetName: row.asset.name,
+      id: row.id, assetId: row.assetId, assetClass: row.asset.cls, type: row.type, assetName: row.asset.name,
       amount: Number(row.amount), currency: row.asset.currency, internal: row.internal,
     })
     byDay.set(day, dayRows)
