@@ -221,7 +221,10 @@ describe('官方盘中估值（FundValuationLast）', () => {
     const prevDay = gztimeToIso('2026-12-09 15:00')
     // 盘中 15 分钟内 → LIVE
     expect(officialEstimateFreshness(at1455, new Date('2026-12-10T14:58:00+08:00'))).toBe('LIVE')
-    // 盘中超时（>15 分钟）→ STALE
+    // 盘中 15–30 分钟（如港股联接基金 15 分钟延迟行情）→ DELAYED
+    const at1436 = gztimeToIso('2026-12-10 14:36')
+    expect(officialEstimateFreshness(at1436, new Date('2026-12-10T14:57:00+08:00'))).toBe('DELAYED')
+    // 盘中超时（>30 分钟）→ STALE
     expect(officialEstimateFreshness(at1130, new Date('2026-12-10T13:30:00+08:00'))).toBe('STALE')
     // 午休定格（11:30–13:00）→ CLOSED
     expect(officialEstimateFreshness(at1130, new Date('2026-12-10T12:15:00+08:00'))).toBe('CLOSED')
