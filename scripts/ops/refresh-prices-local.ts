@@ -2,7 +2,7 @@
 // 用法：REFRESH_SLOT=us-close|cn-close|fund-nav|full npx tsx scripts/refresh-prices-local.ts
 import { prisma } from '@/lib/db'
 import { persistFundHistory, persistHistory, purgeMisroutedFundBars } from '@/lib/market/persist'
-import { backfillHistoricalFx, fxRates, persistDailyFx } from '@/lib/market/fx'
+import { backfillHistoricalFx, fxRates, persistDailyFx, purgeWeekendRateBars } from '@/lib/market/fx'
 import { rebuildSnapshots } from '@/lib/snapshots'
 import { recordAudit } from '@/lib/audit'
 import { scanSplitEvents } from '@/lib/services/split-discovery'
@@ -107,6 +107,9 @@ async function main() {
     timings.historyMs = elapsed(historyAt)
 
     const fxAt = Date.now()
+    const weekendFx = plan.hasForeignCurrency
+      ? await purgeWeekendRateBars(prisma)
+      : { purged: 0, earliestChanged: null }
     let fxBackfilled = 0
     let fxBackfillWarning = ''
     if (slot === 'full' && plan.hasForeignCurrency) {
@@ -120,8 +123,10 @@ async function main() {
     timings.fxMs = elapsed(fxAt)
 
     const snapshotsAt = Date.now()
-    const changedFrom = results
-      .map((result) => result.changedFrom ? new Date(result.changedFrom) : null)
+    const changedFrom = [
+      ...results.map((result) => result.changedFrom ? new Date(result.changedFrom) : null),
+      weekendFx.earliestChanged,
+    ]
       .filter((date): date is Date => date != null && Number.isFinite(date.getTime()))
       .sort((a, b) => a.getTime() - b.getTime())[0]
     const today = new Date(Math.floor(Date.now() / DAY) * DAY)
@@ -131,7 +136,7 @@ async function main() {
     timings.snapshotsMs = elapsed(snapshotsAt)
     const totalMs = elapsed(startedAt)
     const detail = `定时槽 ${slot}；标的 ${results.length} 个；清理误路由场内净值 ${purgedMisrouted} 条；`
-      + `汇率回填 ${fxBackfilled} 条、当日 ${fxWritten} 条${fxBackfillWarning}；快照 ${days} 天；`
+      + `汇率回填 ${fxBackfilled} 条、当日 ${fxWritten} 条${weekendFx.purged > 0 ? `、清理周末汇率 ${weekendFx.purged} 条` : ''}${fxBackfillWarning}；快照 ${days} 天；`
       + `耗时 ${totalMs}ms（拆分 ${timings.splitScanMs} / 行情 ${timings.historyMs} / 汇率 ${timings.fxMs} / 快照 ${timings.snapshotsMs}）；`
       + results.map((result) => `${result.symbol}:${result.status}:${result.count}@${result.source}`).join(' ')
     console.log(`[${family.name}] ${detail}`)

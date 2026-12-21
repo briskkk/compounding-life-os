@@ -33,6 +33,8 @@ export interface FxRates {
   source: 'SINA' | 'RATE_BAR' | 'SIMULATED'
   /** 汇率对应的数据时点；RATE_BAR 为两组汇率中较旧的日期。 */
   asOf: string
+  /** 实时源报文自带的牌价日期（YYYY-MM-DD，按币种对）；缺失时回落 asOf。 */
+  quoteDates?: Partial<Record<FxPair, string>>
   /** true 表示实时源不可用，当前使用最后一笔真实历史汇率。 */
   stale: boolean
 }
@@ -85,11 +87,34 @@ export async function fxRatesForCurrenciesSWR(
   return { USDCNY: historical.USDCNY, HKDCNY: historical.HKDCNY }
 }
 
-function parseSinaFx(text: string): { USDCNY: number; HKDCNY: number } | null {
-  const usd = Number(text.match(/fx_susdcny="([^"]*)"/)?.[1].split(',')[1])
-  const hkd = Number(text.match(/fx_shkdcny="([^"]*)"/)?.[1].split(',')[1])
-  if (!Number.isFinite(usd) || usd <= 0 || !Number.isFinite(hkd) || hkd <= 0) return null
-  return { USDCNY: usd, HKDCNY: hkd }
+function parseSinaPair(
+  text: string,
+  key: 'fx_susdcny' | 'fx_shkdcny',
+): { rate: number; quoteDate?: string } | null {
+  const fields = text.match(new RegExp(`${key}="([^"]*)"`))?.[1].split(',')
+  const rate = Number(fields?.[1])
+  if (!Number.isFinite(rate) || rate <= 0) return null
+  const tail = fields?.at(-1)?.trim()
+  const quoteDate = tail && /^\d{4}-\d{2}-\d{2}$/.test(tail) ? tail : undefined
+  return { rate, quoteDate }
+}
+
+export function parseSinaFx(text: string): {
+  USDCNY: number
+  HKDCNY: number
+  quoteDates?: Partial<Record<FxPair, string>>
+} | null {
+  const usd = parseSinaPair(text, 'fx_susdcny')
+  const hkd = parseSinaPair(text, 'fx_shkdcny')
+  if (!usd || !hkd) return null
+  const quoteDates: Partial<Record<FxPair, string>> = {}
+  if (usd.quoteDate) quoteDates.USDCNY = usd.quoteDate
+  if (hkd.quoteDate) quoteDates.HKDCNY = hkd.quoteDate
+  return {
+    USDCNY: usd.rate,
+    HKDCNY: hkd.rate,
+    ...(Object.keys(quoteDates).length > 0 ? { quoteDates } : {}),
+  }
 }
 
 async function lastRealRates(db: PrismaClient): Promise<FxRates | null> {
@@ -323,33 +348,113 @@ export interface FxSeries {
 
 export type FxSeriesMap = Map<string, FxSeries>
 
-/** 从 RateBar 读出全部历史汇率（升序） */
+const DAY_MS = 86_400_000
+
+/** 判断 YYYY-MM-DD 是否为周六或周日。 */
+export function isWeekendDayKey(dayKey: string): boolean {
+  const stamp = Date.parse(`${dayKey}T00:00:00Z`)
+  if (!Number.isFinite(stamp)) return false
+  const weekday = new Date(stamp).getUTCDay()
+  return weekday === 0 || weekday === 6
+}
+
+/**
+ * 将汇率日期归属到外汇交易日（周一至周五）：
+ * 纽约周五尾盘对应北京时间周六凌晨，周六/周日的实时牌价或刷新记录统一归并到周五，
+ * 避免在休市周末产生单独的 RateBar 和伪交易日汇兑收益。
+ */
+export function fxTradingDateKey(dayKey: string): string {
+  const stamp = Date.parse(`${dayKey}T00:00:00Z`)
+  if (!Number.isFinite(stamp)) return dayKey
+  const weekday = new Date(stamp).getUTCDay()
+  if (weekday === 6) return new Date(stamp - DAY_MS).toISOString().slice(0, 10)
+  if (weekday === 0) return new Date(stamp - 2 * DAY_MS).toISOString().slice(0, 10)
+  return dayKey
+}
+
+/** 从 RateBar 读出全部历史汇率（升序）；若库内残留旧版周末记录，读取时先归并到对应周五。 */
 export async function loadFxSeries(db: PrismaClient): Promise<FxSeriesMap> {
   const rows = await db.rateBar.findMany({ orderBy: { date: 'asc' } })
   const map: FxSeriesMap = new Map()
   for (const r of rows) {
+    const dayKey = fxTradingDateKey(dateKeyAt(r.date))
+    const time = Date.parse(`${dayKey}T00:00:00Z`)
+    const rate = Number(r.rate)
     let s = map.get(r.pair)
     if (!s) {
       s = { times: [], rates: [] }
       map.set(r.pair, s)
     }
-    s.times.push(r.date.getTime())
-    s.rates.push(Number(r.rate))
+    const lastIndex = s.times.length - 1
+    if (lastIndex >= 0 && s.times[lastIndex] === time) {
+      s.rates[lastIndex] = rate
+    } else {
+      s.times.push(time)
+      s.rates.push(rate)
+    }
   }
   return map
 }
 
-/** 把当日实时汇率幂等写入 RateBar；历史回落值不复制成“今日汇率”。 */
+/** 清理旧版按北京自然日落库的周末 RateBar：将周末有效汇率归并到对应周五，并删除周六/周日记录。 */
+export async function purgeWeekendRateBars(
+  db: PrismaClient,
+): Promise<{ purged: number; earliestChanged: Date | null }> {
+  const rows = await db.rateBar.findMany({ orderBy: { date: 'asc' } })
+  const weekendRows = rows.filter((row) => isWeekendDayKey(dateKeyAt(row.date)))
+  if (weekendRows.length === 0) return { purged: 0, earliestChanged: null }
+
+  const existingByKey = new Map(rows.map((row) => [`${row.pair}|${dateKeyAt(row.date)}`, row]))
+  const fridayUpdates = new Map<string, { pair: string; date: Date; rate: number; source: string }>()
+  let earliestChanged: Date | null = null
+
+  for (const row of weekendRows) {
+    const fridayKey = fxTradingDateKey(dateKeyAt(row.date))
+    const fridayDate = new Date(`${fridayKey}T00:00:00Z`)
+    if (!earliestChanged || fridayDate < earliestChanged) earliestChanged = fridayDate
+    const key = `${row.pair}|${fridayKey}`
+    const existingFriday = existingByKey.get(key)
+    const rate = Number(row.rate)
+    if (Number.isFinite(rate) && rate > 0 && (
+      !existingFriday
+      || (row.source === 'SINA' && existingFriday.source === 'SINA')
+      || existingFriday.source === 'FALLBACK'
+      || existingFriday.source === 'SIMULATED'
+    )) {
+      fridayUpdates.set(key, { pair: row.pair, date: fridayDate, rate, source: row.source })
+    }
+  }
+
+  await db.$transaction([
+    ...[...fridayUpdates.values()].map((item) => db.rateBar.upsert({
+      where: { pair_date: { pair: item.pair, date: item.date } },
+      create: item,
+      update: { rate: item.rate, source: item.source },
+    })),
+    db.rateBar.deleteMany({
+      where: { id: { in: weekendRows.map((row) => row.id) } },
+    }),
+  ])
+
+  return { purged: weekendRows.length, earliestChanged }
+}
+
+/** 把实时汇率按外汇交易日幂等写入 RateBar；周末归并到周五，历史回落值不复制。 */
 export async function persistDailyFx(db: PrismaClient, rates: FxRates): Promise<number> {
   if (rates.source !== 'SINA' || rates.stale) return 0
-  const today = new Date(`${dateKeyAt(new Date())}T00:00:00Z`)
+  const fallbackDay = Number.isFinite(Date.parse(rates.asOf))
+    ? dateKeyAt(new Date(rates.asOf))
+    : dateKeyAt(new Date())
   let written = 0
   for (const pair of FX_PAIRS) {
     const rate = pair === 'USDCNY' ? rates.USDCNY : rates.HKDCNY
     if (!Number.isFinite(rate) || rate <= 0) continue
+    const rawDay = rates.quoteDates?.[pair] ?? fallbackDay
+    const tradingDay = fxTradingDateKey(rawDay)
+    const date = new Date(`${tradingDay}T00:00:00Z`)
     await db.rateBar.upsert({
-      where: { pair_date: { pair, date: today } },
-      create: { pair, date: today, rate, source: rates.source },
+      where: { pair_date: { pair, date } },
+      create: { pair, date, rate, source: rates.source },
       update: { rate, source: rates.source },
     })
     written += 1
