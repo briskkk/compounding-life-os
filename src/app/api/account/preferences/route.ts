@@ -5,6 +5,7 @@ import { prisma } from '@/lib/db'
 import { getSession } from '@/lib/session'
 import { DEFAULT_RANGE_VALUES, parsePreferences, type UserPreferences } from '@/lib/preferences'
 import { normalizeDisciplineRules } from '@/lib/engine/market-thermometer'
+import { normalizeQdiiConfig } from '@/lib/engine/qdii-premium'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -33,6 +34,9 @@ export async function PATCH(req: NextRequest) {
   const nextBody: Partial<UserPreferences> = { ...body }
   if (body.thermometerRules !== undefined) {
     nextBody.thermometerRules = normalizeDisciplineRules(body.thermometerRules)
+  }
+  if (body.qdiiPremium !== undefined) {
+    nextBody.qdiiPremium = normalizeQdiiConfig(body.qdiiPremium)
   }
   const merged: UserPreferences = { ...parsePreferences(user?.preferences ?? null), ...nextBody }
   await prisma.user.update({ where: { id: ctx.userId }, data: { preferences: JSON.stringify(merged) } })

@@ -29,6 +29,7 @@ const PAGE_NAMES: [string, string][] = [
   ['/positions/returns', '收益历史'],
   ['/positions', '持仓'],
   ['/watch', '看盘'],
+  ['/thermometer/qdii', 'QDII 溢价'],
   ['/thermometer', '市场温度'],
   ['/review/groups', '分组复盘'],
   ['/review/history', '长期复盘'],
@@ -67,6 +68,7 @@ export function BreadcrumbEntity({ name }: { name: string }) {
 const WORKFLOW_LINKS: Array<{ href: string; label: string; icon: TerminalIconName; aliases: string }> = [
   { href: '/transactions#new-entry', label: '录入新流水', icon: 'ledger', aliases: '记一笔 记账 录入 买入 卖出 新增流水' },
   { href: '/thermometer', label: '市场温度计', icon: 'thermometer', aliases: '温度计 恐慌指数 纳斯达克 VXN VIX CNN 恐贪 红绿灯 现金弹药 抄底' },
+  { href: '/thermometer/qdii', label: 'QDII 溢价监控', icon: 'thermometer', aliases: 'QDII 溢价 折溢价 纳指 标普 ETF IOPV 场内 限额 换仓' },
   { href: '/goals', label: '目标与复利飞轮', icon: 'target', aliases: '目标 复利 飞轮 里程碑 FIRE 财务自由 退休' },
   { href: '/goals/stress', label: '黑天鹅压力实验室', icon: 'shield', aliases: '压力测试 危机 熊市 回撤 安全垫 黑天鹅' },
   { href: '/review/parallel', label: '平行宇宙回测', icon: 'review', aliases: '平行宇宙 基准对比 择时 Alpha 回测' },

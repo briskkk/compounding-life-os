@@ -16,7 +16,7 @@ last_verified: 2026-12-18
 | 持仓 | `src/app/positions/page.tsx` | `loadEngineState`；持仓按组合分组筛选，同步展示摘要与市值、权重、成本、未实现盈亏明细；结构视图共享配置目标口径，只整理当前可投资持仓的组合归属，链接至看盘所选分组 |
 | 资产详情 | `src/app/positions/[assetId]/page.tsx` | 价格/净值历史、持仓概览、近 30 日区间内的交易日收益明细（默认 5 行）、流水（默认 5 行）与带账本锁的安全编辑/删除 |
 | 看盘 | `src/app/watch/page.tsx` | `loadWatchData` 装配最新组合盈亏、盘中曲线（支持指数基准叠加）、组合热力图和估值表。`date` 深链查询历史组合盈亏、分组及估值。排序与筛选状态走 `sort`/`q`/`portfolio`/`excl` 深链，`group` 选中指定组合。最新视图中点表格行可叠加标的分时盈亏 |
-| 市场温度 | `src/app/thermometer/page.tsx` | `src/lib/market/thermometer-data.ts` + `src/lib/engine/market-thermometer.ts`；全球恐慌指数（VXN/VIX/GVZ/CNN 恐贪）、宽基估值红绿灯、个人持仓情绪对照矩阵、纪律规则与现金弹药试算 |
+| 市场温度 | `src/app/thermometer/page.tsx`、`src/app/thermometer/qdii/page.tsx` | `thermometer-data.ts` + `market-thermometer.ts`（全球恐慌/恐贪、宽基估值红绿灯、持仓情绪矩阵与纪律试算）；二级子页 `/thermometer/qdii`（`qdii-premium-data.ts` + `qdii-premium.ts`）提供纳指 100 / 标普 500 场内 ETF 双口径溢价（IOPV + 期货修正）、同指数换仓价差、近 1 年历史溢价分位及场内/场外限额建仓试算 |
 | 周期复盘 | `src/app/review/page.tsx` | `getReviewPageData`；按日、周、月、季显示结果、分组热力图与标的贡献、收益分布、对账与在途、交易回顾和结构化用户笔记；二级子页含 `review/history`（长期复盘）、`review/parallel`（平行宇宙）、`review/behavior`（行为体检）、`review/decisions`（决策库） |
 | 收益历史 | `src/app/positions/returns/page.tsx` | `getGroupPerformance` + `loadBenchmarks`；全部可投资资产或指定组合，预设/自定义区间、四基准对比、收益率/金额/资产曲线和日/月/年收益日历 |
 | 分组复盘 | `src/app/review/groups/page.tsx` | 周期 → 组合对比 → 单组详情；同区间按金额、TWR、回撤排序，当前成员的账本日序列供对比与详情复用，与收益历史共享组合和月份 |
@@ -51,6 +51,7 @@ Route Handlers：
 - `src/app/api/intraday/route.ts`：股票/基金盘中曲线。
 - `src/app/api/lookup/route.ts`：资产代码查找。
 - `src/app/api/thermometer/route.ts`：市场温度计快照与刷新接口（含外部宏观/波动率多源兜底）。
+- `src/app/api/thermometer/qdii/route.ts`、`src/app/api/thermometer/qdii/history/route.ts`：海外宽基 QDII ETF 双口径实时溢价快照（腾讯 IOPV + 新浪期指）与近 1 年历史溢价率曲线（含个人买卖打点）。
 - `src/app/api/quick-entry-context/route.ts`：全局快捷记账抽屉所需的账户与资产轻量上下文。
 - `src/app/api/search-index/route.ts`：全局命令面板（`⌘K`）按需拉取的资产与账户索引，避免 `RootLayout` 每次导航查库。
 - `src/app/api/export/*/route.ts`：流水/快照/持仓 CSV；持仓按当前标签、大类与排序导出。
