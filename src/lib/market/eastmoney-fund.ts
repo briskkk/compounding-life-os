@@ -105,7 +105,8 @@ export function gztimeToIso(gztime: string): string | null {
  * - 非今日或无估值时间 → STALE；
  * - 距估值时间 ≤ 15 分钟 → LIVE；
  * - 今日收盘后（≥ 15:00）或午休（11:30–13:00 且估值停在上午收盘附近 ≥ 11:15）→ CLOSED（盘后/午休定格，等晚间净值）；
- * - 交易时段内超过 15 分钟未更新 → STALE。
+ * - 交易时段内 15–30 分钟 → DELAYED（对齐股票行情规则，兼容港股 15 分钟延迟联接基金）；
+ * - 交易时段内超过 30 分钟未更新 → STALE。
  */
 export function officialEstimateFreshness(officialAsOf: string | null, receivedAt: Date): QuoteFreshness {
   if (officialAsOf == null) return 'STALE'
@@ -123,6 +124,7 @@ export function officialEstimateFreshness(officialAsOf: string | null, receivedA
     const asOfMinutes = cnAsOf.getUTCHours() * 60 + cnAsOf.getUTCMinutes()
     if (asOfMinutes >= 11 * 60 + 15) return 'CLOSED'
   }
+  if (ageMs > 15 * 60_000 && ageMs <= 30 * 60_000) return 'DELAYED'
   return 'STALE'
 }
 
