@@ -8,8 +8,12 @@ import {
   fxRates,
   fxRatesForCurrencies,
   fxRatesForCurrenciesSWR,
+  fxTradingDateKey,
+  fxValuation,
   loadFxSeries,
+  parseSinaFx,
   persistDailyFx,
+  purgeWeekendRateBars,
   resetFxCache,
   type FxSeriesMap,
 } from '@/lib/market/fx'
@@ -167,13 +171,90 @@ describe('persistDailyFx / loadFxSeries（落库）', () => {
   it('纯人民币组合不会访问实时或历史汇率源', async () => {
     const fetchSpy = vi.fn()
     vi.stubGlobal('fetch', fetchSpy)
-    const rateBarSpy = vi.spyOn(base.rateBar, 'findMany')
+    const findMany = vi.fn()
+    const fakeDb = { rateBar: { findMany } } as unknown as PrismaClient
 
-    expect(await fxRatesForCurrencies(base, ['CNY', 'CNY'])).toEqual({ USDCNY: 1, HKDCNY: 1 })
-    const rateAt = await fxRateAtFactory(base, ['CNY'])
+    expect(await fxRatesForCurrencies(fakeDb, ['CNY', 'CNY'])).toEqual({ USDCNY: 1, HKDCNY: 1 })
+    const rateAt = await fxRateAtFactory(fakeDb, ['CNY'])
     expect(rateAt('CNY', new Date())).toBe(1)
     expect(fetchSpy).not.toHaveBeenCalled()
-    expect(rateBarSpy).not.toHaveBeenCalled()
-    rateBarSpy.mockRestore()
+    expect(findMany).not.toHaveBeenCalled()
+  })
+
+  it('parseSinaFx 解析汇率与报文末尾牌价日期，fxTradingDateKey 将周末归并到周五', () => {
+    const parsed = parseSinaFx([
+      'var hq_str_fx_susdcny="05:59:58,6.7040,6.7042,6.7030,39.0,6.7069,6.7069,6.7030,6.7030,在岸人民币,0,0,0,新浪,0,0,,2026-12-19";',
+      'var hq_str_fx_shkdcny="05:59:55,0.8559,0.8559,0.8556,2.6,0.8556,0.8559,0.8556,0.8559,港元兑人民币,0,0,0,新浪,0,0,,2026-12-19";',
+    ].join('\n'))
+    expect(parsed).toEqual({
+      USDCNY: 6.704,
+      HKDCNY: 0.8559,
+      quoteDates: { USDCNY: '2026-12-19', HKDCNY: '2026-12-19' },
+    })
+    expect(fxTradingDateKey('2026-12-18')).toBe('2026-12-18')
+    expect(fxTradingDateKey('2026-12-19')).toBe('2026-12-18')
+    expect(fxTradingDateKey('2026-12-20')).toBe('2026-12-18')
+    expect(fxTradingDateKey('2026-12-21')).toBe('2026-12-21')
+  })
+
+  it('persistDailyFx 将周六牌价与周一盘前旧周末牌价统一归并到周五，不写入周末格', async () => {
+    await base.rateBar.deleteMany({})
+    // 周五盘中写入
+    await persistDailyFx(base, {
+      USDCNY: 6.706,
+      HKDCNY: 0.856,
+      source: 'SINA',
+      asOf: '2026-12-18T06:00:00.000Z',
+      quoteDates: { USDCNY: '2026-12-18', HKDCNY: '2026-12-18' },
+      stale: false,
+    })
+    // 北京周六凌晨纽约尾盘（报文日期 2026-12-19）及周一盘前尚未开盘（仍为 2026-12-19）
+    await persistDailyFx(base, {
+      USDCNY: 6.704,
+      HKDCNY: 0.8559,
+      source: 'SINA',
+      asOf: '2026-12-20T17:00:00.000Z', // 北京 2026-12-21 01:00
+      quoteDates: { USDCNY: '2026-12-19', HKDCNY: '2026-12-19' },
+      stale: false,
+    })
+    const rows = await base.rateBar.findMany({ where: { pair: 'USDCNY' }, orderBy: { date: 'asc' } })
+    expect(rows).toHaveLength(1)
+    expect(rows[0].date.toISOString().slice(0, 10)).toBe('2026-12-18')
+    expect(Number(rows[0].rate)).toBe(6.704)
+  })
+
+  it('loadFxSeries 对库内残留周末汇率做周五归并，purgeWeekendRateBars 清理周末记录并保留 ECB 官方周五汇率', async () => {
+    await base.rateBar.deleteMany({})
+    await base.rateBar.createMany({
+      data: [
+        // USDCNY：周五 SINA + 周六 SINA → 归并更新周五为周六尾盘值，删周六
+        { pair: 'USDCNY', date: new Date('2026-12-17T00:00:00Z'), rate: 6.71, source: 'ECB' },
+        { pair: 'USDCNY', date: new Date('2026-12-18T00:00:00Z'), rate: 6.706, source: 'SINA' },
+        { pair: 'USDCNY', date: new Date('2026-12-19T00:00:00Z'), rate: 6.704, source: 'SINA' },
+        // HKDCNY：周五 ECB + 周六 SINA → 保留周五 ECB，只删周六
+        { pair: 'HKDCNY', date: new Date('2026-12-18T00:00:00Z'), rate: 0.8565, source: 'ECB' },
+        { pair: 'HKDCNY', date: new Date('2026-12-19T00:00:00Z'), rate: 0.8559, source: 'SINA' },
+      ],
+    })
+
+    // 清理前，loadFxSeries 读取已不再把 2026-12-19 识别为汇兑变动日
+    const seriesBeforePurge = await loadFxSeries(base)
+    const { fxChangedAt } = fxValuation(seriesBeforePurge, live)
+    expect(fxChangedAt('USD', new Date('2026-12-19T00:00:00Z'))).toBe(false)
+    expect(fxChangedAt('USD', new Date('2026-12-18T00:00:00Z'))).toBe(true)
+
+    const result = await purgeWeekendRateBars(base)
+    expect(result.purged).toBe(2)
+    expect(result.earliestChanged?.toISOString().slice(0, 10)).toBe('2026-12-18')
+
+    const usdRows = await base.rateBar.findMany({ where: { pair: 'USDCNY' }, orderBy: { date: 'asc' } })
+    expect(usdRows.map((row) => [row.date.toISOString().slice(0, 10), Number(row.rate), row.source])).toEqual([
+      ['2026-12-17', 6.71, 'ECB'],
+      ['2026-12-18', 6.704, 'SINA'],
+    ])
+    const hkdRows = await base.rateBar.findMany({ where: { pair: 'HKDCNY' }, orderBy: { date: 'asc' } })
+    expect(hkdRows.map((row) => [row.date.toISOString().slice(0, 10), Number(row.rate), row.source])).toEqual([
+      ['2026-12-18', 0.8565, 'ECB'],
+    ])
   })
 })

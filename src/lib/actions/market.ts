@@ -10,7 +10,7 @@ import {
   purgeMisroutedFundBars,
   type PersistHistoryResult,
 } from '../market/persist'
-import { backfillHistoricalFx, fxRates, persistDailyFx } from '../market/fx'
+import { backfillHistoricalFx, fxRates, persistDailyFx, purgeWeekendRateBars } from '../market/fx'
 import type { LedgerTx } from '../engine/ledger'
 import type { AssetInfo } from '../engine/types'
 import { scanSplitEvents } from '../services/split-discovery'
@@ -120,6 +120,9 @@ async function runPriceRefresh(ctx: FamilyCtx, mode: 'CURRENT' | 'FULL'): Promis
   timings.historyMs = Date.now() - historyAt
 
   const fxAt = Date.now()
+  const weekendFx = plan.hasForeignCurrency
+    ? await purgeWeekendRateBars(prisma)
+    : { purged: 0, earliestChanged: null }
   let fxBackfilled = 0
   let fxBackfillWarning: string | undefined
   if (mode === 'FULL' && plan.hasForeignCurrency) {
@@ -133,8 +136,10 @@ async function runPriceRefresh(ctx: FamilyCtx, mode: 'CURRENT' | 'FULL'): Promis
   timings.fxMs = Date.now() - fxAt
 
   const snapshotsAt = Date.now()
-  const changedFrom = results
-    .map((result) => result.changedFrom ? new Date(result.changedFrom) : null)
+  const changedFrom = [
+    ...results.map((result) => result.changedFrom ? new Date(result.changedFrom) : null),
+    weekendFx.earliestChanged,
+  ]
     .filter((date): date is Date => date != null && Number.isFinite(date.getTime()))
     .sort((a, b) => a.getTime() - b.getTime())[0]
   const today = new Date(Math.floor(Date.now() / 86400000) * 86400000)
@@ -151,7 +156,7 @@ async function runPriceRefresh(ctx: FamilyCtx, mode: 'CURRENT' | 'FULL'): Promis
     'PriceBar',
     null,
     `${mode === 'FULL' ? '完整维护' : '当前持仓'} ${plan.fundSymbols.length + plan.marketSymbols.length} 个标的；`
-      + `清理模拟K线 ${purged.count} 条、误路由场内净值 ${purgedMisrouted} 条；汇率回填 ${fxBackfilled} 条，当日 ${fxWritten} 条；`
+      + `清理模拟K线 ${purged.count} 条、误路由场内净值 ${purgedMisrouted} 条；汇率回填 ${fxBackfilled} 条，当日 ${fxWritten} 条${weekendFx.purged > 0 ? `，清理周末汇率 ${weekendFx.purged} 条` : ''}；`
       + `耗时 ${timings.totalMs}ms（拆分 ${timings.splitScanMs} / 行情 ${timings.historyMs} / 汇率 ${timings.fxMs} / 快照 ${timings.snapshotsMs}）；`
       + results.map((result) => `${result.symbol}:${result.status}:${result.count}@${result.source}`).join(' '),
   )
