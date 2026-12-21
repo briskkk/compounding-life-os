@@ -37,8 +37,8 @@ export interface PerformanceCurvePoint {
   dailyAmount: number | null
   returnBaseNetWorth?: number
   returnBasisDate?: string
-  /** 累计资金加权收益率（Modified Dietz 逐日链式，出入金按当日中点权重 0.5）。 */
-  mwrPct: number
+  /** 区间累计资金加权收益率（Modified Dietz：累计收益 / 区间时间加权平均投入本金）；分母非正或负净值日为空。 */
+  mwrPct: number | null
   netWorth: number
   valuationStatus?: ValuationStatus
   valuationCoverage?: number | null
@@ -95,6 +95,12 @@ function shiftDateKey(key: string, days: number): string {
   const date = new Date(`${key}T00:00:00Z`)
   date.setUTCDate(date.getUTCDate() + days)
   return date.toISOString().slice(0, 10)
+}
+
+const DAY_MS = 86400000
+
+function dayNumber(date: string): number {
+  return Date.parse(`${date}T00:00:00Z`) / DAY_MS
 }
 
 /** 把预设周期解析为北京时间自然日区间。 */
@@ -206,8 +212,9 @@ function flowLinkedReturn(
  * 任意历史区间收益：
  * - 收益金额 = 期末可投资资产 − 期初可投资资产 − 同期净投入
  * - TWR 优先链接资金流时点估值；仅有日终估值时沿用日度近似，无法建立正净值链时保留金额。
- * - 资金加权收益率 = 每日 Modified Dietz：(Vd − Vd-1 − Fd) / (Vd-1 + Fd × 0.5) 链式复利；
- *   流水按当日中午记账取权重 0.5，分母非正当日跳过并沿用前值，非收益观察日与 dailyPct 同样记空。
+ * - 资金加权收益率 = 区间 Modified Dietz：G(t) / (V₀ + Σ wᵢ(t) · Fᵢ)，
+ *   其中 G(t) 为区间累计收益金额，单笔资金流 Fᵢ 按当日中点（tᵢ − 0.5）折算停留天数权重 wᵢ(t) = (t − tᵢ + 0.5) / (t − t₀)；
+ *   分母非正或净值为负当日记空，不破坏后续日期。
  *
  * 休市或缺价期间的资产差额留到下一观察日。资金流仍在各自日期计入，
  * 因此独立区间、日历加总和收益率使用同一份可观测损益。
@@ -244,7 +251,10 @@ export function performanceBetween(
   let cumulativeAmount = 0
   let hasAmount = false
   let cumulativeFactor = 1
-  let mwrCumulativeFactor = 1
+  let mwrAnchorDay: number | null = baseNetWorth > 0 ? dayNumber(base.date) : null
+  let mwrBaseCapital = baseNetWorth > 0 ? baseNetWorth : 0
+  let mwrSumFlow = 0
+  let mwrSumWeightedElapsedFlow = 0
   let twrInvalid = false
   let twrBasisDate: string | null = null
   let twrAsOfDate: string | null = null
@@ -288,12 +298,6 @@ export function performanceBetween(
     )) {
       twrInvalid = true
     }
-    // Modified Dietz：当日净出入金按日中点（权重 0.5）计入分母；分母非正当日跳过，沿用累计值。
-    const mwrDenominator = returnBaseNetWorth + flow * 0.5
-    const mwrDailyPct = dailyAmount != null && mwrDenominator > 0 ? dailyAmount / mwrDenominator : null
-    if (mwrDailyPct != null && Number.isFinite(mwrDailyPct)) {
-      mwrCumulativeFactor *= 1 + mwrDailyPct
-    }
     if (dailyAmount != null || flow !== 0) capitalBasisDate = current.date
     if (dailyAmount == null) {
       observedValue += flow
@@ -301,6 +305,33 @@ export function performanceBetween(
       observedValue = current.netWorth
       cumulativeAmount += dailyAmount
       hasAmount = true
+    }
+    // 区间 Modified Dietz：累计收益 / (V₀ + Σ ((T - (dᵢ - 0.5)) / T) · Fᵢ)，O(1) 增量维护。
+    let mwrPct: number | null = null
+    const currentDay = dayNumber(current.date)
+    if (mwrAnchorDay == null) {
+      const initialCapital = returnBaseNetWorth + flow
+      if (initialCapital > 0) {
+        mwrAnchorDay = currentDay
+        mwrBaseCapital = initialCapital
+        if (current.netWorth >= 0) {
+          const candidateMwr = cumulativeAmount / mwrBaseCapital
+          if (Number.isFinite(candidateMwr)) mwrPct = candidateMwr
+        }
+      }
+    } else {
+      const elapsed = currentDay - mwrAnchorDay
+      if (flow !== 0) {
+        mwrSumFlow += flow
+        mwrSumWeightedElapsedFlow += (elapsed - 0.5) * flow
+      }
+      const mwrDenominator = elapsed > 0
+        ? mwrBaseCapital + mwrSumFlow - mwrSumWeightedElapsedFlow / elapsed
+        : mwrBaseCapital + mwrSumFlow * 0.5
+      if (mwrDenominator > 0 && current.netWorth >= 0 && Number.isFinite(mwrDenominator)) {
+        const candidateMwr = cumulativeAmount / mwrDenominator
+        if (Number.isFinite(candidateMwr)) mwrPct = candidateMwr
+      }
     }
     curve.push({
       date: current.date,
@@ -310,7 +341,7 @@ export function performanceBetween(
       dailyAmount,
       returnBaseNetWorth,
       returnBasisDate,
-      mwrPct: mwrCumulativeFactor - 1,
+      mwrPct,
       netWorth: current.netWorth,
       valuationStatus: current.valuationStatus,
       valuationCoverage: current.valuationCoverage,

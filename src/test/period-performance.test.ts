@@ -158,24 +158,26 @@ describe('资金加权收益率（Modified Dietz）', () => {
       { date: '2026-08-03', netWorth: 108.9, contributions: 100 },
     ], '2026-08-01', '2026-08-03')
 
-    expect(result.curve.map((point) => point.mwrPct)).toEqual(result.curve.map((point) => point.pct))
+    for (const point of result.curve) {
+      expect(point.mwrPct).toBeCloseTo(point.pct!, 12)
+    }
     expect(result.curve.at(-1)?.mwrPct).toBeCloseTo(0.089)
   })
 
-  it('区间中途一笔入金按日中点加权，与手工 Dietz 计算一致', () => {
+  it('区间中途一笔入金按停留天数加权，与手工区间 Modified Dietz 一致', () => {
     const result = performanceBetween([
       { date: '2026-07-31', netWorth: 100, contributions: 100 },
       { date: '2026-08-01', netWorth: 110, contributions: 100 },
       { date: '2026-08-02', netWorth: 220, contributions: 200 },
     ], '2026-08-01', '2026-08-02')
 
-    // 08-01: r = 10 / 100 = 0.1
-    // 08-02: r = (220 − 110 − 100) / (110 + 100 × 0.5) = 10 / 160 = 0.0625
+    // 08-01 (T=1): G = 10, D = 100 → 0.1
+    // 08-02 (T=2): G = 20, F2 = 100 在第 1.5 天入账，停留 0.5/2 = 0.25，D = 100 + 25 = 125 → 20/125 = 0.16
     expect(result.curve[1].mwrPct).toBeCloseTo(0.1)
-    expect(result.curve[2].mwrPct).toBeCloseTo(1.1 * 1.0625 - 1)
+    expect(result.curve[2].mwrPct).toBeCloseTo(20 / 125)
     // TWR 不受资金流时间影响：1.1 × (1 + 10/110) − 1 = 0.2
     expect(result.curve[2].pct).toBeCloseTo(0.2)
-    expect(result.curve[2].mwrPct).toBeLessThan(result.curve[2].pct!)
+    expect(result.curve[2].mwrPct!).toBeLessThan(result.curve[2].pct!)
   })
 
   it('同样的收益，入金越早资金加权收益率越低（权重效应方向）', () => {
@@ -194,27 +196,57 @@ describe('资金加权收益率（Modified Dietz）', () => {
 
     expect(early.amount).toBe(10)
     expect(late.amount).toBe(10)
-    // early: r1 = 0 / 150 = 0, r2 = 10 / 200 = 0.05 → 0.05
-    expect(early.curve.at(-1)?.mwrPct).toBeCloseTo(0.05)
-    // late: r1 = 10 / 100 = 0.1, r2 = 0 / 160 = 0 → 0.1
-    expect(late.curve.at(-1)?.mwrPct).toBeCloseTo(0.1)
-    expect(early.curve.at(-1)!.mwrPct).toBeLessThan(late.curve.at(-1)!.mwrPct)
+    // early (T=2): F1=100 停留 1.5/2 = 0.75 → D = 175 → 10 / 175
+    expect(early.curve.at(-1)?.mwrPct).toBeCloseTo(10 / 175)
+    // late (T=2): F2=100 停留 0.5/2 = 0.25 → D = 125 → 10 / 125
+    expect(late.curve.at(-1)?.mwrPct).toBeCloseTo(10 / 125)
+    expect(early.curve.at(-1)!.mwrPct!).toBeLessThan(late.curve.at(-1)!.mwrPct!)
   })
 
-  it('分母非正当日跳过资金加权计算并沿用前值，不影响时间加权', () => {
+  it('首日零资产时从首次正资本锚定，不被前导空日稀释分母', () => {
+    const result = performanceBetween([
+      { date: '2026-07-31', netWorth: 0, contributions: 0, valuationStatus: 'NO_UPDATE' },
+      { date: '2026-08-01', netWorth: 100, contributions: 100, valuationStatus: 'SETTLED' },
+      { date: '2026-08-02', netWorth: 110, contributions: 100, valuationStatus: 'SETTLED' },
+    ], '2026-07-31', '2026-08-02')
+
+    expect(result.curve[1].mwrPct).toBeCloseTo(0)
+    expect(result.curve[2].mwrPct).toBeCloseTo(0.1)
+  })
+
+  it('分母非正当日记空，不影响时间加权，也不污染后续正常日期', () => {
     const result = performanceBetween([
       { date: '2026-07-31', netWorth: 100, contributions: 100 },
       { date: '2026-08-01', netWorth: 90, contributions: -900 },
     ], '2026-08-01', '2026-08-01')
 
-    // 分母 = 100 + (−1000) × 0.5 = −400 ≤ 0 → 当日 Dietz 跳过
-    expect(result.curve.at(-1)?.mwrPct).toBe(0)
+    // 分母 = 100 + (−1000) × 0.5 = −400 ≤ 0 → 当日 Dietz 记空
+    expect(result.curve.at(-1)?.mwrPct).toBeNull()
     // TWR 仍按 V_{d-1} 计算：(90 − 100 + 1000) / 100 = 9.9
     expect(result.curve.at(-1)?.dailyPct).toBeCloseTo(9.9)
     expect(result.curve.at(-1)?.pct).toBeCloseTo(9.9)
   })
 
-  it('休市与仅资金流日记为空并沿用前值，下一观察日承接', () => {
+  it('早期极小资本出现负净值或单日超跌不会通过连乘翻负并污染后续曲线', () => {
+    const result = performanceBetween([
+      { date: '2021-08-02', netWorth: 109.45, contributions: 109.45, valuationStatus: 'SETTLED' },
+      { date: '2021-08-03', netWorth: -174.77, contributions: 109.45, valuationStatus: 'SETTLED' },
+      { date: '2021-08-04', netWorth: 296.35, contributions: 109.45, valuationStatus: 'SETTLED' },
+      { date: '2025-06-04', netWorth: 100296.35, contributions: 100109.45, valuationStatus: 'SETTLED' },
+      { date: '2026-06-04', netWorth: 90296.35, contributions: 100109.45, valuationStatus: 'SETTLED' },
+    ], '2021-08-02', '2026-06-04')
+
+    // 2021-08-03 净值为负，当日 mwrPct 记空，且 TWR 因负资本失效
+    expect(result.twrStatus).toBe('INVALID_CAPITAL')
+    expect(result.curve[1].mwrPct).toBeNull()
+    // 后期 10 万资金入场后亏损 1 万，区间资金加权收益率应落在合理负区间（不会翻负放大成 -300%）
+    const endMwr = result.curve.at(-1)?.mwrPct
+    expect(endMwr).not.toBeNull()
+    expect(endMwr!).toBeGreaterThan(-1)
+    expect(endMwr!).toBeLessThan(0)
+  })
+
+  it('休市与仅资金流日不产生新收益，下一观察日按累计收益与时间加权分母计算', () => {
     const result = performanceBetween([
       { date: '2026-07-31', netWorth: 100, contributions: 100, valuationStatus: 'SETTLED' as const },
       { date: '2026-08-01', netWorth: 150, contributions: 150, valuationStatus: 'FLOW_ONLY' as const },
@@ -223,7 +255,7 @@ describe('资金加权收益率（Modified Dietz）', () => {
 
     expect(result.curve[1].dailyPct).toBeNull()
     expect(result.curve[1].mwrPct).toBe(0)
-    // 仅资金流日的入金已并入余额：r = (165 − 150 − 0) / 150 = 0.1
-    expect(result.curve[2].mwrPct).toBeCloseTo(0.1)
+    // 08-02 (T=2): G = 15, F1=50 停留 1.5/2 = 0.75 → D = 100 + 37.5 = 137.5 → 15 / 137.5
+    expect(result.curve[2].mwrPct).toBeCloseTo(15 / 137.5)
   })
 })
