@@ -307,7 +307,7 @@ test('收益历史：最近交易日与看盘使用同一天的组合收益', as
   await expect(dialog.getByText(/实时估算|部分估值|已结算/).first()).toBeVisible()
 })
 
-test('收益日历：待确认基金在交易日标虚线，周末仍可查看明细', async ({ page }) => {
+test('收益日历：待确认基金在成交净值日不标缺口，跨净值日交易日标虚线且周末仍可查看明细', async ({ page }) => {
   const db = new PrismaClient({ datasourceUrl: `file:${path.resolve('prisma/e2e.db')}` })
   let pendingId: string | undefined
   try {
@@ -323,8 +323,10 @@ test('收益日历：待确认基金在交易日标虚线，周末仍可查看�
     await page.goto('/positions/returns?month=2025-03#history-calendar')
     await expandHistorySection(page, '收益日历')
     const friday = page.locator('button[data-date="2025-03-07"]')
-    await expect(friday).toHaveCSS('border-top-style', 'dashed')
-    await expect(friday).toHaveAttribute('title', /易方达消费行业/)
+    await expect(friday).not.toHaveCSS('border-top-style', 'dashed')
+    const monday = page.locator('button[data-date="2025-03-10"]')
+    await expect(monday).toHaveCSS('border-top-style', 'dashed')
+    await expect(monday).toHaveAttribute('title', /易方达消费行业/)
     for (const date of ['2025-03-08', '2025-03-09']) {
       const weekend = page.locator(`button[data-date="${date}"]`)
       await expect(weekend).toHaveAccessibleName(/无收益观察，无新估值/)

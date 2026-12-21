@@ -177,7 +177,8 @@ export function computeWealthSeries(
     if (market) {
       for (const purchase of pendingPurchases) {
         const asset = assetMap.get(purchase.assetId)
-        if (!asset || dateKeyAt(purchase.navDate) > valuationDate) continue
+        // 成交净值日当天按收盘净值确认，不会改变当日收益；跨过净值日仍未确认才产生收益缺口。
+        if (!asset || dateKeyAt(purchase.navDate) >= valuationDate) continue
         pendingGapCount += 1
         if (!gaps.some((gap) => gap.symbol === asset.symbol && gap.reason !== 'MARKET_CLOSED')) {
           gaps.push({ symbol: asset.symbol, name: asset.name, valuationDate: null, valueCny: money(purchase.amount), reason: 'PENDING' })

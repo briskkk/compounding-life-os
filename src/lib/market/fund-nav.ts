@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@prisma/client'
 import { dateKeyAt } from '@/lib/engine/watch-market'
-import { fetchNavSeries } from './fund-holdings'
+import { fetchNavSeries, fetchRecentMobileNavSeries } from './fund-holdings'
 import type { Bar, QuoteData } from './provider'
 
 const DAY = 86400000
@@ -32,6 +32,7 @@ export async function fundNavQuoteOnDate(
   const stored = await db.priceBar.findFirst({
     where: {
       symbol,
+      source: 'EASTMONEY-FUND',
       date: { gte: range.from, lt: range.to },
     },
     orderBy: { date: 'desc' },
@@ -40,23 +41,34 @@ export async function fundNavQuoteOnDate(
   let bar = stored == null
     ? null
     : { date: stored.date, close: Number(stored.close) }
-  let source = stored?.source ?? 'EASTMONEY-FUND'
+  const source = 'EASTMONEY-FUND'
 
   if (!bar) {
+    // 移动端接口更新快于 pingzhongdata 静态 CDN；优先取近期列表，未命中或失败再回落全量序列。
     try {
-      const series = await fetchNavSeries(symbol)
-      const fetched = series.map((point) => ({ date: new Date(point.x), close: point.y }))
-      bar = exactFundNavBar(fetched, date)
-      if (bar) {
-        source = 'EASTMONEY-FUND'
+      bar = exactFundNavBar(await fetchRecentMobileNavSeries(symbol), date)
+    } catch {
+      /* 回落 pingzhongdata */
+    }
+    if (!bar) {
+      try {
+        const series = await fetchNavSeries(symbol)
+        const fetched = series.map((point) => ({ date: new Date(point.x), close: point.y }))
+        bar = exactFundNavBar(fetched, date)
+      } catch {
+        /* 保持空值 */
+      }
+    }
+    if (bar) {
+      try {
         await db.priceBar.upsert({
           where: { symbol_date: { symbol, date: bar.date } },
           create: { symbol, date: bar.date, close: bar.close, source },
           update: { close: bar.close, source },
         })
+      } catch {
+        /* 缓存写库失败不影响只读净值预览 */
       }
-    } catch {
-      return null
     }
   }
 

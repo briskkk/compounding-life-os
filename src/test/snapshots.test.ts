@@ -151,6 +151,47 @@ describe('财富快照窗口', () => {
       expect.objectContaining({ symbol: '040046', valuationDate: '2026-08-03' }),
     ])
   })
+
+  it('市场口径下待确认申购在成交净值日当天保持 SETTLED，跨过净值日仍未确认才记 PARTIAL', () => {
+    const assets: AssetInfo[] = [
+      { id: 'fund', symbol: '021000', name: '南方纳斯达克100', cls: 'FUND', manual: false, currency: 'CNY' },
+    ]
+    const txs: LedgerTx[] = [
+      { id: 'held', accountId: 'a', assetId: 'fund', type: 'BUY', quantity: 100, price: 2, amount: 200, fee: 0, occurredAt: D('2026-12-17T00:00:00Z'), assetClass: 'FUND' },
+      { id: 'pending', accountId: 'a', assetId: 'fund', type: 'BUY', quantity: null, price: null, amount: 200, fee: 0, occurredAt: D('2026-12-18T00:00:00Z'), navDate: D('2026-12-18T00:00:00+08:00'), navSource: 'PENDING', assetClass: 'FUND' },
+    ]
+    const navByDay: Record<string, number> = {
+      '2026-12-17': 2.1137,
+      '2026-12-18': 2.1434,
+      '2026-12-21': 2.1600,
+    }
+    const observationAt = (_symbol: string, date: Date) => {
+      const day = date.toISOString().slice(0, 10)
+      const close = navByDay[day]
+      if (close != null) return { close, valuationDate: day, source: 'EASTMONEY-FUND' }
+      return { close: 2.1434, valuationDate: '2026-12-18', source: 'EASTMONEY-FUND' }
+    }
+    const points = computeWealthSeries(
+      txs,
+      assets,
+      [],
+      D('2026-12-17T00:00:00Z'),
+      D('2026-12-21T00:00:00Z'),
+      (symbol, date) => observationAt(symbol, date).close,
+      () => 1,
+      observationAt,
+      'market',
+    )
+
+    const dec18 = points.find((point) => point.date.toISOString().slice(0, 10) === '2026-12-18')
+    const dec21 = points.find((point) => point.date.toISOString().slice(0, 10) === '2026-12-21')
+    expect(dec18).toMatchObject({ valuationStatus: 'SETTLED', valuationCoverage: 1 })
+    expect(JSON.parse(dec18!.valuationDetails)).toEqual([])
+    expect(dec21).toMatchObject({ valuationStatus: 'PARTIAL', valuationCoverage: 1 })
+    expect(JSON.parse(dec21!.valuationDetails)).toEqual([
+      expect.objectContaining({ symbol: '021000', reason: 'PENDING' }),
+    ])
+  })
 })
 
 describe('历史行情来源', () => {

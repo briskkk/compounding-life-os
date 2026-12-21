@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { shouldUseOfficialNav } from '@/lib/market/eastmoney-fund'
-import { cnDayKey, parseMobileNavList } from '@/lib/market/fund-holdings'
+import { cnDayKey, parseMobileNavHistory, parseMobileNavList } from '@/lib/market/fund-holdings'
 import { parseQuotePayload, parseTencentTradingDate } from '@/lib/market/tencent'
 
 describe('盘中估值 / 盘后净值切换', () => {
@@ -52,6 +52,22 @@ describe('移动端净值列表解析', () => {
     expect(r?.equityReturn).toBeCloseTo(0.0144, 6)
     expect(parseMobileNavList('{"Datas":null}')).toBeNull()
     expect(parseMobileNavList('not-json')).toBeNull()
+  })
+  it('解析移动端近期多日净值列表并归一化为北京时间零点', () => {
+    const text = JSON.stringify({
+      Datas: [
+        { FSRQ: '2026-12-18', DWJZ: '2.1434' },
+        { FSRQ: '2026-12-17', DWJZ: '2.1137' },
+        { FSRQ: '2026-02-30', DWJZ: '1.0000' },
+        { FSRQ: '2026-12-16', DWJZ: '0' },
+      ],
+    })
+    const rows = parseMobileNavHistory(text)
+    expect(rows).toEqual([
+      { date: new Date('2026-12-18T00:00:00+08:00'), close: 2.1434 },
+      { date: new Date('2026-12-17T00:00:00+08:00'), close: 2.1137 },
+    ])
+    expect(parseMobileNavHistory('not-json')).toEqual([])
   })
 })
 
