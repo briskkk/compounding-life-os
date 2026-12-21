@@ -1,0 +1,92 @@
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to production server
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+
+    steps:
+      - name: Validate deploy secrets
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          missing=()
+          [ -n "$DEPLOY_HOST" ] || missing+=(DEPLOY_HOST)
+          [ -n "$DEPLOY_USER" ] || missing+=(DEPLOY_USER)
+          [ -n "$DEPLOY_SSH_KEY" ] || missing+=(DEPLOY_SSH_KEY)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::缺少自动部署所需的 GitHub Secrets: ${missing[*]}"
+            echo "请在仓库 Settings -> Secrets and variables -> Actions 中配置，或运行："
+            echo "  gh secret set DEPLOY_HOST"
+            echo "  gh secret set DEPLOY_USER"
+            echo "  gh secret set DEPLOY_SSH_KEY < ~/.ssh/your_deploy_key"
+            exit 1
+          fi
+
+      - name: Deploy via SSH (server-update.sh)
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_DIR: ${{ secrets.DEPLOY_DIR }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+        run: |
+          set -euo pipefail
+          PORT="${DEPLOY_PORT:-22}"
+          TARGET_DIR="${DEPLOY_DIR:-/opt/family-wealth-os}"
+
+          if ! [[ "$TARGET_DIR" =~ ^[a-zA-Z0-9/_.-]+$ ]]; then
+            echo "::error::DEPLOY_DIR 包含非法字符: $TARGET_DIR"
+            exit 1
+          fi
+
+          SSH_DIR="$(mktemp -d)"
+          trap 'rm -rf "$SSH_DIR"' EXIT
+          chmod 700 "$SSH_DIR"
+
+          KEY_FILE="$SSH_DIR/id_deploy"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+
+          SSH_OPTS=(
+            -i "$KEY_FILE"
+            -p "$PORT"
+            -o BatchMode=yes
+            -o ConnectTimeout=15
+            -o ServerAliveInterval=30
+            -o ServerAliveCountMax=20
+          )
+
+          if [ -n "$DEPLOY_HOST_KEY" ]; then
+            KNOWN_HOSTS="$SSH_DIR/known_hosts"
+            printf '%s\n' "$DEPLOY_HOST_KEY" > "$KNOWN_HOSTS"
+            chmod 600 "$KNOWN_HOSTS"
+            SSH_OPTS+=(-o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS")
+          else
+            SSH_OPTS+=(-o StrictHostKeyChecking=accept-new -o "UserKnownHostsFile=$SSH_DIR/known_hosts")
+          fi
+
+          echo "==> 连接服务器并执行 deploy/server-update.sh (目标目录: $TARGET_DIR)"
+          ssh "${SSH_OPTS[@]}" "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "cd '$TARGET_DIR' && bash deploy/server-update.sh"
