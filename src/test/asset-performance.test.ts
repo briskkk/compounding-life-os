@@ -151,7 +151,7 @@ describe('单资产历史收益', () => {
     expect(performanceBetween(series, '2025-01-02', '2025-01-02').amount).toBeNull()
   })
 
-  it('盘后待确认基金申购在净值日未到时不把当日标为 PARTIAL，到净值日再标为 PARTIAL', () => {
+  it('待确认基金申购在成交净值日及之前不把当日标为 PARTIAL，跨过净值日仍未确认才标为 PARTIAL', () => {
     const fund: AssetInfo = { ...stock, cls: 'FUND', symbol: '016701' }
     const series = buildAssetPerformanceSeries({
       asset: fund,
@@ -179,20 +179,23 @@ describe('单资产历史收益', () => {
         { date: '2026-12-11', nav: 1.0 },
         { date: '2026-12-14', nav: 0.98 },
         { date: '2026-12-15', nav: 0.99 },
+        { date: '2026-12-16', nav: 1.01 },
       ],
-      to: new Date('2026-12-15T12:00:00+08:00'),
+      to: new Date('2026-12-16T12:00:00+08:00'),
       basis: 'market',
     })
 
     const dec14 = series.find((point) => point.date === '2026-12-14')
     const dec15 = series.find((point) => point.date === '2026-12-15')
+    const dec16 = series.find((point) => point.date === '2026-12-16')
     expect(dec14).toMatchObject({ netWorth: 1480, contributions: 1500, valuationStatus: 'SETTLED', valuationGaps: [] })
-    expect(dec15).toMatchObject({ netWorth: 1490, contributions: 1500, valuationStatus: 'PARTIAL' })
-    expect(dec15?.valuationGaps).toHaveLength(1)
+    expect(dec15).toMatchObject({ netWorth: 1490, contributions: 1500, valuationStatus: 'SETTLED', valuationGaps: [] })
+    expect(dec16).toMatchObject({ netWorth: 1510, contributions: 1500, valuationStatus: 'PARTIAL' })
+    expect(dec16?.valuationGaps).toMatchObject([{ symbol: '016701', reason: 'PENDING' }])
     expect(performanceBetween(series, '2026-12-14', '2026-12-14').curve.at(-1)?.dailyAmount).toBeCloseTo(-20)
   })
 
-  it('净值日已到的待确认基金申购在已有份额且净值已出时标为 PARTIAL', () => {
+  it('同日待确认申购不影响成交净值日收益，仅在下一交易日仍未确认时标为 PARTIAL', () => {
     const fund: AssetInfo = { ...stock, cls: 'FUND', symbol: '006373' }
     const series = buildAssetPerformanceSeries({
       asset: fund,
@@ -219,14 +222,17 @@ describe('单资产历史收益', () => {
       prices: [
         { date: '2026-12-11', nav: 1.0 },
         { date: '2026-12-14', nav: 0.98 },
+        { date: '2026-12-15', nav: 1.02 },
       ],
-      to: new Date('2026-12-14T12:00:00+08:00'),
+      to: new Date('2026-12-15T12:00:00+08:00'),
       basis: 'market',
     })
 
     const dec14 = series.find((point) => point.date === '2026-12-14')
-    expect(dec14).toMatchObject({ valuationStatus: 'PARTIAL' })
-    expect(dec14?.valuationGaps).toMatchObject([{ symbol: '006373', reason: 'PENDING' }])
+    const dec15 = series.find((point) => point.date === '2026-12-15')
+    expect(dec14).toMatchObject({ valuationStatus: 'SETTLED', valuationGaps: [] })
+    expect(dec15).toMatchObject({ valuationStatus: 'PARTIAL' })
+    expect(dec15?.valuationGaps).toMatchObject([{ symbol: '006373', reason: 'PENDING' }])
   })
 
   it('外币现金和价格未更新的外币资产仍确认汇率收益', () => {

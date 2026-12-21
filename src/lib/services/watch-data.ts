@@ -93,6 +93,14 @@ export async function loadWatchData(ctx: FamilyCtx, requestedDate?: string | str
         .map((purchase) => purchase.assetId)
       : [],
   )
+  // 跨过成交净值日仍未确认才影响当日收益覆盖；成交净值日当天仅保留行内待确认提示。
+  const pendingGapAssetIds = new Set(
+    reportDay
+      ? reportPendingPurchases
+        .filter((purchase) => dateKeyAt(purchase.navDate) < reportDay)
+        .map((purchase) => purchase.assetId)
+      : [],
+  )
   const holdings: WatchHolding[] = tradingInputs.assets.flatMap((asset) => {
     const v = mergedById.get(asset.id)
     const qty = v?.quantity ?? 0
@@ -138,6 +146,7 @@ export async function loadWatchData(ctx: FamilyCtx, requestedDate?: string | str
       fallbackValueCny: v?.value ?? 0,
       priceSource: v?.priceSource ?? 'COST',
       hasPendingPurchase: pendingDueAssetIds.has(asset.id),
+      hasPendingReturnGap: pendingGapAssetIds.has(asset.id),
     }
   })
 

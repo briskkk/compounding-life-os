@@ -229,8 +229,9 @@ export function buildAssetPerformanceSeries({
         : latest,
       null,
     )
-    // 与 snapshots.ts 对齐：净值日尚未到的盘后待确认申购只计入在途市值以保持守恒，不把当日标作缺口。
-    const hasPendingNavGap = activePendingPurchases.some((purchase) => dateKeyAt(purchase.navDate) <= date)
+    // 与 snapshots.ts 对齐：成交净值日及之前（navDate >= date）待确认申购本身尚未产生新份额涨跌，
+    // 只计入在途市值以保持守恒；跨过成交净值日（navDate < date）仍未确认才标作当日收益缺口。
+    const hasPendingNavGap = activePendingPurchases.some((purchase) => dateKeyAt(purchase.navDate) < date)
     let valuationStatus: ValuationStatus
     if (asset.cls === 'CASH' || (!quoteGold && (asset.manual || asset.cls === 'REAL_ESTATE' || asset.cls === 'GOLD'))) {
       valuationStatus = hasReturnEvent || hasCurrencyReturn ? 'SETTLED' : hasAssetFlow ? 'FLOW_ONLY' : 'NO_UPDATE'

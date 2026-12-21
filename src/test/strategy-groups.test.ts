@@ -36,16 +36,22 @@ describe('看盘分组当日贡献', () => {
     expect(result.groups[0]).toMatchObject({ partial: true, estimated: true, simulated: true, pnl: 3 })
   })
 
-  it('含待确认申购的基金行保留标记并使分组呈部分覆盖', () => {
-    const result = summarizeStrategyDay([
+  it('成交净值日当天的待确认申购只保留行内标记，跨过净值日才使分组呈部分覆盖', () => {
+    const sameDay = summarizeStrategyDay([
       { group: '海外卫星', holding: { ...position('016701', 7757.34, -108.19, 'nav'), pendingPurchase: true }, baseline: 7865.53 },
       { group: '海外卫星', holding: position('USSMH', 13884.58, -381.42, 'market'), baseline: 14266 },
     ], -489.61)
-    expect(result.groups[0]).toMatchObject({ name: '海外卫星', partial: true, pnl: -489.61 })
-    expect(result.groups[0].holdings.find((item) => item.id === '016701')).toMatchObject({
+    expect(sameDay.groups[0]).toMatchObject({ name: '海外卫星', partial: false, pnl: -489.61 })
+    expect(sameDay.groups[0].holdings.find((item) => item.id === '016701')).toMatchObject({
       status: 'nav',
       pendingPurchase: true,
     })
+
+    const nextDay = summarizeStrategyDay([
+      { group: '海外卫星', holding: { ...position('016701', 7757.34, -108.19, 'nav'), pendingPurchase: true, pendingReturnGap: true }, baseline: 7865.53 },
+      { group: '海外卫星', holding: position('USSMH', 13884.58, -381.42, 'market'), baseline: 14266 },
+    ], -489.61)
+    expect(nextDay.groups[0]).toMatchObject({ name: '海外卫星', partial: true, pnl: -489.61 })
 
     const watchHolding: WatchHolding = {
       assetId: 'fund-1',
@@ -72,9 +78,13 @@ describe('看盘分组当日贡献', () => {
       priceSource: 'MARKET',
       hasPendingPurchase: true,
     }
-    const summarized = summarizeWatchGroups([watchHolding], [], -10, undefined, true)
-    expect(summarized.groups[0]).toMatchObject({ name: '海外卫星', partial: true })
-    expect(summarized.groups[0].holdings[0]).toMatchObject({ status: 'nav', pendingPurchase: true })
+    const summarizedSameDay = summarizeWatchGroups([watchHolding], [], -10, undefined, true)
+    expect(summarizedSameDay.groups[0]).toMatchObject({ name: '海外卫星', partial: false })
+    expect(summarizedSameDay.groups[0].holdings[0]).toMatchObject({ status: 'nav', pendingPurchase: true })
+
+    const summarizedNextDay = summarizeWatchGroups([{ ...watchHolding, hasPendingReturnGap: true }], [], -10, undefined, true)
+    expect(summarizedNextDay.groups[0]).toMatchObject({ name: '海外卫星', partial: true })
+    expect(summarizedNextDay.groups[0].holdings[0]).toMatchObject({ status: 'nav', pendingPurchase: true, pendingReturnGap: true })
   })
 
   it('组合没有当日可计算收益时，余额保留，组收益和差额留空', () => {

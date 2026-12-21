@@ -135,6 +135,38 @@ export async function fetchNavSeries(symbol: string): Promise<NavPoint[]> {
   throw new Error('unreachable')
 }
 
+const MOBILE_NAV_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** 解析移动端近期官方净值列表（纯函数，可测试）；日期归一化为北京时间零点，与 pingzhongdata 对齐。 */
+export function parseMobileNavHistory(text: string): { date: Date; close: number }[] {
+  try {
+    const json = JSON.parse(text) as { Datas?: { FSRQ?: string; DWJZ?: string }[] | null }
+    const rows = Array.isArray(json.Datas) ? json.Datas : []
+    const out: { date: Date; close: number }[] = []
+    for (const row of rows) {
+      const day = typeof row?.FSRQ === 'string' ? row.FSRQ.trim() : ''
+      const close = Number(row?.DWJZ)
+      if (!MOBILE_NAV_DATE.test(day) || !Number.isFinite(close) || close <= 0) continue
+      const date = new Date(`${day}T00:00:00+08:00`)
+      if (!Number.isFinite(date.getTime()) || cnDayKey(date) !== day) continue
+      out.push({ date, close })
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
+/** 东财移动端近期官方净值列表（通常比 pingzhongdata 静态文件更快更新，无 CDN 延迟）。 */
+export async function fetchRecentMobileNavSeries(symbol: string, pageSize = 20): Promise<{ date: Date; close: number }[]> {
+  const res = await fetch(
+    `https://fundmobapi.eastmoney.com/FundMNewApi/FundMNHisNetList?FCODE=${symbol}&deviceid=12332&plat=Iphone&product=EFund&version=6.2.8&pageIndex=1&pageSize=${pageSize}`,
+    { headers: HEADERS, signal: AbortSignal.timeout(8000), cache: 'no-store' },
+  )
+  if (!res.ok) throw new Error(`东财移动端净值接口异常 ${res.status}`)
+  return parseMobileNavHistory(await res.text())
+}
+
 /** 解析移动端净值列表报文（纯函数，可测试） */
 export function parseMobileNavList(text: string): { nav: number; date: Date; equityReturn: number } | null {
   try {
