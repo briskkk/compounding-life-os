@@ -51,6 +51,8 @@ interface QuoteLite {
   confidencePct?: number
 }
 
+import type { WatchQdiiBadge } from '@/lib/market/qdii-premium-data'
+
 const POLL_MS = 30_000
 const COLLAPSED_ROW_COUNT = 8
 const INTRADAY_TIME_FORMATTER = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit' })
@@ -64,6 +66,7 @@ export function WatchClient({
   staticInvestableValueCny,
   staticRows,
   groupReturns,
+  qdiiBadges,
   initialSort,
   initialQuery,
   initialPortfolio,
@@ -77,6 +80,7 @@ export function WatchClient({
   staticInvestableValueCny: number
   staticRows: StaticRow[]
   groupReturns: GroupDayReturn[]
+  qdiiBadges?: Record<string, WatchQdiiBadge>
   initialSort: HoldingSort
   initialQuery: string
   initialPortfolio: string | null
@@ -635,6 +639,15 @@ export function WatchClient({
                 <div className="mobile-holding-heading">
                   {r.assetId ? <Link href={`/positions/${r.assetId}`}>{r.name}</Link> : <strong>{r.name}</strong>}
                   <small className="num">{r.symbol}</small>
+                  {!historical && qdiiBadges?.[r.symbol]?.effectivePremiumRate != null && (
+                    <Link
+                      href="/thermometer/qdii"
+                      className="num text-[12px] text-amber"
+                      title="点击查看 QDII 溢价监控"
+                    >
+                      溢价 {fmtPct(qdiiBadges[r.symbol].effectivePremiumRate!, { sign: true })}
+                    </Link>
+                  )}
                 </div>
                 <dl className="mobile-holding-metrics">
                   <div><dt>市值（人民币）</dt><dd className="num">{fmtCNY(r.valueCny)}</dd></div>
@@ -731,7 +744,19 @@ export function WatchClient({
                   >
                     {r.name}
                   </Link>
-                  <div className="num text-[12px] text-ink-faint">{r.symbol}</div>
+                  <div className="num text-[12px] text-ink-faint">
+                    {r.symbol}
+                    {!historical && qdiiBadges?.[r.symbol]?.effectivePremiumRate != null && (
+                      <Link
+                        href="/thermometer/qdii"
+                        onClick={(event) => event.stopPropagation()}
+                        className="ml-1.5 text-amber transition-colors hover:text-accent"
+                        title={qdiiBadges[r.symbol].futuresApplied ? '实时估溢价（含美股期指修正），点击查看 QDII 溢价监控' : '交易所 IOPV 溢价率，点击查看 QDII 溢价监控'}
+                      >
+                        溢价 {fmtPct(qdiiBadges[r.symbol].effectivePremiumRate!, { sign: true })}
+                      </Link>
+                    )}
+                  </div>
                 </td>
                 <td className={cx('watch-pnl-cell num px-2 py-2.5 text-right', r.dayPnlCny == null ? 'text-ink-faint' : r.dayPnlCny >= 0 ? 'text-up' : 'text-down')}>
                   {r.dayPnlCny != null ? fmtCNY(r.dayPnlCny, { sign: true }) : '—'}
@@ -759,7 +784,19 @@ export function WatchClient({
                   {r.assetId ? (
                     <Link href={`/positions/${r.assetId}`} className="text-ink-dim transition-colors hover:text-accent">{r.name}</Link>
                   ) : <span className="text-ink-dim">{r.name}</span>}
-                  <div className="num text-[12px] text-ink-faint">{r.symbol}</div>
+                  <div className="num text-[12px] text-ink-faint">
+                    {r.symbol}
+                    {!historical && qdiiBadges?.[r.symbol]?.effectivePremiumRate != null && (
+                      <Link
+                        href="/thermometer/qdii"
+                        onClick={(event) => event.stopPropagation()}
+                        className="ml-1.5 text-amber transition-colors hover:text-accent"
+                        title={qdiiBadges[r.symbol].futuresApplied ? '实时估溢价（含美股期指修正），点击查看 QDII 溢价监控' : '交易所 IOPV 溢价率，点击查看 QDII 溢价监控'}
+                      >
+                        溢价 {fmtPct(qdiiBadges[r.symbol].effectivePremiumRate!, { sign: true })}
+                      </Link>
+                    )}
+                  </div>
                 </td>
                 <td className={cx('num px-2 py-2.5 text-right', r.dayPnlCny == null ? 'text-ink-faint' : r.dayPnlCny >= 0 ? 'text-up' : 'text-down')}>
                   {r.dayPnlCny != null ? fmtCNY(r.dayPnlCny, { sign: true }) : '—'}

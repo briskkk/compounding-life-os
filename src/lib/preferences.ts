@@ -15,6 +15,7 @@ export function historyPresetOf(value: string | undefined | null) {
 }
 
 import type { ThermometerDisciplineRules } from '@/lib/engine/market-thermometer'
+import type { QdiiPremiumConfig } from '@/lib/engine/qdii-premium'
 
 // 用户偏好：存于 User.preferences（JSON 字符串），结构与解析
 export interface UserPreferences {
@@ -22,6 +23,8 @@ export interface UserPreferences {
   defaultRange?: string
   /** 市场温度计自定义纪律规则（阈值、定投倍数与目标权益仓位） */
   thermometerRules?: ThermometerDisciplineRules
+  /** 海外宽基 QDII 溢价监控配置（纪律门槛、自选代码、场外限额清单） */
+  qdiiPremium?: QdiiPremiumConfig
 }
 
 export const DEFAULT_RANGE_VALUES = [

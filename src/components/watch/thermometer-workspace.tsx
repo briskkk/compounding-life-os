@@ -389,6 +389,9 @@ export function ThermometerWorkspace({
             更新于 {raw.fetchedAt.slice(0, 16).replace('T', ' ')}
           </span>
           {refreshMsg && <span className="thermo-updated-at">{refreshMsg}</span>}
+          <Link href="/thermometer/qdii" className="thermo-refresh-btn">
+            <span>QDII 溢价</span>
+          </Link>
           <button
             type="button"
             className="thermo-refresh-btn"

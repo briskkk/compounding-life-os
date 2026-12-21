@@ -1,0 +1,638 @@
+/* 海外宽基 QDII ETF 溢价监控工作台样式（沿用 Obsidian Instrument / Compound Life 语义变量） */
+
+.qdii-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.qdii-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.qdii-header-title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.qdii-header-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: var(--font-size-micro);
+  color: var(--color-ink-faint);
+}
+
+.qdii-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 换仓价差提醒横幅 */
+.qdii-switch-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--color-amber) 42%, var(--color-line));
+  background: color-mix(in srgb, var(--color-amber) 7%, var(--color-panel));
+}
+
+.qdii-switch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.qdii-switch-head strong {
+  font-size: 13.5px;
+  color: var(--color-ink);
+}
+
+.qdii-switch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qdii-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-panel) 84%, transparent);
+  border: 1px solid var(--color-line);
+  font-size: 12.5px;
+}
+
+.qdii-switch-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--color-ink);
+}
+
+.qdii-switch-metrics {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: var(--color-ink-dim);
+}
+
+/* 顶部三栏摘要卡片 */
+.qdii-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.qdii-summary-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  background: var(--color-panel);
+}
+
+.qdii-summary-card.is-danger {
+  border-color: color-mix(in srgb, var(--color-danger) 48%, var(--color-line));
+  background: color-mix(in srgb, var(--color-danger) 4%, var(--color-panel));
+}
+
+.qdii-summary-card.is-fair {
+  border-color: color-mix(in srgb, var(--color-accent) 42%, var(--color-line));
+}
+
+.qdii-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.qdii-card-head h2 {
+  font-size: 14px;
+  margin: 0;
+}
+
+.qdii-card-head small {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--font-size-micro);
+  color: var(--color-ink-faint);
+}
+
+.qdii-hero-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.qdii-hero-value {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--color-ink);
+}
+
+.qdii-hero-sub {
+  font-size: 12.5px;
+  color: var(--color-ink-dim);
+}
+
+.qdii-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-line);
+  font-size: var(--font-size-micro);
+}
+
+.qdii-kv-grid div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.qdii-kv-grid span {
+  color: var(--color-ink-faint);
+}
+
+.qdii-kv-grid b {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.qdii-verdict {
+  margin: 0;
+  font-size: var(--font-size-micro);
+  color: var(--color-ink-dim);
+}
+
+/* 筛选栏与自定义代码表单 */
+.qdii-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.qdii-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.qdii-pill {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pill);
+  background: var(--color-panel2);
+  color: var(--color-ink-dim);
+  font-size: var(--font-size-micro);
+  cursor: pointer;
+}
+
+.qdii-pill.is-active {
+  border-color: var(--inst-accent-line);
+  background: var(--inst-accent-soft);
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.qdii-add-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.qdii-input {
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel2);
+  color: var(--color-ink);
+  font-size: 12.5px;
+}
+
+.qdii-input.is-code {
+  width: 112px;
+}
+
+.qdii-input.is-num {
+  width: 110px;
+}
+
+.qdii-input.is-name {
+  min-width: 150px;
+  flex: 1 1 150px;
+}
+
+/* 溢价对比表格 */
+.qdii-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.qdii-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.qdii-table th,
+.qdii-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--color-line);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.qdii-table th:first-child,
+.qdii-table td:first-child {
+  text-align: left;
+}
+
+.qdii-table th {
+  font-size: var(--font-size-micro);
+  font-weight: 500;
+  color: var(--color-ink-faint);
+}
+
+.qdii-table tbody tr {
+  transition: background-color 120ms ease;
+}
+
+.qdii-table tbody tr:hover {
+  background: color-mix(in srgb, var(--color-panel2) 70%, transparent);
+}
+
+.qdii-table tbody tr.is-selected {
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+}
+
+.qdii-symbol-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.qdii-symbol-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.qdii-symbol-name {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.qdii-symbol-code {
+  font-size: var(--font-size-micro);
+  color: var(--color-ink-faint);
+}
+
+.qdii-inline-tags {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.qdii-mini-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--color-line);
+  background: var(--color-panel2);
+  font-size: var(--font-size-micro);
+  color: var(--color-ink-dim);
+}
+
+.qdii-mini-badge.is-held {
+  border-color: color-mix(in srgb, var(--color-info) 45%, var(--color-line));
+  color: var(--color-info);
+}
+
+.qdii-mini-badge.is-best {
+  border-color: color-mix(in srgb, var(--color-accent) 50%, var(--color-line));
+  color: var(--color-accent);
+}
+
+.qdii-premium-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.qdii-premium-main {
+  font-weight: 700;
+}
+
+.qdii-premium-main.is-danger {
+  color: var(--color-danger);
+}
+
+.qdii-premium-main.is-amber {
+  color: var(--color-amber);
+}
+
+.qdii-premium-main.is-info {
+  color: var(--color-info);
+}
+
+.qdii-premium-main.is-accent {
+  color: var(--color-accent);
+}
+
+.qdii-sub-note {
+  font-size: var(--font-size-micro);
+  color: var(--color-ink-faint);
+}
+
+.qdii-row-btn {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel);
+  color: var(--color-ink-dim);
+  font-size: var(--font-size-micro);
+  cursor: pointer;
+}
+
+.qdii-row-btn:hover {
+  border-color: var(--inst-accent-line);
+  color: var(--color-ink);
+}
+
+.qdii-row-btn.is-active {
+  border-color: var(--inst-accent-line);
+  background: var(--inst-accent-soft);
+  color: var(--color-ink);
+}
+
+.qdii-remove-btn {
+  margin-left: 4px;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-ink-faint);
+  font-size: var(--font-size-micro);
+  cursor: pointer;
+}
+
+.qdii-remove-btn:hover {
+  border-color: color-mix(in srgb, var(--color-danger) 50%, var(--color-line));
+  color: var(--color-danger);
+}
+
+/* 1 年历史溢价率走势 */
+.qdii-history-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.qdii-stat-box {
+  padding: 10px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--color-panel2);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.qdii-stat-box span {
+  font-size: var(--font-size-micro);
+  color: var(--color-ink-faint);
+}
+
+.qdii-stat-box strong {
+  font-size: 16px;
+  color: var(--color-ink);
+}
+
+.qdii-chart-wrap {
+  width: 100%;
+  height: 260px;
+}
+
+.qdii-chart-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  font-size: var(--font-size-micro);
+  color: var(--color-ink-faint);
+}
+
+.qdii-legend-items {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.qdii-legend-items span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.qdii-legend-items i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+}
+
+/* 双栏决策工具：场内 vs 场外试算 + 纪律门槛 */
+.qdii-tools-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 14px;
+}
+
+.qdii-compare-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.qdii-compare-box {
+  padding: 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--color-panel2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qdii-compare-box h3 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-ink);
+}
+
+.qdii-compare-num {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.qdii-compare-detail {
+  font-size: var(--font-size-micro);
+  color: var(--color-ink-dim);
+}
+
+.qdii-quota-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.qdii-quota-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel2);
+  font-size: 12.5px;
+}
+
+.qdii-rules-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.qdii-rule-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--font-size-micro);
+  color: var(--color-ink-dim);
+}
+
+.qdii-rule-field input {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel2);
+  color: var(--color-ink);
+  font-size: 13px;
+}
+
+.qdii-actions-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.qdii-btn-primary {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--inst-accent-line);
+  border-radius: var(--radius-sm);
+  background: var(--inst-accent-soft);
+  color: var(--color-ink);
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.qdii-btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-accent) 22%, transparent);
+}
+
+.qdii-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.qdii-btn-ghost {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel);
+  color: var(--color-ink-dim);
+  font-size: var(--font-size-micro);
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.qdii-btn-ghost:hover:not(:disabled) {
+  border-color: var(--inst-line-strong);
+  color: var(--color-ink);
+}
+
+@media (max-width: 1180px) {
+  .qdii-summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .qdii-tools-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .qdii-history-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .qdii-compare-cards,
+  .qdii-rules-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

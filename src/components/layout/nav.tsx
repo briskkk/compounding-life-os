@@ -57,7 +57,18 @@ export const NAV_GROUPS: Array<{
           { href: '/positions/returns', label: '收益历史', match: (p) => p.startsWith('/positions/returns') },
         ],
       },
-      { href: '/thermometer', label: '市场温度', icon: 'thermometer', aliases: '温度计 恐慌指数 VXN VIX CNN 恐贪 估值 红绿灯 抄底 止盈', matchPrefixes: ['/thermometer'] },
+      {
+        href: '/thermometer',
+        label: '市场温度',
+        icon: 'thermometer',
+        aliases: '温度计 恐慌指数 VXN VIX CNN 恐贪 估值 红绿灯 抄底 止盈 QDII 溢价 折溢价 纳指 标普',
+        matchPrefixes: ['/thermometer'],
+        subNavLabel: '市场温度视图',
+        children: [
+          { href: '/thermometer', label: '温度计', match: (p) => p === '/thermometer' },
+          { href: '/thermometer/qdii', label: 'QDII 溢价', match: (p) => p.startsWith('/thermometer/qdii') },
+        ],
+      },
       {
         href: '/fund-confirmations',
         label: '记录',
