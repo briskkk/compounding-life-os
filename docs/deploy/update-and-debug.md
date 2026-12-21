@@ -15,11 +15,32 @@
 
 GitHub 会把旧仓库地址重定向到 `briskkk/compounding-life-os`。现有检出可使用 `git remote set-url origin git@github.com:briskkk/compounding-life-os.git` 更新远程地址。
 
-现在**两条更新路径都可用**，任选其一：
-- **路径 A（服务器为中心，推荐）**：SSH 上服务器直接 `bash deploy/server-update.sh` —— 拉 GitHub → 重建 → **自动修复 schema 同步坑**（见第 2 节）。
-- **路径 B（Mac 为中心）**：本地 `bash deploy/update.sh` —— Mac 拉 GitHub → rsync 推服务器 → 重建（详见第 1 节）。
+现在**三条更新路径都可用**，优先使用自动部署：
+- **路径 0（GitHub Actions 自动部署，默认推荐）**：PR 合并到 `main` 且 `CI` 全绿后，`.github/workflows/deploy.yml` 自动 SSH 登录服务器执行 `deploy/server-update.sh`，完成拉代码、重建容器、清理旧镜像与健康检查（也支持在 Actions 页面或运行 `gh workflow run deploy.yml` 手动触发）。
+- **路径 A（服务器为中心，手动）**：SSH 上服务器直接 `bash deploy/server-update.sh` —— 拉 GitHub → 重建 → 同步 schema 与 cron → 健康检查（见第 2 节）。
+- **路径 B（Mac 为中心，备用）**：本地 `bash deploy/update.sh` —— Mac 拉 GitHub → rsync 推服务器 → 重建（详见第 1 节）。
 
-> ⚠️ 路径 A 依赖服务器直连 GitHub；国内网络偶发超时则退回路径 B。两条路径都**保留**服务器的 `.env`、数据库、备份，不会误覆盖。
+> ⚠️ 路径 0 / 路径 A 依赖服务器直连 GitHub；国内网络偶发超时则退回路径 B。所有路径都**保留**服务器的 `.env`、数据库、备份，不会误覆盖。
+
+### 路径 0 一次性配置（GitHub Secrets）
+
+在仓库 **Settings → Secrets and variables → Actions**（或本地用 `gh secret set`）配置以下 Secrets 后即刻生效：
+
+| Secret 名称 | 必填 | 说明 |
+|---|---|---|
+| `DEPLOY_HOST` | 是 | 生产服务器公网 IP 或域名 |
+| `DEPLOY_USER` | 是 | SSH 登录用户名（如 `ubuntu`） |
+| `DEPLOY_SSH_KEY` | 是 | 用于登录服务器的 SSH 私钥全文（建议为 GitHub Actions 生成专用密钥对，将公钥追加到服务器 `~/.ssh/authorized_keys`） |
+| `DEPLOY_PORT` | 否 | SSH 端口，默认 `22` |
+| `DEPLOY_DIR` | 否 | 服务器项目目录，默认 `/opt/family-wealth-os` |
+| `DEPLOY_HOST_KEY` | 否 | `ssh-keyscan -H <IP>` 输出的服务器指纹（配置后启用严格主机校验） |
+
+```bash
+# 本地使用 gh CLI 快速写入 Secrets 示例
+gh secret set DEPLOY_HOST --body "<服务器IP>"
+gh secret set DEPLOY_USER --body "ubuntu"
+gh secret set DEPLOY_SSH_KEY < ~/.ssh/fwos_actions_deploy
+```
 
 ---
 

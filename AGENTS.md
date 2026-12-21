@@ -40,6 +40,7 @@ Vitest discovers `src/test/**/*.test.ts`; use descriptive, behavior-oriented nam
 ## Commit & Pull Request Guidelines
 
 - **Branch & PR Workflow (Default)**: Do **not** push feature, UI, navigation, or API changes directly to `main`. Create a scoped feature/fix branch from latest `origin/main`, push the branch, open a GitHub Pull Request (`gh pr create`), and merge via Squash Merge only after CI (unit tests, build, and full E2E suite) passes (prefer `gh pr merge --auto --squash` when auto-merge is enabled). Direct pushes to `main` are reserved only for trivial typo/docs-only fixes when explicitly requested by the user.
+- **Post-Merge Auto-Deploy**: Merging a PR into `main` triggers `.github/workflows/ci.yml`; once `CI` succeeds on `main`, `.github/workflows/deploy.yml` automatically connects to the production server via SSH (using repository secrets `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`) and runs `deploy/server-update.sh` (with `flock` locking, Docker rebuild, image prune, and health check). Manual re-deploy is also available via `gh workflow run deploy.yml`.
 - History uses Conventional Commit prefixes, currently `feat:`, followed by a concise description. Continue with forms such as `fix: preserve cash settlement on reversal`. Keep commits narrowly scoped. Pull requests should explain user and data-model impact, link issues, list verification commands, and include screenshots for visual changes. Call out migrations, environment variables, and backup considerations.
 
 ## Security & Configuration

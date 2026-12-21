@@ -16,14 +16,26 @@
 #
 set -euo pipefail
 
-PROJECT_DIR="/opt/family-wealth-os"
-APP_CONTAINER="family-wealth-os-app-1"
-BRANCH="main"
+main() {
+local PROJECT_DIR="/opt/family-wealth-os"
+local APP_CONTAINER="family-wealth-os-app-1"
+local BRANCH="main"
+local TS
 TS="$(date +%Y%m%d-%H%M%S)"
+local LOCK_FILE="/tmp/family-wealth-os-deploy.lock"
 
 cd "$PROJECT_DIR"
 
 log() { echo "[$(date '+%H:%M:%S')] $*"; }
+
+# 并发互斥锁：避免连续 PR 合并或人工并行执行导致重建冲突（最多等待 10 分钟）
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"$LOCK_FILE"
+  if ! flock -w 600 9; then
+    echo "❌ 已有部署任务持续运行超过 10 分钟，中止本次更新"
+    exit 1
+  fi
+fi
 
 # ---------- 0. 前置检查 ----------
 log "==> 检查运行环境"
@@ -58,6 +70,7 @@ log "    已对齐到 $(git rev-parse --short HEAD)"
 # ---------- 3. 重建并启动容器 ----------
 log "==> 重新构建并启动 (docker compose -f deploy/docker-compose.yml up -d --build, 约 3-8 分钟)"
 docker compose -f deploy/docker-compose.yml up -d --build
+docker image prune -f >/dev/null 2>&1 || true
 
 # 等待容器可 exec (构建+入口脚本期间)
 for i in $(seq 1 30); do
@@ -145,3 +158,6 @@ else
   log "⚠️ 健康检查未通过, 请排查: docker logs $APP_CONTAINER"
   exit 1
 fi
+}
+
+main "$@"

@@ -191,7 +191,7 @@ Route Handlers：
 - `scripts/ops/backup.ts`、`scripts/ops/restore.ts`、`scripts/ops/restore-user-data.ts`、`deploy/server-backup.sh`：数据保护。
 - `scripts/db/migrate-to-postgres.ts`：SQLite → PostgreSQL 搬迁。
 - `scripts/db/verify-postgres-rls.sql`：PostgreSQL 非超级角色的跨家庭读/更新/写入拒绝契约（CI PostgreSQL 16）。
-- `deploy/`（含 `Dockerfile`、`docker-compose.yml` 及运维脚本）：部署与更新。
+- `deploy/`（含 `Dockerfile`、`docker-compose.yml` 及运维脚本）与 `.github/workflows/deploy.yml`：部署、服务器一键更新（`server-update.sh`）与 `main` 合入后 CI 触发的自动上线工作流。
 
 ## 测试索引
 
